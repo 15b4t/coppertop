@@ -12,8 +12,13 @@ SHA-256, one per tier:
 Selection criterion: permissively-licensed open-source hardware exported from a supported KiCad
 release.
 
-Status: partially populated. `small.kicad_pcb` is sourced, license-verified, and pinned (see
-`SOURCES.md` and `SHA256SUMS`). `medium` and `large` are **not yet sourced** — see `SOURCES.md`
-for the detailed search log and why, plus recommended next steps. Do not fabricate placeholder
-files for these; CLAUDE.md forbids guessing file-format facts into the system, and T-1..T-3,
-§4.6, and OQ-2/OQ-4 all depend on real files.
+Status: partially populated. `small.kicad_pcb` (KiCad 9.0) and `medium.kicad_pcb` (KiCad 7) are
+sourced, license-verified, and pinned (see `SOURCES.md` and `SHA256SUMS`). `large` is **not yet
+sourced** after two search passes (~30 GitHub queries, ~60 repos checked) — see `SOURCES.md` for
+the full log, rejected candidates, and recommended next steps (the ~2,000-footprint target appears
+to be rare-to-nonexistent among real, permissively-licensed, publicly-shared KiCad boards). Do not
+fabricate a placeholder file for it; CLAUDE.md forbids guessing file-format facts into the system,
+and T-1..T-3, §4.6, and OQ-2/OQ-4 all depend on real files.
+
+Note: small.kicad_pcb and medium.kicad_pcb are from different KiCad majors (9 and 7 respectively)
+— see SOURCES.md for why the version constraint was relaxed for medium/large specifically.
