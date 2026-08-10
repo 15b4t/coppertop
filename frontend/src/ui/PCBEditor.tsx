@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PCBViewerEngine } from "../engine/engine";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
-
-export interface PCBEditorProps {
-  projectId: string;
-}
+import { UploadForm } from "./UploadForm";
+import { uploadBoard, wsURL, type UploadResponse } from "./api";
 
 // React owns the DOM shell; the engine owns the canvas. They communicate
 // through the event bus, never through render-loop-coupled props (§4.1).
@@ -14,26 +12,42 @@ export interface PCBEditorProps {
 // re-render, which would leave the sidebar holding `null` forever. The
 // cleanup nulls the ref so StrictMode's mount -> unmount -> mount cycle
 // never leaves a destroyed engine in scope.
-export function PCBEditor({ projectId }: PCBEditorProps) {
+export function PCBEditor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
+  const [project, setProject] = useState<UploadResponse | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleUpload = useCallback(async (file: File) => {
+    setUploadError(null);
+    try {
+      const result = await uploadBoard(file);
+      setProject(result);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    if (!project || !canvasRef.current) return;
 
     const e = new PCBViewerEngine(canvasRef.current);
-    e.connect(`/ws/projects/${projectId}`);
+    e.connect(wsURL(project.id));
     setEngine(e);
 
     return () => {
       e.destroy();
       setEngine(null);
     };
-  }, [projectId]);
+  }, [project]);
+
+  if (!project) {
+    return <UploadForm onUpload={handleUpload} error={uploadError} />;
+  }
 
   return (
     <div className="flex h-screen w-screen">
-      <Sidebar engine={engine} />
+      <Sidebar engine={engine} project={project} />
       <main className="relative flex-1">
         <canvas ref={canvasRef} className="h-full w-full" />
         {engine && <StatusBar engine={engine} />}
