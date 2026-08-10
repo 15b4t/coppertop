@@ -79,6 +79,31 @@ func connectClient(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	return conn
 }
 
+// drainBoardLoad reads and discards the BOARD_LOAD_META/binary
+// buffers/BOARD_LOAD_END sequence Attach sends right after LEASE (§6.1),
+// so tests that only care about a later ACK/NACK/PATCH don't have to
+// special-case it.
+func drainBoardLoad(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		kind, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage (BOARD_LOAD): %v", err)
+		}
+		if kind == websocket.BinaryMessage {
+			continue
+		}
+		var frame map[string]any
+		if err := json.Unmarshal(msg, &frame); err != nil {
+			t.Fatalf("Unmarshal BOARD_LOAD frame %q: %v", msg, err)
+		}
+		if frame["type"] == "BOARD_LOAD_END" {
+			return
+		}
+	}
+}
+
 func readFrame(t *testing.T, conn *websocket.Conn) map[string]any {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -134,11 +159,13 @@ func TestT7SecondSessionReadOnlyReceivesPatch(t *testing.T) {
 	if lease := readFrame(t, writer); lease["write_access"] != true {
 		t.Fatalf("writer write_access = %v, want true", lease["write_access"])
 	}
+	drainBoardLoad(t, writer)
 
 	reader := connectClient(t, srv)
 	if lease := readFrame(t, reader); lease["write_access"] != false {
 		t.Fatalf("reader write_access = %v, want false", lease["write_access"])
 	}
+	drainBoardLoad(t, reader)
 
 	// The read-only session cannot mutate.
 	sendEnvelope(t, reader, moveEnvelope(1, 0))
@@ -169,6 +196,7 @@ func TestT8StaleDocVersionProducesResync(t *testing.T) {
 	srv := newRouterTestServer(t)
 	writer := connectClient(t, srv)
 	readFrame(t, writer) // LEASE
+	drainBoardLoad(t, writer)
 
 	sendEnvelope(t, writer, moveEnvelope(1, 999))
 	nack := readFrame(t, writer)
@@ -185,6 +213,7 @@ func TestApplyThenIdempotentReplay(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)
 	readFrame(t, conn) // LEASE
+	drainBoardLoad(t, conn)
 
 	sendEnvelope(t, conn, moveEnvelope(1, 0))
 	ack := readFrame(t, conn)
@@ -205,6 +234,7 @@ func TestUnknownTargetNacks(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)
 	readFrame(t, conn) // LEASE
+	drainBoardLoad(t, conn)
 
 	env := moveEnvelope(1, 0)
 	env["target_uuid"] = "00000000-0000-0000-0000-000000000000"
@@ -219,6 +249,7 @@ func TestRateLimiting(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)
 	readFrame(t, conn) // LEASE
+	drainBoardLoad(t, conn)
 
 	var last map[string]any
 	for i := 1; i <= rateLimitPerSecond+1; i++ {
@@ -279,6 +310,7 @@ func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
 	if lease["write_access"] != false {
 		t.Fatalf("write_access = %v, want false (ForceReadOnly)", lease["write_access"])
 	}
+	drainBoardLoad(t, conn)
 
 	sendEnvelope(t, conn, moveEnvelope(1, 0))
 	nack := readFrame(t, conn)

@@ -33,6 +33,13 @@ type Handler interface {
 	HandleClose(c *Conn)
 }
 
+// wireMessage is one queued outbound frame: kind is a
+// gorilla/websocket.*Message constant (TextMessage or BinaryMessage).
+type wireMessage struct {
+	kind int
+	data []byte
+}
+
 // Conn is one WebSocket connection. Exactly one goroutine (writePump) ever
 // calls ws.WriteMessage or ws.Close -- gorilla/websocket panics on
 // concurrent writes to one connection (CLAUDE.md "Mistakes already made
@@ -41,7 +48,7 @@ type Handler interface {
 // (documented safe to call concurrently by gorilla/websocket).
 type Conn struct {
 	ws       *websocket.Conn
-	outbound chan []byte
+	outbound chan wireMessage
 	done     chan struct{}
 	closeOne sync.Once
 
@@ -63,7 +70,7 @@ func newConnID() string {
 func newConn(wsConn *websocket.Conn, userID, projectID string) *Conn {
 	return &Conn{
 		ws:        wsConn,
-		outbound:  make(chan []byte, outboundBufferSize),
+		outbound:  make(chan wireMessage, outboundBufferSize),
 		done:      make(chan struct{}),
 		ID:        newConnID(),
 		UserID:    userID,
@@ -71,12 +78,21 @@ func newConn(wsConn *websocket.Conn, userID, projectID string) *Conn {
 	}
 }
 
-// Send queues msg on the outbound channel. If the channel is full -- a
-// slow or stuck client -- the connection is closed with 1013 rather than
-// blocking the caller (§5.7).
+// Send queues a text frame (JSON control/envelope traffic) on the outbound
+// channel. If the channel is full -- a slow or stuck client -- the
+// connection is closed with 1013 rather than blocking the caller (§5.7).
 func (c *Conn) Send(msg []byte) {
+	c.enqueue(websocket.TextMessage, msg)
+}
+
+// SendBinary queues a binary frame (geometry buffers, §6.1) the same way.
+func (c *Conn) SendBinary(msg []byte) {
+	c.enqueue(websocket.BinaryMessage, msg)
+}
+
+func (c *Conn) enqueue(kind int, data []byte) {
 	select {
-	case c.outbound <- msg:
+	case c.outbound <- wireMessage{kind: kind, data: data}:
 	default:
 		c.closeWithPolicyViolation()
 	}
@@ -131,12 +147,12 @@ func (c *Conn) writePump() {
 
 	for {
 		select {
-		case msg, ok := <-c.outbound:
+		case wm, ok := <-c.outbound:
 			if !ok {
 				return
 			}
 			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := c.ws.WriteMessage(websocket.TextMessage, msg); err != nil {
+			if err := c.ws.WriteMessage(wm.kind, wm.data); err != nil {
 				return
 			}
 		case <-ticker.C:

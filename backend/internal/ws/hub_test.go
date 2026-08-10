@@ -175,7 +175,7 @@ func TestSendOverflowClosesWithPolicyViolation(t *testing.T) {
 	// against a genuine, live socket, matching production behavior.
 	c := newConn(clientConn, "u", "p")
 	for i := 0; i < outboundBufferSize; i++ {
-		c.outbound <- []byte("x")
+		c.outbound <- wireMessage{kind: websocket.TextMessage, data: []byte("x")}
 	}
 
 	c.Send([]byte("overflow"))

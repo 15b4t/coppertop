@@ -178,6 +178,25 @@ func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
 		t.Fatalf("first frame = %v, want LEASE/write_access=true", lease)
 	}
 
+	// Drain BOARD_LOAD_META + binary buffers + BOARD_LOAD_END (§6.1).
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		kind, m, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage (BOARD_LOAD): %v", err)
+		}
+		if kind == websocket.BinaryMessage {
+			continue
+		}
+		var f map[string]any
+		if err := json.Unmarshal(m, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f["type"] == "BOARD_LOAD_END" {
+			break
+		}
+	}
+
 	env := map[string]any{
 		"seq": 1, "doc_version": 0, "action": "MOVE_COMPONENT",
 		"target_uuid": "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001",

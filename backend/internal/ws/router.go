@@ -9,6 +9,7 @@ import (
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/session"
 	"github.com/15b4t/pcb_design_ai/backend/internal/store"
+	"github.com/15b4t/pcb_design_ai/backend/internal/view"
 )
 
 const rateLimitPerSecond = 20 // §7.3
@@ -104,6 +105,7 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 	if r.ForceReadOnly {
 		r.setWritable(c, false)
 		r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
+		r.sendBoardLoad(c, false)
 		return
 	}
 
@@ -121,6 +123,32 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 		Holder:      holder,
 		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
 	})
+	r.sendBoardLoad(c, writable)
+}
+
+// sendBoardLoad sends BOARD_LOAD_META, the binary geometry buffers, and
+// BOARD_LOAD_END (§6.1). Scoped to what internal/view currently extracts:
+// traces and vias only -- see that package's doc comments for exactly
+// what's missing (pads, silk, zones, arcs, board outline).
+func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
+	r.mu.Lock()
+	meta := view.Project(r.sess.Doc)
+	traces := view.Traces(r.sess.Doc.Root)
+	vias := view.Vias(r.sess.Doc.Root)
+	docVersion := r.sess.DocVersion
+	r.mu.Unlock()
+
+	meta.WriteAccess = writable
+	meta.DocVersion = docVersion
+	meta.Buffers = []view.BufferManifestEntry{
+		{ID: 1, Role: view.RoleTraces, Stride: 6, Count: len(traces) / 6},
+		{ID: 2, Role: view.RoleVias, Stride: 6, Count: len(vias) / 6},
+	}
+
+	r.send(c, meta)
+	c.SendBinary(view.EncodeBuffer(1, 6, traces))
+	c.SendBinary(view.EncodeBuffer(2, 6, vias))
+	r.send(c, map[string]any{"type": "BOARD_LOAD_END", "doc_version": docVersion})
 }
 
 // Detach releases the write lease if c held it and stops tracking c. Call
