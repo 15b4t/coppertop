@@ -1,0 +1,104 @@
+package session
+
+import "github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+
+// Action names mirror ws.Action's string values without importing that
+// package (see package doc comment).
+const (
+	ActionMoveComponent   = "MOVE_COMPONENT"
+	ActionRotateComponent = "ROTATE_COMPONENT"
+)
+
+// Command is an applied mutation with a well-defined inverse (§5.5). Apply
+// always returns "the command that undoes what I just did" -- applying a
+// command's own inverse a second time produces the original command back,
+// which is what lets a single Undo/Redo stack pair work symmetrically in
+// both directions.
+type Command interface {
+	Apply(footprint *kicad.Node) (inverse Command, err error)
+	ActionName() string
+}
+
+// MoveCommand is the user-initiated form of MOVE_COMPONENT (§6.5).
+type MoveCommand struct {
+	X, Y float64
+}
+
+// ActionName implements Command.
+func (c MoveCommand) ActionName() string { return ActionMoveComponent }
+
+// Apply implements Command.
+func (c MoveCommand) Apply(footprint *kicad.Node) (Command, error) {
+	prevX, prevY, err := kicad.SetPosition(footprint, c.X, c.Y)
+	if err != nil {
+		return nil, err
+	}
+	return restorePositionCommand{prevX: prevX, prevY: prevY}, nil
+}
+
+// restorePositionCommand is the inverse of MoveCommand (and of itself, for
+// redo). It restores the exact previous raw text rather than a reformatted
+// float, so undo reproduces the prior bytes exactly.
+type restorePositionCommand struct {
+	prevX, prevY string
+}
+
+func (c restorePositionCommand) ActionName() string { return ActionMoveComponent }
+
+func (c restorePositionCommand) Apply(footprint *kicad.Node) (Command, error) {
+	at := footprint.Child("at")
+	if at == nil || len(at.Children) < 3 {
+		return nil, errFootprintMissingAt
+	}
+	args := at.Children[1:]
+	curX, curY := args[0].Raw, args[1].Raw
+
+	if err := kicad.RestorePosition(footprint, c.prevX, c.prevY); err != nil {
+		return nil, err
+	}
+	return restorePositionCommand{prevX: curX, prevY: curY}, nil
+}
+
+// RotateCommand is the user-initiated form of ROTATE_COMPONENT (§6.5).
+type RotateCommand struct {
+	Angle float64
+}
+
+// ActionName implements Command.
+func (c RotateCommand) ActionName() string { return ActionRotateComponent }
+
+// Apply implements Command.
+func (c RotateCommand) Apply(footprint *kicad.Node) (Command, error) {
+	prevRaw, hadAngle, err := kicad.SetAngle(footprint, c.Angle)
+	if err != nil {
+		return nil, err
+	}
+	return restoreAngleCommand{prevRaw: prevRaw, hadAngle: hadAngle}, nil
+}
+
+// restoreAngleCommand is the inverse of RotateCommand (and of itself).
+type restoreAngleCommand struct {
+	prevRaw  string
+	hadAngle bool
+}
+
+func (c restoreAngleCommand) ActionName() string { return ActionRotateComponent }
+
+func (c restoreAngleCommand) Apply(footprint *kicad.Node) (Command, error) {
+	at := footprint.Child("at")
+	if at == nil || len(at.Children) < 3 {
+		return nil, errFootprintMissingAt
+	}
+	args := at.Children[1:]
+
+	var curRaw string
+	curHad := len(args) >= 3
+	if curHad {
+		curRaw = args[2].Raw
+	}
+
+	if err := kicad.RestoreAngle(footprint, c.prevRaw, c.hadAngle); err != nil {
+		return nil, err
+	}
+	return restoreAngleCommand{prevRaw: curRaw, hadAngle: curHad}, nil
+}

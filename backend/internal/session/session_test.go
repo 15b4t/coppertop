@@ -1,0 +1,139 @@
+package session
+
+import (
+	"context"
+	"testing"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+)
+
+func newTestSession(t *testing.T, src string) *Session {
+	t.Helper()
+	doc, err := kicad.Parse(context.Background(), src)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	return New("sess-1", "proj-1", doc)
+}
+
+const testUUID = "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"
+
+func testBoard() string {
+	return `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20 90)))`
+}
+
+func TestApplyMoveThenUndo(t *testing.T) {
+	s := newTestSession(t, testBoard())
+
+	if err := s.Apply(testUUID, MoveCommand{X: 15, Y: 25}); err != nil {
+		t.Fatal(err)
+	}
+	if s.DocVersion != 1 {
+		t.Errorf("DocVersion = %d, want 1", s.DocVersion)
+	}
+	x, y, _, err := kicad.AtPosition(s.Index[testUUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != 15 || y != 25 {
+		t.Errorf("after move: x,y = %v,%v, want 15,25", x, y)
+	}
+
+	if _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if s.DocVersion != 2 {
+		t.Errorf("DocVersion = %d, want 2 (undo also advances version)", s.DocVersion)
+	}
+	x, y, _, err = kicad.AtPosition(s.Index[testUUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != 10 || y != 20 {
+		t.Errorf("after undo: x,y = %v,%v, want 10,20", x, y)
+	}
+}
+
+func TestUndoThenRedo(t *testing.T) {
+	s := newTestSession(t, testBoard())
+
+	if err := s.Apply(testUUID, RotateCommand{Angle: 180}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, angle, err := kicad.AtPosition(s.Index[testUUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if angle != 90 {
+		t.Errorf("after undo: angle = %v, want 90 (original)", angle)
+	}
+
+	if _, err := s.Redo(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, angle, err = kicad.AtPosition(s.Index[testUUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if angle != 180 {
+		t.Errorf("after redo: angle = %v, want 180", angle)
+	}
+}
+
+func TestApplyClearsRedoStack(t *testing.T) {
+	s := newTestSession(t, testBoard())
+
+	if err := s.Apply(testUUID, MoveCommand{X: 1, Y: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(testUUID, MoveCommand{X: 2, Y: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Redo(); err != ErrNothingToRedo {
+		t.Errorf("Redo() err = %v, want ErrNothingToRedo (a new Apply must clear redo)", err)
+	}
+}
+
+func TestApplyUnknownTarget(t *testing.T) {
+	s := newTestSession(t, testBoard())
+	if err := s.Apply("does-not-exist", MoveCommand{X: 1, Y: 1}); err != ErrUnknownTarget {
+		t.Errorf("Apply() err = %v, want ErrUnknownTarget", err)
+	}
+}
+
+func TestUndoWithEmptyStack(t *testing.T) {
+	s := newTestSession(t, testBoard())
+	if _, err := s.Undo(); err != ErrNothingToUndo {
+		t.Errorf("Undo() err = %v, want ErrNothingToUndo", err)
+	}
+}
+
+func TestUndoRedoRoundTripRestoresExactRawText(t *testing.T) {
+	// The (at ...) originally has no third argument; rotate appends one,
+	// undo must remove it again rather than leaving a "0" behind.
+	s := newTestSession(t, `(kicad_pcb (footprint "R1" (uuid "`+testUUID+`") (at 10 20)))`)
+
+	if err := s.Apply(testUUID, RotateCommand{Angle: 45}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+
+	at := s.Index[testUUID].Child("at")
+	if len(at.Children) != 3 { // head + x + y, angle argument removed again
+		t.Errorf("len(at.Children) = %d, want 3 after undo", len(at.Children))
+	}
+
+	got := kicad.Serialize(s.Doc)
+	want := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
+	if got != want {
+		t.Errorf("Serialize after undo = %q, want %q", got, want)
+	}
+}
