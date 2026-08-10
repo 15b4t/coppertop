@@ -12,11 +12,8 @@ SHA-256, one per tier:
 Selection criterion: permissively-licensed open-source hardware exported from a supported KiCad
 release.
 
-This directory is intentionally empty. CLAUDE.md forbids guessing file-format facts into the
-system, and the round-trip tests (T-1..T-3), performance gates (§4.6), and OQ-2/OQ-4 (§11) all
-depend on real files, not placeholders. Before implementing the parser or its tests:
-
-1. Source three real boards matching the shapes above.
-2. Verify they open in the target KiCad release(s) this project supports.
-3. Drop them in here and record their SHA-256 (e.g. a `SHA256SUMS` file) so the corpus is pinned.
-4. Only then can OQ-1, OQ-2, and OQ-4 be answered from real evidence.
+Status: partially populated. `small.kicad_pcb` is sourced, license-verified, and pinned (see
+`SOURCES.md` and `SHA256SUMS`). `medium` and `large` are **not yet sourced** — see `SOURCES.md`
+for the detailed search log and why, plus recommended next steps. Do not fabricate placeholder
+files for these; CLAUDE.md forbids guessing file-format facts into the system, and T-1..T-3,
+§4.6, and OQ-2/OQ-4 all depend on real files.
