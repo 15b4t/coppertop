@@ -1,0 +1,168 @@
+# CLAUDE.md
+
+Instructions for AI agents working in this repository. Read this fully before making changes.
+
+## What this is
+
+A browser-based PCB **placement editor**. A Go backend parses `.kicad_pcb` files into a lossless
+syntax tree, streams a flat view model over WebSockets, and a pure-TypeScript PixiJS engine renders
+it at 60fps and lets the user move, rotate and flip footprints. Edits are applied as coordinate
+patches to the tree and written to a new file revision.
+
+Authoritative spec: `docs/phase1-architecture-v0.2.md`. This file is the operating manual; the spec
+is the contract. If they disagree, the spec wins and this file needs fixing.
+
+**Current phase: Phase 1.** The project's central risk is silently corrupting a user's board file.
+Correctness beats features, always.
+
+## Non-negotiables
+
+Violating any of these should fail review regardless of how well the code works.
+
+1. **No Rust, no WASM, no C++ bindings, no cgo.** Pure Go backend, pure TS/React frontend.
+2. **Never overwrite the uploaded source file.** Saving writes `rev_{n}.kicad_pcb` via
+   temp-file + fsync + rename, then re-parses and verifies. Source storage is read-only.
+3. **UUID is identity. `ref` is a label.** Reference designators are not unique (`REF**`,
+   duplicates are legal). Never key a map, target a mutation, or track selection by `ref`.
+4. **Byte-exact round-trip is a blocking test.** `parse → serialize` must be byte-identical on the
+   whole corpus (T-1). If your change breaks T-1, the change is wrong.
+5. **Atoms are raw source strings.** Only parse a number to `float64` for nodes you actually
+   mutate. Do not normalize, reformat, or round-trip untouched numbers — it produces a whole-file
+   diff on every save.
+6. **Every WS message carries the envelope** (`seq`, `doc_version`). No bare command frames.
+7. **No React re-render inside the render loop.** The engine owns the canvas; React owns the DOM
+   shell; they talk via the event bus at ≤10Hz.
+8. **Scope is four commands:** `MOVE_COMPONENT`, `ROTATE_COMPONENT`, `FLIP_COMPONENT`,
+   `UNDO`/`REDO`. See "Scope guard" below.
+
+## Layout
+
+```
+/backend
+  cmd/server/            entrypoint
+  internal/kicad/        lexer, parser, serializer, versions.go  <- highest-risk package
+  internal/session/      Session, AST index, doc_version, undo stacks, write lease
+  internal/ws/           hub, read-pump, write-pump, envelope codec
+  internal/view/         AST -> flat view model / binary buffer encoding
+  internal/store/        Postgres (projects, revisions, session_commands), object storage
+  testdata/boards/       benchmark corpus, pinned by SHA-256
+/frontend
+  src/engine/            PURE TypeScript + PixiJS. No React imports, ever.
+    bake.ts              layer batching
+    lift.ts              drag lift / re-bake
+    hittest.ts           spatial grid
+    zones.ts             chunked earcut
+    protocol.ts          envelope, ACK/NACK/RESYNC handling
+  src/ui/                React + Tailwind shell. No PixiJS imports.
+  src/shared/            protocol types shared by both
+/docs
+  phase1-architecture-v0.2.md
+```
+
+`src/engine/` importing React, or `src/ui/` importing PixiJS, is a lint error. Keep it that way.
+
+## Commands
+
+```bash
+# backend
+cd backend
+go test ./...                       # includes T-1..T-3 round-trip gates
+go test ./internal/kicad -run Fuzz -fuzz=Fuzz -fuzztime=60s
+go test ./... -bench=. -benchmem    # parse + serialize throughput
+golangci-lint run
+
+# frontend
+cd frontend
+pnpm test
+pnpm bench                          # §4.6 performance gates against testdata/boards
+pnpm lint && pnpm typecheck
+
+# full gate — run before claiming any task is done
+make verify
+```
+
+## Backend conventions
+
+- **Parser:** hand-written recursive descent. Enforce max depth 128, max size 64MB, token cap,
+  10s parse timeout with `context` cancellation. Adversarial input must not panic or OOM (T-9).
+- **First token must be `kicad_pcb`.** Extension and content-type checks are advisory only.
+- **`(version …)` / `(generator …)` are preserved verbatim.** Never rewrite them to claim the file
+  was produced by KiCad. Unknown version → load read-only with a warning, never write.
+- **Node lookup is O(1)** via the UUID→node index built during the ingest walk. Do not add tree
+  walks on the mutation path.
+- **Mutation order is fixed:** validate → capture inverse → patch → `doc_version++` → append to
+  `session_commands` → *then* ACK. Never ACK before the log write; that's how work gets lost.
+- **One write-pump goroutine per connection.** `gorilla/websocket` panics on concurrent writes.
+  All senders push to the buffered outbound channel; overflow closes with 1013.
+- **Authorize before upgrade,** not after. Set `CheckOrigin` explicitly — the default is permissive.
+- Patched numbers use KiCad's formatting (mm, trailing zeros trimmed, ≤6 decimals) so a patched
+  line is indistinguishable from a KiCad-authored one.
+
+## Frontend conventions
+
+- **Steady state is baked:** one `Graphics` per layer holding all traces/vias/pads/silk in world
+  coordinates. Zones are `Mesh` per layer. **No per-footprint display object exists at rest.**
+- **Drag is a lift:** remove the footprint's geometry from the layer buffers, re-emit into
+  `HotContainer` in local coords, transform only, re-bake on ACK. Never recompute geometry during
+  a drag.
+- **One mutation per gesture,** emitted on `pointerup`. Never per `pointermove`.
+- **Geometry buffers are float32 — display precision only.** Never feed a float32 render value back
+  into a mutation. Mutation coordinates come from authoritative state, snapped in float64.
+- **`eventMode = 'none'` on children.** Hit testing goes through the spatial grid in `hittest.ts`.
+- **Back-side footprints render with `scale.x = -1`,** which inverts rotation sense and mirrors
+  text. Getting this wrong draws half of any two-sided board incorrectly (T-10).
+- **Through-hole pads** (`drill_d > 0`, THT layer bit) render on both copper layers (T-11).
+- `earcut` runs client-side at hydrate, chunked at ≤4ms so first paint isn't blocked.
+- Y axis is **down**, matching the file format. No axis flip anywhere.
+
+## Protocol changes
+
+Adding or changing a message type requires, in one commit: the Go encoder, the TS decoder, the
+shared type in `src/shared/protocol.ts`, a `docs/` update, and a test. Partial protocol changes are
+the fastest way to desync the canvas from the AST.
+
+`NACK` reasons are a closed set: `no_write_lease`, `stale_version`, `unknown_target`,
+`invalid_params`, `rate_limited`. Every one must have a defined client-side rollback.
+
+## Scope guard
+
+The Phase 1 mutation set is closed. If a task implies creating or deleting objects, editing traces,
+zones or text, DRC, `kicad-cli` at runtime, schematics, LLM integration, or real multi-user
+collaboration — **stop and say so** rather than implementing it. Phase 1 concurrency is a
+single-writer lease with read-only observers, not CRDTs.
+
+Non-goals are listed in spec §9. "It's only a small addition" is how a placement editor becomes an
+unfinished PCB editor.
+
+## Do not guess file-format facts
+
+`docs/architecture_phase_01.md` §11 lists six open questions, four of which are unresolved KiCad file-format
+details (version integers, zone fill hole representation, whitespace determinism, corpus files).
+
+**Do not write a plausible-looking value into the code or spec for any of these.** Verify against a
+real file in `testdata/boards/`, cite what you checked, or leave a `// OQ-N:` marker and raise it.
+Guessing a format detail into a system whose headline promise is data preservation is precisely how
+that promise gets broken.
+
+## Mistakes already made once
+
+These were all in v1.0.0 of the spec. Don't reintroduce them.
+
+- Keying footprints by `ref` instead of UUID.
+- `useRef` for the engine, then passing `engineRef.current` as a prop — mutating a ref schedules no
+  re-render, so the sidebar receives `null` forever. Use state, and null the ref on cleanup so
+  StrictMode's double-mount doesn't leave a destroyed engine in scope.
+- Specifying both "one Graphics per layer" and "every footprint is a Container" — contradictory.
+- Claiming "100% data preservation" with no round-trip test.
+- Asserting "60fps" with no board size, vertex count, or reference hardware.
+- Shipping traces-only geometry: no board outline, no arcs, no text, no drills, no back-side
+  mirroring. All five make the board unrenderable or unusable.
+- Concurrent writes to a `gorilla/websocket` connection.
+- Overwriting the source file on save, non-atomically.
+
+## Definition of done
+
+A task is not done until: `make verify` passes; blocking tests T-1..T-3 and T-5..T-13 pass; the
+§4.6 performance gates hold on the `large` board if the change touches the render path; and any new
+protocol surface is documented on both sides. State which tests you ran. Do not report success on
+the basis of code reading alone.
