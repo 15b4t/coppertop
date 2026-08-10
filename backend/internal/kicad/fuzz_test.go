@@ -1,0 +1,47 @@
+package kicad
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// FuzzParse is the blocking fuzz test (§6.4 T-9, §7.1): adversarial input
+// must not panic, OOM, or stack-overflow. The size/depth/token guards in
+// parser.go and lexer.go are exactly what this is meant to exercise.
+func FuzzParse(f *testing.F) {
+	seeds := []string{
+		"(kicad_pcb)",
+		"(kicad_pcb (version 1))",
+		`(kicad_pcb (gr_text "a\"b\\c"))`,
+		"(kicad_pcb (",
+		"(kicad_pcb))",
+		")(",
+		"",
+		"(",
+		")",
+		`(kicad_pcb (gr_text "unterminated)`,
+		"(kicad_pcb " + string(make([]byte, 1000)),
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	entries, err := os.ReadDir("../../testdata/boards")
+	if err == nil {
+		for _, e := range entries {
+			if e.IsDir() || filepath.Ext(e.Name()) != ".kicad_pcb" {
+				continue
+			}
+			src, err := os.ReadFile(filepath.Join("../../testdata/boards", e.Name()))
+			if err == nil {
+				f.Add(string(src))
+			}
+		}
+	}
+
+	f.Fuzz(func(_ *testing.T, src string) {
+		_, _ = Parse(context.Background(), src)
+	})
+}
