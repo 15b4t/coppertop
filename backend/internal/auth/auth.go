@@ -51,6 +51,19 @@ func FromRequest(r *http.Request) (userID string, ok bool) {
 	return Authenticate(strings.TrimPrefix(h, prefix))
 }
 
+// FromWSRequest is FromRequest plus a fallback to an api_key query
+// parameter. Browsers cannot set arbitrary headers on a WebSocket
+// handshake -- only the URL and cookies are available -- so the engine's
+// WS client has no way to send an Authorization header at all. This is the
+// standard, documented workaround for that constraint, used only for the
+// WS upgrade route; every other endpoint stays header-only.
+func FromWSRequest(r *http.Request) (userID string, ok bool) {
+	if userID, ok := FromRequest(r); ok {
+		return userID, ok
+	}
+	return Authenticate(r.URL.Query().Get("api_key"))
+}
+
 // Owns reports whether userID may access a project. Every project is owned
 // by DevUserID in this stub; real per-project membership (§7.3) replaces
 // this check later without changing call sites' shape.

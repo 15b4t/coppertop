@@ -48,6 +48,31 @@ func TestFromRequest(t *testing.T) {
 	}
 }
 
+func TestFromWSRequest(t *testing.T) {
+	t.Setenv("DEV_API_KEY", "secret-key")
+
+	byHeader := httptest.NewRequest(http.MethodGet, "/ws/projects/1", nil)
+	byHeader.Header.Set("Authorization", "Bearer secret-key")
+	if userID, ok := FromWSRequest(byHeader); !ok || userID != DevUserID {
+		t.Errorf("FromWSRequest(header) = %q,%v, want %q,true", userID, ok, DevUserID)
+	}
+
+	byQuery := httptest.NewRequest(http.MethodGet, "/ws/projects/1?api_key=secret-key", nil)
+	if userID, ok := FromWSRequest(byQuery); !ok || userID != DevUserID {
+		t.Errorf("FromWSRequest(query) = %q,%v, want %q,true", userID, ok, DevUserID)
+	}
+
+	wrongQuery := httptest.NewRequest(http.MethodGet, "/ws/projects/1?api_key=wrong", nil)
+	if _, ok := FromWSRequest(wrongQuery); ok {
+		t.Error("FromWSRequest(wrong query key) = true, want false")
+	}
+
+	neither := httptest.NewRequest(http.MethodGet, "/ws/projects/1", nil)
+	if _, ok := FromWSRequest(neither); ok {
+		t.Error("FromWSRequest with neither header nor query = true, want false")
+	}
+}
+
 func TestOwns(t *testing.T) {
 	if !Owns(DevUserID, "any-project-id") {
 		t.Error("Owns(DevUserID, ...) = false, want true")

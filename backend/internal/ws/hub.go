@@ -44,7 +44,7 @@ func (h *Hub) checkOrigin(r *http.Request) bool {
 // before upgrade, not after -- an unauthenticated or wrong-project request
 // never reaches websocket.Upgrader).
 func (h *Hub) Upgrade(w http.ResponseWriter, r *http.Request, projectID string) {
-	userID, ok := auth.FromRequest(r)
+	userID, ok := auth.FromWSRequest(r)
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
