@@ -1,6 +1,61 @@
-// Drag lift / re-bake: on pointerdown, remove the footprint's geometry from
-// the baked layer buffers and re-emit it into a HotContainer in local
-// coordinates; transform only during the drag; re-bake on ACK. One
-// mutation per gesture, sent on pointerup. Not yet implemented -- see
-// docs/architecture_phase_01.md §4.2, §6.5.
-export {};
+/**
+ * Drag lift / re-bake (§4.2) and grid snap (§4.4).
+ *
+ * On pointerdown the engine lifts a footprint: its geometry is removed
+ * from the baked layer buffers and re-emitted into a HotContainer in
+ * local coordinates; pointermove transforms only, no geometry
+ * recomputation; pointerup snaps and sends one mutation per gesture.
+ *
+ * The actual PixiJS container swap (steady-state buffers <-> HotContainer)
+ * needs a live renderer to verify visually and isn't implemented here yet
+ * -- what's real and tested below is the snap math and the "what do we
+ * send on pointerup" computation, which is where a rounding or
+ * float32-vs-float64 mistake would silently corrupt a save (§6.5:
+ * mutation coordinates must come from authoritative float64 state, never
+ * a rendered float32 value).
+ */
+
+/** Snaps value to the nearest multiple of gridSize. gridSize <= 0 disables
+ * snapping (§4.4: per-drag modifier key). */
+export function snap(value: number, gridSize: number): number {
+  if (gridSize <= 0) return value;
+  return Math.round(value / gridSize) * gridSize;
+}
+
+/** Snaps an angle in degrees to the nearest multiple of step. */
+export function snapAngle(angle: number, step: number): number {
+  if (step <= 0) return angle;
+  return Math.round(angle / step) * step;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * DragSession computes the snapped end state of a drag/rotate gesture from
+ * float64 authoritative state plus an accumulated pointer delta. It holds
+ * no PixiJS references and touches no float32 render values, by design.
+ */
+export class DragSession {
+  constructor(
+    private readonly gridSize = 0.1,
+    private readonly angleStep = 90,
+  ) {}
+
+  /** Snap reference is the footprint origin (§4.4): dx/dy are added to the
+   * origin's authoritative start position before snapping. */
+  computePosition(start: Point, delta: Point, snapEnabled = true): Point {
+    const x = start.x + delta.x;
+    const y = start.y + delta.y;
+    if (!snapEnabled) return { x, y };
+    return { x: snap(x, this.gridSize), y: snap(y, this.gridSize) };
+  }
+
+  computeAngle(startAngle: number, deltaAngle: number, snapEnabled = true): number {
+    const angle = startAngle + deltaAngle;
+    if (!snapEnabled) return angle;
+    return snapAngle(angle, this.angleStep);
+  }
+}
