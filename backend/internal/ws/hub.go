@@ -61,5 +61,6 @@ func (h *Hub) Upgrade(w http.ResponseWriter, r *http.Request, projectID string) 
 
 	c := newConn(wsConn, userID, projectID)
 	go c.writePump()
+	h.handler.HandleConnect(c)
 	go c.readPump(h.handler)
 }

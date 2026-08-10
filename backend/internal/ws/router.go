@@ -1,0 +1,293 @@
+package ws
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/session"
+	"github.com/15b4t/pcb_design_ai/backend/internal/store"
+)
+
+const rateLimitPerSecond = 20 // §7.3
+
+// rateLimiter is a fixed-window limiter: coarser than a sliding window or
+// token bucket, but enough to enforce "20 mutations/sec/connection" (§7.3)
+// for Phase 1.
+type rateLimiter struct {
+	mu     sync.Mutex
+	window time.Time
+	count  int
+}
+
+func (r *rateLimiter) allow(now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(r.window) >= time.Second {
+		r.window = now
+		r.count = 0
+	}
+	if r.count >= rateLimitPerSecond {
+		return false
+	}
+	r.count++
+	return true
+}
+
+// connState is per-connection bookkeeping the router needs beyond what Conn
+// itself carries.
+type connState struct {
+	lastSeq  uint64
+	writable bool
+	limiter  rateLimiter
+}
+
+// SessionRouter serves one project's Session over WebSocket: it enforces
+// the write lease (§5.4), applies mutations in the fixed order (§5.5:
+// validate -> capture inverse -> patch -> doc_version++ -> append to
+// session_commands -> ACK), and broadcasts PATCH to every other attached
+// connection.
+//
+// Known limitation: duplicate-seq idempotency (§6.5) is tracked per live
+// Conn, not per logical client, so it only catches replays within one
+// connection's lifetime. A reconnect is a fresh Conn (fresh ID, §5.4) with
+// no memory of the old one's seq history; this project hasn't designed a
+// reconnect-spanning client identity to fix that yet.
+//
+// Also not yet wired: the RESYNC control frame this router sends on a
+// stale doc_version carries no accompanying BOARD_LOAD payload, because
+// internal/view's projection isn't built yet. The caller is expected to
+// follow up with a real BOARD_LOAD once that exists.
+type SessionRouter struct {
+	ProjectID string
+	LeaseTTL  time.Duration
+
+	sess  *session.Session
+	lease *store.LeaseStore
+	log   *store.CommandLog
+
+	mu    sync.Mutex
+	conns map[*Conn]*connState
+}
+
+// NewSessionRouter builds a router around an already-parsed session.
+func NewSessionRouter(sess *session.Session, lease *store.LeaseStore, log *store.CommandLog, leaseTTL time.Duration) *SessionRouter {
+	return &SessionRouter{
+		ProjectID: sess.ProjectID,
+		LeaseTTL:  leaseTTL,
+		sess:      sess,
+		lease:     lease,
+		log:       log,
+		conns:     make(map[*Conn]*connState),
+	}
+}
+
+// Attach registers c with the router and attempts to acquire the write
+// lease for it, sending the initial LEASE frame. The first connection to
+// attach normally gets write access; later connections are read-only until
+// the lease is released or expires (§5.4).
+func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
+	r.mu.Lock()
+	r.conns[c] = &connState{}
+	r.mu.Unlock()
+
+	info, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+	writable := err == nil
+	r.setWritable(c, writable)
+
+	holder := c.ID
+	if !writable {
+		holder = info.Holder
+	}
+	r.send(c, LeaseFrame{
+		Type:        "LEASE",
+		WriteAccess: writable,
+		Holder:      holder,
+		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+// Detach releases the write lease if c held it and stops tracking c. Call
+// this from Handler.HandleClose.
+func (r *SessionRouter) Detach(ctx context.Context, c *Conn) {
+	r.mu.Lock()
+	delete(r.conns, c)
+	r.mu.Unlock()
+	_ = r.lease.Release(ctx, r.ProjectID, c.ID)
+}
+
+func (r *SessionRouter) setWritable(c *Conn, writable bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st, ok := r.conns[c]; ok {
+		st.writable = writable
+	}
+}
+
+// HandleEnvelope processes one decoded client->server command (§6.5). It
+// is the ws.Handler.HandleMessage counterpart once the raw bytes are known
+// to be a valid Envelope; callers that also need to accept malformed JSON
+// gracefully should decode first and call SendError on failure.
+func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelope) {
+	r.mu.Lock()
+	st, ok := r.conns[c]
+	r.mu.Unlock()
+	if !ok {
+		return // Detach raced HandleEnvelope; nothing to do.
+	}
+
+	if !st.limiter.allow(time.Now()) {
+		r.sendNack(c, env.Seq, NackRateLimited, "")
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if env.Seq != 0 && env.Seq <= st.lastSeq {
+		r.sendAck(c, env.Seq) // idempotent replay of an already-applied command
+		return
+	}
+
+	if !st.writable {
+		r.sendNack(c, env.Seq, NackNoWriteLease, "")
+		return
+	}
+	if env.DocVersion != r.sess.DocVersion {
+		r.sendNack(c, env.Seq, NackStaleVersion, "")
+		r.send(c, ResyncFrame{Type: "RESYNC", DocVersion: r.sess.DocVersion})
+		return
+	}
+
+	if err := r.applyLocked(ctx, env); err != nil {
+		st.lastSeq = env.Seq
+		r.nackForError(c, env.Seq, err)
+		return
+	}
+	st.lastSeq = env.Seq
+
+	r.sendAck(c, env.Seq)
+	r.broadcastPatchLocked(c, env)
+}
+
+// applyLocked applies env to the session and appends it to the log before
+// returning -- the caller sends ACK only after this succeeds, matching the
+// fixed order (§5.5): patch -> doc_version++ -> append to session_commands
+// -> ACK.
+func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) error {
+	switch env.Action {
+	case ActionUndo:
+		if _, err := r.sess.Undo(); err != nil {
+			return err
+		}
+	case ActionRedo:
+		if _, err := r.sess.Redo(); err != nil {
+			return err
+		}
+	case ActionMoveComponent:
+		var p MoveComponentParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return errInvalidParams
+		}
+		if err := r.sess.Apply(env.TargetUUID, session.MoveCommand{X: p.X, Y: p.Y}); err != nil {
+			return err
+		}
+	case ActionRotateComponent:
+		var p RotateComponentParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return errInvalidParams
+		}
+		if err := r.sess.Apply(env.TargetUUID, session.RotateCommand{Angle: p.Angle}); err != nil {
+			return err
+		}
+	default:
+		return errInvalidParams
+	}
+
+	params := env.Parameters
+	if params == nil {
+		params = json.RawMessage("{}")
+	}
+	return r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params)
+}
+
+var errInvalidParams = errors.New("ws: invalid parameters")
+
+func (r *SessionRouter) nackForError(c *Conn, seq uint64, err error) {
+	switch {
+	case errors.Is(err, session.ErrUnknownTarget):
+		r.sendNack(c, seq, NackUnknownTarget, "")
+	case errors.Is(err, session.ErrNothingToUndo), errors.Is(err, session.ErrNothingToRedo):
+		r.sendNack(c, seq, NackInvalidParams, err.Error())
+	case errors.Is(err, errInvalidParams):
+		r.sendNack(c, seq, NackInvalidParams, "")
+	default:
+		r.sendNack(c, seq, NackInvalidParams, err.Error())
+	}
+}
+
+// broadcastPatchLocked sends a PATCH to every attached connection except
+// the one that made the change (§5.5, §6.6). Must be called with r.mu held.
+func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope) {
+	patch := PatchFrame{
+		Type:       "PATCH",
+		DocVersion: r.sess.DocVersion,
+		Action:     env.Action,
+		TargetUUID: env.TargetUUID,
+		Parameters: env.Parameters,
+	}
+	for c := range r.conns {
+		if c == origin {
+			continue
+		}
+		r.send(c, patch)
+	}
+}
+
+func (r *SessionRouter) sendAck(c *Conn, seq uint64) {
+	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion})
+}
+
+func (r *SessionRouter) sendNack(c *Conn, seq uint64, reason NackReason, detail string) {
+	r.send(c, NackFrame{Type: "NACK", Seq: seq, Reason: reason, Detail: detail})
+}
+
+// dbTimeout bounds each envelope's lease/log database calls so a stuck
+// Postgres connection can't block a connection's read-pump forever.
+const dbTimeout = 5 * time.Second
+
+// HandleConnect implements ws.Handler.
+func (r *SessionRouter) HandleConnect(c *Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+	defer cancel()
+	r.Attach(ctx, c)
+}
+
+// HandleMessage implements ws.Handler: decode the raw frame and dispatch.
+func (r *SessionRouter) HandleMessage(c *Conn, msg []byte) {
+	var env Envelope
+	if err := json.Unmarshal(msg, &env); err != nil {
+		r.send(c, ErrorFrame{Type: "ERROR", Code: "invalid_params", Detail: "malformed envelope", Fatal: false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+	defer cancel()
+	r.HandleEnvelope(ctx, c, env)
+}
+
+// HandleClose implements ws.Handler.
+func (r *SessionRouter) HandleClose(c *Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+	defer cancel()
+	r.Detach(ctx, c)
+}
+
+func (r *SessionRouter) send(c *Conn, frame any) {
+	b, err := json.Marshal(frame)
+	if err != nil {
+		return
+	}
+	c.Send(b)
+}

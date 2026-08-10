@@ -1,0 +1,231 @@
+package ws
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+	"github.com/15b4t/pcb_design_ai/backend/internal/session"
+	"github.com/15b4t/pcb_design_ai/backend/internal/store"
+)
+
+const routerTestUUID = "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"
+
+// newRouterTestServer wires a real SessionRouter (real Postgres for lease +
+// log, a real in-memory Session) behind a real Hub. Skipped unless
+// DATABASE_URL is set (same pattern as the store package's tests).
+func newRouterTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping Postgres-backed router test")
+	}
+	t.Setenv("DEV_API_KEY", "test-key")
+
+	ctx := context.Background()
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var projectID string
+	err = pool.QueryRow(ctx, `
+		INSERT INTO projects (name, source_uri, kicad_version, generator)
+		VALUES ('router-test', 'file:///dev/null', '20241229', 'pcbnew')
+		RETURNING id
+	`).Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+	})
+
+	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := session.New("sess-1", projectID, doc)
+	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
+
+	hub := NewHub([]string{"http://allowed.example"}, router)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.Upgrade(w, r, projectID)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func connectClient(t *testing.T, srv *httptest.Server) *websocket.Conn {
+	t.Helper()
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer test-key")
+	headers.Set("Origin", "http://allowed.example")
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+	conn, resp, err := websocket.DefaultDialer.Dial(url, headers)
+	if err != nil {
+		t.Fatalf("Dial: %v (resp %v)", err, resp)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func readFrame(t *testing.T, conn *websocket.Conn) map[string]any {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage: %v", err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(msg, &frame); err != nil {
+		t.Fatalf("Unmarshal %q: %v", msg, err)
+	}
+	return frame
+}
+
+func sendEnvelope(t *testing.T, conn *websocket.Conn, env map[string]any) {
+	t.Helper()
+	b, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func moveEnvelope(seq, docVersion int) map[string]any {
+	return map[string]any{
+		"seq": seq, "doc_version": docVersion, "action": "MOVE_COMPONENT",
+		"target_uuid": routerTestUUID, "parameters": map[string]float64{"x": 1, "y": 1},
+	}
+}
+
+func TestFirstConnectionGetsWriteLease(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+
+	frame := readFrame(t, conn)
+	if frame["type"] != "LEASE" {
+		t.Fatalf("first frame type = %v, want LEASE", frame["type"])
+	}
+	if frame["write_access"] != true {
+		t.Errorf("write_access = %v, want true", frame["write_access"])
+	}
+}
+
+// TestT7SecondSessionReadOnlyReceivesPatch is the blocking test (§6.4 T-7):
+// a second session is read-only, cannot mutate, and receives PATCH when
+// the writer mutates.
+func TestT7SecondSessionReadOnlyReceivesPatch(t *testing.T) {
+	srv := newRouterTestServer(t)
+
+	writer := connectClient(t, srv)
+	if lease := readFrame(t, writer); lease["write_access"] != true {
+		t.Fatalf("writer write_access = %v, want true", lease["write_access"])
+	}
+
+	reader := connectClient(t, srv)
+	if lease := readFrame(t, reader); lease["write_access"] != false {
+		t.Fatalf("reader write_access = %v, want false", lease["write_access"])
+	}
+
+	// The read-only session cannot mutate.
+	sendEnvelope(t, reader, moveEnvelope(1, 0))
+	nack := readFrame(t, reader)
+	if nack["type"] != "NACK" || nack["reason"] != "no_write_lease" {
+		t.Fatalf("reader mutation result = %v, want NACK/no_write_lease", nack)
+	}
+
+	// The writer's mutation is ACKed to the writer and PATCHed to the reader.
+	sendEnvelope(t, writer, moveEnvelope(1, 0))
+	ack := readFrame(t, writer)
+	if ack["type"] != "ACK" {
+		t.Fatalf("writer result = %v, want ACK", ack)
+	}
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" {
+		t.Fatalf("reader did not receive PATCH, got %v", patch)
+	}
+	if patch["target_uuid"] != routerTestUUID {
+		t.Errorf("PATCH target_uuid = %v, want %v", patch["target_uuid"], routerTestUUID)
+	}
+}
+
+// TestT8StaleDocVersionProducesResync is the blocking test (§6.4 T-8):
+// reconnecting (or just drifting) with a stale doc_version produces
+// NACK{stale_version} + RESYNC, not silent divergence.
+func TestT8StaleDocVersionProducesResync(t *testing.T) {
+	srv := newRouterTestServer(t)
+	writer := connectClient(t, srv)
+	readFrame(t, writer) // LEASE
+
+	sendEnvelope(t, writer, moveEnvelope(1, 999))
+	nack := readFrame(t, writer)
+	if nack["type"] != "NACK" || nack["reason"] != "stale_version" {
+		t.Fatalf("result = %v, want NACK/stale_version", nack)
+	}
+	resync := readFrame(t, writer)
+	if resync["type"] != "RESYNC" {
+		t.Fatalf("second frame = %v, want RESYNC", resync)
+	}
+}
+
+func TestApplyThenIdempotentReplay(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn) // LEASE
+
+	sendEnvelope(t, conn, moveEnvelope(1, 0))
+	ack := readFrame(t, conn)
+	if ack["type"] != "ACK" || ack["doc_version"].(float64) != 1 {
+		t.Fatalf("ack = %v, want ACK/doc_version=1", ack)
+	}
+
+	// Resending the same seq must not reapply the mutation -- doc_version
+	// stays 1, and the reply is still an ACK (§6.5: idempotent replay).
+	sendEnvelope(t, conn, moveEnvelope(1, 0))
+	replayAck := readFrame(t, conn)
+	if replayAck["type"] != "ACK" || replayAck["doc_version"].(float64) != 1 {
+		t.Fatalf("replay ack = %v, want ACK/doc_version=1 (not reapplied)", replayAck)
+	}
+}
+
+func TestUnknownTargetNacks(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn) // LEASE
+
+	env := moveEnvelope(1, 0)
+	env["target_uuid"] = "00000000-0000-0000-0000-000000000000"
+	sendEnvelope(t, conn, env)
+	nack := readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "unknown_target" {
+		t.Errorf("result = %v, want NACK/unknown_target", nack)
+	}
+}
+
+func TestRateLimiting(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn) // LEASE
+
+	var last map[string]any
+	for i := 1; i <= rateLimitPerSecond+1; i++ {
+		sendEnvelope(t, conn, moveEnvelope(i, i-1))
+		last = readFrame(t, conn)
+	}
+	if last["type"] != "NACK" || last["reason"] != "rate_limited" {
+		t.Errorf("result after %d requests = %v, want NACK/rate_limited", rateLimitPerSecond+1, last)
+	}
+}

@@ -24,6 +24,8 @@ func newRecordingHandler() *recordingHandler {
 	return &recordingHandler{received: make(chan struct{}, 100)}
 }
 
+func (h *recordingHandler) HandleConnect(*Conn) {}
+
 func (h *recordingHandler) HandleMessage(_ *Conn, msg []byte) {
 	h.mu.Lock()
 	h.messages = append(h.messages, msg)
@@ -150,6 +152,7 @@ func TestServerSendReachesClient(t *testing.T) {
 
 type echoHandler struct{}
 
+func (echoHandler) HandleConnect(*Conn)               {}
 func (echoHandler) HandleMessage(c *Conn, msg []byte) { c.Send([]byte("pong:" + string(msg))) }
 func (echoHandler) HandleClose(*Conn)                 {}
 

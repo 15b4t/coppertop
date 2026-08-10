@@ -1,6 +1,8 @@
 package ws
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"sync"
 	"time"
 
@@ -20,11 +22,13 @@ const (
 	policyViolation = 1013
 )
 
-// Handler processes messages for a Conn. HandleMessage is always called
-// from that Conn's own read-pump goroutine, never concurrently with itself
-// for the same connection. HandleClose runs once, after the read loop
-// exits for any reason.
+// Handler processes messages for a Conn. HandleConnect runs once, right
+// after the connection is accepted and before its pumps start. HandleMessage
+// is always called from that Conn's own read-pump goroutine, never
+// concurrently with itself for the same connection. HandleClose runs once,
+// after the read loop exits for any reason.
 type Handler interface {
+	HandleConnect(c *Conn)
 	HandleMessage(c *Conn, msg []byte)
 	HandleClose(c *Conn)
 }
@@ -41,10 +45,19 @@ type Conn struct {
 	done     chan struct{}
 	closeOne sync.Once
 
-	// UserID and ProjectID are set by the caller that accepts the
+	// ID identifies this connection as a write-lease holder candidate
+	// (§5.4); it is generated fresh per connection, so a reconnect is a new
+	// identity. UserID and ProjectID are set by the caller that accepts the
 	// connection (see Hub.Upgrade); ws itself doesn't interpret them.
+	ID        string
 	UserID    string
 	ProjectID string
+}
+
+func newConnID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func newConn(wsConn *websocket.Conn, userID, projectID string) *Conn {
@@ -52,6 +65,7 @@ func newConn(wsConn *websocket.Conn, userID, projectID string) *Conn {
 		ws:        wsConn,
 		outbound:  make(chan []byte, outboundBufferSize),
 		done:      make(chan struct{}),
+		ID:        newConnID(),
 		UserID:    userID,
 		ProjectID: projectID,
 	}
