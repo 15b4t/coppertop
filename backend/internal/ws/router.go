@@ -63,6 +63,10 @@ type connState struct {
 type SessionRouter struct {
 	ProjectID string
 	LeaseTTL  time.Duration
+	// ForceReadOnly makes every connection read-only regardless of lease
+	// state (§7.2: an unrecognized (version ...) loads read-only -- render,
+	// don't risk a corrupting write).
+	ForceReadOnly bool
 
 	sess  *session.Session
 	lease *store.LeaseStore
@@ -92,6 +96,12 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 	r.mu.Lock()
 	r.conns[c] = &connState{}
 	r.mu.Unlock()
+
+	if r.ForceReadOnly {
+		r.setWritable(c, false)
+		r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
+		return
+	}
 
 	info, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
 	writable := err == nil

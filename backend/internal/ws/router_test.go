@@ -229,3 +229,60 @@ func TestRateLimiting(t *testing.T) {
 		t.Errorf("result after %d requests = %v, want NACK/rate_limited", rateLimitPerSecond+1, last)
 	}
 }
+
+// TestForceReadOnlyRejectsMutationRegardlessOfLease covers §7.2: an
+// unrecognized (version ...) loads read-only, even for the first (and
+// only) connection that would otherwise get the write lease.
+func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping Postgres-backed router test")
+	}
+	t.Setenv("DEV_API_KEY", "test-key")
+
+	ctx := context.Background()
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var projectID string
+	err = pool.QueryRow(ctx, `
+		INSERT INTO projects (name, source_uri, kicad_version, generator)
+		VALUES ('force-ro-test', 'file:///dev/null', '99999999', 'pcbnew')
+		RETURNING id
+	`).Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+	})
+
+	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := session.New("sess-1", projectID, doc)
+	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
+	router.ForceReadOnly = true
+
+	hub := NewHub([]string{"http://allowed.example"}, router)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.Upgrade(w, r, projectID)
+	}))
+	t.Cleanup(srv.Close)
+
+	conn := connectClient(t, srv)
+	lease := readFrame(t, conn)
+	if lease["write_access"] != false {
+		t.Fatalf("write_access = %v, want false (ForceReadOnly)", lease["write_access"])
+	}
+
+	sendEnvelope(t, conn, moveEnvelope(1, 0))
+	nack := readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "no_write_lease" {
+		t.Errorf("result = %v, want NACK/no_write_lease", nack)
+	}
+}
