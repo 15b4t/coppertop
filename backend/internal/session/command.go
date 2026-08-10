@@ -3,10 +3,17 @@ package session
 import "github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 
 // Action names mirror ws.Action's string values without importing that
-// package (see package doc comment).
+// package (see package doc comment). ActionFlipComponent is reserved for
+// log/protocol compatibility; flip mutation itself is not yet implemented
+// (no verified real-file evidence yet of which per-primitive layer fields
+// KiCad remaps on flip, so kicad.Node has no SetLayer/Flip primitive to
+// call here).
 const (
 	ActionMoveComponent   = "MOVE_COMPONENT"
 	ActionRotateComponent = "ROTATE_COMPONENT"
+	ActionFlipComponent   = "FLIP_COMPONENT"
+	ActionUndo            = "UNDO"
+	ActionRedo            = "REDO"
 )
 
 // Command is an applied mutation with a well-defined inverse (§5.5). Apply
