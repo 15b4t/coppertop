@@ -42,3 +42,14 @@ func (n *Node) Head() string {
 	}
 	return n.Children[0].Raw
 }
+
+// Child returns the first direct list-child whose Head() equals head, or
+// nil if none matches.
+func (n *Node) Child(head string) *Node {
+	for _, c := range n.Children {
+		if c.Kind == KindList && c.Head() == head {
+			return c
+		}
+	}
+	return nil
+}
