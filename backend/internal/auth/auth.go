@@ -1,0 +1,59 @@
+// Package auth is a Phase 1 stub, not a design to build on: a single fixed
+// dev user, authenticated by a shared API key, standing in for the real
+// session authentication and per-project membership that §7.3
+// (docs/architecture_phase_01.md) assumes exist but never designs. It
+// exists so the WS-upgrade authorization step and project ownership checks
+// have something real to call, letting the lease/session/protocol work be
+// built and tested end-to-end. Replacing this with real auth is an
+// explicit, tracked follow-up, not an afterthought.
+package auth
+
+import (
+	"crypto/subtle"
+	"net/http"
+	"os"
+	"strings"
+)
+
+// DevUserID is the one and only user this stub recognizes.
+const DevUserID = "dev-user"
+
+// expectedAPIKey reads the configured dev key. There is no compiled-in
+// default: an unset DEV_API_KEY means authentication always fails, so a
+// misconfigured deployment fails closed instead of accepting a well-known
+// key baked into the source.
+func expectedAPIKey() (string, bool) {
+	key := os.Getenv("DEV_API_KEY")
+	return key, key != ""
+}
+
+// Authenticate validates presented against the configured dev API key
+// in constant time and returns DevUserID on success.
+func Authenticate(presented string) (userID string, ok bool) {
+	expected, configured := expectedAPIKey()
+	if !configured || presented == "" {
+		return "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(presented), []byte(expected)) == 1 {
+		return DevUserID, true
+	}
+	return "", false
+}
+
+// FromRequest extracts and validates a bearer token from r's Authorization
+// header (§7.3: validated before WS upgrade, not after).
+func FromRequest(r *http.Request) (userID string, ok bool) {
+	const prefix = "Bearer "
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(h, prefix) {
+		return "", false
+	}
+	return Authenticate(strings.TrimPrefix(h, prefix))
+}
+
+// Owns reports whether userID may access a project. Every project is owned
+// by DevUserID in this stub; real per-project membership (§7.3) replaces
+// this check later without changing call sites' shape.
+func Owns(userID, _ string) bool {
+	return userID == DevUserID
+}
