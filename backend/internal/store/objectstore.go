@@ -13,6 +13,9 @@ import (
 type ObjectStore interface {
 	Put(ctx context.Context, key string, r io.Reader) (uri string, err error)
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	// Delete removes key. Used to discard a revision that failed the
+	// write-verify check (§7.4) before it's ever recorded.
+	Delete(ctx context.Context, key string) error
 }
 
 // LocalDiskStore is the dev/single-node ObjectStore backed by a local
@@ -58,4 +61,9 @@ func (s *LocalDiskStore) Put(_ context.Context, key string, r io.Reader) (string
 // Get opens key for reading; the caller must close it.
 func (s *LocalDiskStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	return os.Open(filepath.Join(s.Root, key))
+}
+
+// Delete removes key.
+func (s *LocalDiskStore) Delete(_ context.Context, key string) error {
+	return os.Remove(filepath.Join(s.Root, key))
 }
