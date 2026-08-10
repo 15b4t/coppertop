@@ -1,0 +1,109 @@
+// Package ws implements the WebSocket session hub: one write-pump goroutine
+// per connection, the read-pump, and the envelope codec below. See
+// docs/architecture_phase_01.md §5.7 and §6 for the wire contract.
+package ws
+
+import "encoding/json"
+
+// Action is the closed set of Phase 1 mutation commands (§1.2, §6.5).
+type Action string
+
+const (
+	ActionMoveComponent   Action = "MOVE_COMPONENT"
+	ActionRotateComponent Action = "ROTATE_COMPONENT"
+	ActionFlipComponent   Action = "FLIP_COMPONENT"
+	ActionUndo            Action = "UNDO"
+	ActionRedo            Action = "REDO"
+)
+
+// Envelope is every client -> server command frame (§6.5). Every mutation
+// carries seq and doc_version; there is no bare command frame.
+type Envelope struct {
+	Seq        uint64          `json:"seq"`
+	DocVersion uint64          `json:"doc_version"`
+	Action     Action          `json:"action"`
+	TargetUUID string          `json:"target_uuid,omitempty"`
+	Parameters json.RawMessage `json:"parameters"`
+}
+
+// MoveComponentParams is Envelope.Parameters for ActionMoveComponent.
+// Coordinates are float64 millimetres, snapped client-side from
+// authoritative state (never from a float32 render buffer).
+type MoveComponentParams struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// RotateComponentParams is Envelope.Parameters for ActionRotateComponent.
+type RotateComponentParams struct {
+	Angle float64 `json:"angle"`
+}
+
+// NackReason is the closed set of NACK reasons (§6.6). Every value must have
+// a defined client-side rollback.
+type NackReason string
+
+const (
+	NackNoWriteLease  NackReason = "no_write_lease"
+	NackStaleVersion  NackReason = "stale_version"
+	NackUnknownTarget NackReason = "unknown_target"
+	NackInvalidParams NackReason = "invalid_params"
+	NackRateLimited   NackReason = "rate_limited"
+)
+
+// AckFrame acknowledges an applied command (§6.6).
+type AckFrame struct {
+	Type       string `json:"type"` // "ACK"
+	Seq        uint64 `json:"seq"`
+	DocVersion uint64 `json:"doc_version"`
+}
+
+// NackFrame rejects a command; the client rolls back to its pre-drag
+// transform (§6.6).
+type NackFrame struct {
+	Type   string     `json:"type"` // "NACK"
+	Seq    uint64     `json:"seq"`
+	Reason NackReason `json:"reason"`
+	Detail string     `json:"detail,omitempty"`
+}
+
+// PatchFrame broadcasts another session's applied mutation to read-only
+// observers (§6.6).
+type PatchFrame struct {
+	Type       string          `json:"type"` // "PATCH"
+	DocVersion uint64          `json:"doc_version"`
+	Action     Action          `json:"action"`
+	TargetUUID string          `json:"target_uuid"`
+	Parameters json.RawMessage `json:"parameters"`
+}
+
+// ResyncFrame tells the client to discard and rebuild its state from a fresh
+// BOARD_LOAD (§6.6, §5.6).
+type ResyncFrame struct {
+	Type       string `json:"type"` // "RESYNC"
+	DocVersion uint64 `json:"doc_version"`
+}
+
+// ErrorFrame reports a session-level failure (§6.6).
+type ErrorFrame struct {
+	Type   string `json:"type"` // "ERROR"
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+	Fatal  bool   `json:"fatal"`
+}
+
+// LeaseFrame reports write-lease state (§5.4, §6.6).
+type LeaseFrame struct {
+	Type        string `json:"type"` // "LEASE"
+	WriteAccess bool   `json:"write_access"`
+	Holder      string `json:"holder,omitempty"`
+	ExpiresAt   string `json:"expires_at,omitempty"`
+}
+
+// SavedFrame confirms a verified, written revision (§6.6, §7.4).
+type SavedFrame struct {
+	Type       string `json:"type"` // "SAVED"
+	Revision   int64  `json:"revision"`
+	URI        string `json:"uri"`
+	DocVersion uint64 `json:"doc_version"`
+}
