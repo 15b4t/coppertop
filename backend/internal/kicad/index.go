@@ -9,19 +9,26 @@ import "strings"
 type Index map[string]*Node
 
 // BuildIndex walks root (a parsed kicad_pcb list) and indexes every
-// footprint by its (uuid ...) value.
+// footprint by its identity value. Verified against real corpus files
+// (backend/testdata/boards/SOURCES.md): KiCad 9.0 writes a footprint's
+// identity as (uuid "..."), quoted; KiCad 7 has no (uuid ...) node at all
+// and instead identifies the footprint with (tstamp ...), bare/unquoted.
+// Both are checked, uuid first.
 func BuildIndex(root *Node) Index {
 	idx := make(Index)
 	for _, c := range root.Children {
 		if c.Kind != KindList || c.Head() != "footprint" {
 			continue
 		}
-		uuidNode := c.Child("uuid")
-		if uuidNode == nil || len(uuidNode.Children) < 2 {
+		idNode := c.Child("uuid")
+		if idNode == nil {
+			idNode = c.Child("tstamp")
+		}
+		if idNode == nil || len(idNode.Children) < 2 {
 			continue
 		}
-		if uuid := atomValue(uuidNode.Children[1]); uuid != "" {
-			idx[uuid] = c
+		if id := atomValue(idNode.Children[1]); id != "" {
+			idx[id] = c
 		}
 	}
 	return idx

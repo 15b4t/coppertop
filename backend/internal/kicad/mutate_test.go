@@ -39,6 +39,22 @@ func TestBuildIndex(t *testing.T) {
 	}
 }
 
+// TestBuildIndexFallsBackToTstamp covers the real KiCad 7 format (verified
+// against backend/testdata/boards/medium.kicad_pcb): no (uuid ...) node at
+// all, identity is (tstamp ...) instead.
+func TestBuildIndexFallsBackToTstamp(t *testing.T) {
+	doc, err := Parse(context.Background(), `(kicad_pcb
+  (footprint "R_0402" (tstamp 00000000-0000-0000-0000-00005fb219fb) (at 1 2))
+)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := BuildIndex(doc.Root)
+	if idx["00000000-0000-0000-0000-00005fb219fb"] == nil {
+		t.Error("missing tstamp-identified footprint in index")
+	}
+}
+
 func TestSetPositionAndRestore(t *testing.T) {
 	fp := parseFootprint(t, `(kicad_pcb (footprint "R1" (at 10 20 90)))`)
 
