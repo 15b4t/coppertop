@@ -3,6 +3,8 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -316,5 +318,103 @@ func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
 	nack := readFrame(t, conn)
 	if nack["type"] != "NACK" || nack["reason"] != "no_write_lease" {
 		t.Errorf("result = %v, want NACK/no_write_lease", nack)
+	}
+}
+
+// TestT13ScriptedDragsNoServerSideDrift is the backend half of the
+// blocking test (§6.4 T-13): 1000 scripted drags must leave the server's
+// float64 position exactly equal to the accumulated math, with no
+// numerical drift from repeated apply/re-serialize cycles. It cannot
+// cover the client canvas half (no browser/GPU in this environment) --
+// see the final status report for what that leaves unverified.
+func TestT13ScriptedDragsNoServerSideDrift(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping Postgres-backed router test")
+	}
+	t.Setenv("DEV_API_KEY", "test-key")
+
+	ctx := context.Background()
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer pool.Close()
+
+	var projectID string
+	err = pool.QueryRow(ctx, `
+		INSERT INTO projects (name, source_uri, kicad_version, generator)
+		VALUES ('t13-test', 'file:///dev/null', '20241229', 'pcbnew')
+		RETURNING id
+	`).Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	defer func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+	}()
+
+	startX, startY := 10.0, 20.0
+	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := session.New("sess-1", projectID, doc)
+	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
+
+	hub := NewHub([]string{"http://allowed.example"}, router)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.Upgrade(w, r, projectID)
+	}))
+	defer srv.Close()
+
+	conn := connectClient(t, srv)
+	readFrame(t, conn) // LEASE
+	drainBoardLoad(t, conn)
+
+	const n = 1000
+	rng := rand.New(rand.NewSource(7))
+	x, y := startX, startY
+	for i := 1; i <= n; i++ {
+		// Snapped to a 0.1mm grid, matching a real client's grid-snap
+		// default (frontend/src/engine/lift.ts): every value here is
+		// exactly representable within the 6-decimal file convention, so
+		// any mismatch after the round trip is real drift, not the
+		// snap's own intended rounding.
+		dx := math.Round((rng.Float64()*2-1)*10) / 10
+		dy := math.Round((rng.Float64()*2-1)*10) / 10
+		x = math.Round((x+dx)*10) / 10
+		y = math.Round((y+dy)*10) / 10
+
+		// A real client paces its own gestures; a synthetic 1000-drag burst
+		// has to respect the same 20/sec rate limit (§7.3) a real one would
+		// eventually hit too, so retry-after-backoff here rather than
+		// treating NACK{rate_limited} as a test failure.
+		for {
+			sendEnvelope(t, conn, map[string]any{
+				"seq": i, "doc_version": i - 1, "action": "MOVE_COMPONENT",
+				"target_uuid": routerTestUUID, "parameters": map[string]float64{"x": x, "y": y},
+			})
+			ack := readFrame(t, conn)
+			if ack["type"] == "NACK" && ack["reason"] == "rate_limited" {
+				time.Sleep(100 * time.Millisecond)
+				continue
+			}
+			if ack["type"] != "ACK" {
+				t.Fatalf("drag %d: result = %v, want ACK", i, ack)
+			}
+			break
+		}
+	}
+
+	if sess.DocVersion != n {
+		t.Errorf("DocVersion = %d, want %d after %d drags", sess.DocVersion, n, n)
+	}
+	gotX, gotY, _, err := kicad.AtPosition(sess.Index[routerTestUUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotX != x || gotY != y {
+		t.Errorf("final position = %v,%v, want exactly %v,%v (server-side drift after %d drags)", gotX, gotY, x, y, n)
 	}
 }
