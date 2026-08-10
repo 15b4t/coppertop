@@ -9,7 +9,7 @@ syntax tree, streams a flat view model over WebSockets, and a pure-TypeScript Pi
 it at 60fps and lets the user move, rotate and flip footprints. Edits are applied as coordinate
 patches to the tree and written to a new file revision.
 
-Authoritative spec: `docs/phase1-architecture-v0.2.md`. This file is the operating manual; the spec
+Authoritative spec: `docs/architecture_phase_01.md`. This file is the operating manual; the spec
 is the contract. If they disagree, the spec wins and this file needs fixing.
 
 **Current phase: Phase 1.** The project's central risk is silently corrupting a user's board file.
@@ -80,6 +80,12 @@ pnpm lint && pnpm typecheck
 # full gate — run before claiming any task is done
 make verify
 ```
+
+## Git conventions
+
+- Commit messages are **one line**, no body, no trailing blank-line footers.
+- Never append a Claude/AI attribution banner (e.g. "Generated with Claude Code",
+  "Co-Authored-By: Claude") to commit messages in this repository.
 
 ## Backend conventions
 
