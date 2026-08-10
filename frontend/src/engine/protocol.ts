@@ -1,5 +1,137 @@
-// Envelope send + ACK/NACK/RESYNC handling for the engine's WebSocket
-// connection. Wire types live in src/shared/protocol.ts; this module owns
-// the actual socket, seq counter, and rollback-on-NACK behavior. Not yet
-// implemented -- see docs/architecture_phase_01.md §5.7, §6.5, §6.6.
-export {};
+// Envelope send + ACK/NACK/RESYNC/BOARD_LOAD handling for the engine's
+// WebSocket connection (§5.7, §6.1, §6.5, §6.6). Wire types live in
+// src/shared/protocol.ts; this module owns the actual socket, the seq
+// counter, and decoding both JSON control frames and binary geometry
+// buffers.
+import type {
+  Action,
+  BoardLoadMeta,
+  ControlFrame,
+  Envelope,
+  EnvelopeParams,
+} from "../shared/protocol";
+
+export interface DecodedBuffer {
+  bufferId: number;
+  elementCount: number;
+  stride: number;
+  values: Float32Array;
+}
+
+/**
+ * Parses one binary geometry frame (§6.1): a 12-byte little-endian header
+ * (buffer_id, element_count, stride, all uint32) followed by that many
+ * stride*element_count float32 values.
+ */
+export function decodeBuffer(data: ArrayBuffer): DecodedBuffer {
+  const header = new DataView(data, 0, 12);
+  return {
+    bufferId: header.getUint32(0, true),
+    elementCount: header.getUint32(4, true),
+    stride: header.getUint32(8, true),
+    values: new Float32Array(data.slice(12)),
+  };
+}
+
+/** Serializes a client -> server command frame (§6.5). */
+export function encodeEnvelope(env: Envelope): string {
+  return JSON.stringify(env);
+}
+
+type BoardLoadEndFrame = { type: "BOARD_LOAD_END"; doc_version: number };
+
+function isBoardLoadMeta(frame: { type?: string }): frame is BoardLoadMeta {
+  return frame.type === "BOARD_LOAD_META";
+}
+
+function isBoardLoadEnd(frame: { type?: string }): frame is BoardLoadEndFrame {
+  return frame.type === "BOARD_LOAD_END";
+}
+
+export type ConnectionState = "disconnected" | "connecting" | "connected";
+
+/** The subset of the WebSocket API this module needs -- lets tests inject
+ * a fake instead of requiring a real socket. */
+export interface WebSocketLike {
+  binaryType: string;
+  onopen: ((ev: Event) => void) | null;
+  onclose: ((ev: Event) => void) | null;
+  onerror: ((ev: Event) => void) | null;
+  onmessage: ((ev: MessageEvent) => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+
+export interface ProtocolCallbacks {
+  onBoardLoadMeta?(meta: BoardLoadMeta): void;
+  onBuffer?(buf: DecodedBuffer): void;
+  onBoardLoadEnd?(docVersion: number): void;
+  onControlFrame?(frame: ControlFrame): void;
+  onConnectionStateChanged?(state: ConnectionState): void;
+}
+
+/**
+ * ProtocolClient owns one WS connection's protocol handling: sending
+ * envelopes with a monotonic seq (§6.5), and routing inbound frames to the
+ * right callback -- BOARD_LOAD_META/binary buffers/BOARD_LOAD_END during
+ * hydrate, control frames (ACK/NACK/PATCH/RESYNC/ERROR/LEASE/SAVED) after.
+ */
+export class ProtocolClient {
+  private ws: WebSocketLike | null = null;
+  private seq = 0;
+  private readonly callbacks: ProtocolCallbacks;
+  private readonly wsFactory: (url: string) => WebSocketLike;
+
+  constructor(callbacks: ProtocolCallbacks, wsFactory?: (url: string) => WebSocketLike) {
+    this.callbacks = callbacks;
+    this.wsFactory =
+      wsFactory ??
+      ((url: string) => new WebSocket(url) as unknown as WebSocketLike);
+  }
+
+  connect(url: string): void {
+    this.callbacks.onConnectionStateChanged?.("connecting");
+    const ws = this.wsFactory(url);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => this.callbacks.onConnectionStateChanged?.("connected");
+    ws.onclose = () => this.callbacks.onConnectionStateChanged?.("disconnected");
+    ws.onmessage = (ev) => this.handleMessage(ev.data as string | ArrayBuffer);
+    this.ws = ws;
+  }
+
+  disconnect(): void {
+    this.ws?.close();
+    this.ws = null;
+  }
+
+  private handleMessage(data: string | ArrayBuffer): void {
+    if (data instanceof ArrayBuffer) {
+      this.callbacks.onBuffer?.(decodeBuffer(data));
+      return;
+    }
+
+    const frame = JSON.parse(data) as { type?: string };
+    if (isBoardLoadMeta(frame)) {
+      this.callbacks.onBoardLoadMeta?.(frame);
+    } else if (isBoardLoadEnd(frame)) {
+      this.callbacks.onBoardLoadEnd?.(frame.doc_version);
+    } else {
+      this.callbacks.onControlFrame?.(frame as ControlFrame);
+    }
+  }
+
+  /** Sends one command, assigning the next seq. Returns that seq so the
+   * caller can match it against the eventual ACK/NACK for rollback. */
+  send(action: Action, targetUuid: string | undefined, parameters: EnvelopeParams, docVersion: number): number {
+    this.seq += 1;
+    const env: Envelope = {
+      seq: this.seq,
+      doc_version: docVersion,
+      action,
+      target_uuid: targetUuid,
+      parameters,
+    };
+    this.ws?.send(encodeEnvelope(env));
+    return this.seq;
+  }
+}
