@@ -20,19 +20,32 @@ func BuildIndex(root *Node) Index {
 		if c.Kind != KindList || c.Head() != "footprint" {
 			continue
 		}
-		idNode := c.Child("uuid")
-		if idNode == nil {
-			idNode = c.Child("tstamp")
-		}
-		if idNode == nil || len(idNode.Children) < 2 {
-			continue
-		}
-		if id := atomValue(idNode.Children[1]); id != "" {
+		if id := FootprintUUID(c); id != "" {
 			idx[id] = c
 		}
 	}
 	return idx
 }
+
+// FootprintUUID returns a single footprint node's identity value, or "" if
+// it has none. See BuildIndex's doc comment for the uuid/tstamp fallback.
+func FootprintUUID(footprint *Node) string {
+	idNode := footprint.Child("uuid")
+	if idNode == nil {
+		idNode = footprint.Child("tstamp")
+	}
+	if idNode == nil || len(idNode.Children) < 2 {
+		return ""
+	}
+	return atomValue(idNode.Children[1])
+}
+
+// AtomValue returns an atom's semantic text: quotes and backslash escapes
+// stripped for a quoted atom, the raw text unchanged for a bare atom. This
+// is the exported form of atomValue, for other packages (e.g. internal/view)
+// that need to read a value like (layer "F.Cu") without caring whether the
+// source quoted it.
+func AtomValue(n *Node) string { return atomValue(n) }
 
 // atomValue returns an atom's semantic text: quotes and backslash escapes
 // stripped for a quoted atom, the raw text unchanged for a bare atom. This
