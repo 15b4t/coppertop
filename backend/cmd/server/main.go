@@ -56,7 +56,7 @@ func main() {
 
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
-func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string) *http.ServeMux {
+func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string) http.Handler {
 	registry := newProjectRegistry(pool, objStore)
 	hub := ws.NewHub(origins, registry)
 
@@ -68,7 +68,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string) *h
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})
-	return mux
+	return withCORS(origins, mux)
 }
 
 func handleHealthz(w http.ResponseWriter, _ *http.Request) {
