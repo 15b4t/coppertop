@@ -1,9 +1,8 @@
+import { PCBEditor } from "./ui/PCBEditor";
+
+// TODO: projectId will come from routing once project selection exists.
 function App() {
-  return (
-    <div className="flex h-screen w-screen items-center justify-center bg-neutral-950 text-neutral-100">
-      <p>PCB placement editor scaffold</p>
-    </div>
-  );
+  return <PCBEditor projectId="local-dev" />;
 }
 
 export default App;
