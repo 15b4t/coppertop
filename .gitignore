@@ -4,6 +4,7 @@
 # backend
 backend/bin/
 backend/*.env
+backend/.env.local
 !backend/.env.example
 
 # frontend
@@ -12,6 +13,8 @@ frontend/dist/
 frontend/coverage/
 frontend/*.tsbuildinfo
 frontend/*.env
+frontend/.env.local
+frontend/.env.*.local
 !frontend/.env.example
 
 # editors / OS
