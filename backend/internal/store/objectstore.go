@@ -24,7 +24,7 @@ type LocalDiskStore struct {
 
 // Put writes r to Root/key via temp-file + fsync + atomic rename, matching
 // the non-destructive save discipline used for revisions (§7.4).
-func (s *LocalDiskStore) Put(ctx context.Context, key string, r io.Reader) (string, error) {
+func (s *LocalDiskStore) Put(_ context.Context, key string, r io.Reader) (string, error) {
 	path := filepath.Join(s.Root, key)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
@@ -36,17 +36,17 @@ func (s *LocalDiskStore) Put(ctx context.Context, key string, r io.Reader) (stri
 		return "", err
 	}
 	if _, err := io.Copy(f, r); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -55,6 +55,7 @@ func (s *LocalDiskStore) Put(ctx context.Context, key string, r io.Reader) (stri
 	return "file://" + path, nil
 }
 
-func (s *LocalDiskStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+// Get opens key for reading; the caller must close it.
+func (s *LocalDiskStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	return os.Open(filepath.Join(s.Root, key))
 }

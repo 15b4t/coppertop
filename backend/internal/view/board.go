@@ -7,6 +7,7 @@ package view
 // the number of float32 elements per record for that role.
 type BufferRole string
 
+// The closed set of buffer roles; see each comment for its stride layout.
 const (
 	RoleTraces   BufferRole = "traces"    // stride 6: x1,y1,x2,y2,width,net_id
 	RoleArcs     BufferRole = "arcs"      // stride 8: x1,y1,mx,my,x2,y2,width,net_id
@@ -21,6 +22,7 @@ const (
 // approximated by bounding box in Phase 1 (§9).
 type PadShape int
 
+// The closed set of pad shapes.
 const (
 	PadShapeRect      PadShape = 1
 	PadShapeCircle    PadShape = 2

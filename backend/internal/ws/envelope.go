@@ -8,6 +8,7 @@ import "encoding/json"
 // Action is the closed set of Phase 1 mutation commands (§1.2, §6.5).
 type Action string
 
+// The closed set of Action values.
 const (
 	ActionMoveComponent   Action = "MOVE_COMPONENT"
 	ActionRotateComponent Action = "ROTATE_COMPONENT"
@@ -43,6 +44,7 @@ type RotateComponentParams struct {
 // a defined client-side rollback.
 type NackReason string
 
+// The closed set of NackReason values.
 const (
 	NackNoWriteLease  NackReason = "no_write_lease"
 	NackStaleVersion  NackReason = "stale_version"

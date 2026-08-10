@@ -1,3 +1,4 @@
+// Command server is the Phase 1 backend entrypoint.
 package main
 
 import (
@@ -14,9 +15,11 @@ func main() {
 	addr := ":" + envOr("PORT", "8080")
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
+		if _, err := w.Write([]byte("ok")); err != nil {
+			log.Printf("healthz write: %v", err)
+		}
 	})
 
 	srv := &http.Server{

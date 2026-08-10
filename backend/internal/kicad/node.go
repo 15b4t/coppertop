@@ -6,6 +6,7 @@ package kicad
 // Kind distinguishes an S-expression list from a leaf atom.
 type Kind uint8
 
+// The two Kind values: a list node or an atom node.
 const (
 	KindList Kind = iota
 	KindAtom
