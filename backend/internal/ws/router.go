@@ -88,6 +88,10 @@ func NewSessionRouter(sess *session.Session, lease *store.LeaseStore, log *store
 	}
 }
 
+// Session returns the underlying session, e.g. for a save endpoint outside
+// the WS protocol to call Session().Save(...) directly.
+func (r *SessionRouter) Session() *session.Session { return r.sess }
+
 // Attach registers c with the router and attempts to acquire the write
 // lease for it, sending the initial LEASE frame. The first connection to
 // attach normally gets write access; later connections are read-only until
