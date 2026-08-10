@@ -16,10 +16,22 @@ const (
 // source text (including quotes and escapes) so untouched values round-trip
 // byte-for-byte; only nodes the system actually mutates get parsed to
 // float64, and only at the point of mutation.
+//
+// Leading/Trailing preserve the exact original inter-token bytes (spaces,
+// newlines, indentation) rather than reconstructing KiCad's own formatting
+// rules from scratch: Leading is the raw source text immediately before
+// this node starts (after the previous sibling, or after the parent's "("
+// for a first child); Trailing (KindList only) is the raw source text
+// between the last child and this list's closing ")". This makes byte-exact
+// round-trip (T-1) hold by construction for anything the tree doesn't
+// mutate, instead of depending on a guessed pretty-printer — see OQ-1 in
+// docs/architecture_phase_01.md §11.
 type Node struct {
 	Kind     Kind
 	Raw      string  // KindAtom only: exact source text
 	Children []*Node // KindList only
+	Leading  string
+	Trailing string // KindList only
 }
 
 // Head returns the first child's raw text for a list node, e.g. "footprint",
