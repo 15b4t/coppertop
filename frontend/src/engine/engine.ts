@@ -165,6 +165,36 @@ export class PCBViewerEngine {
     this.world.addChild(bakeFootprintMarkers(this.meta.footprints));
 
     this.hitGrid = buildHitGrid(this.meta.footprints);
+    this.fitToView();
+  }
+
+  /**
+   * Scales and centers the world container so the baked geometry fills
+   * the canvas. Without this, 1 board mm = 1 px with no camera at all, so
+   * a real board (tens to hundreds of mm) renders as a speck in the
+   * corner of the canvas -- this was caught from an actual screenshot,
+   * not assumed. This is a one-shot fit, not a real pan/zoom camera
+   * (still a tracked gap -- no user-driven pan/zoom exists yet).
+   */
+  private fitToView(): void {
+    this.world.scale.set(1);
+    this.world.position.set(0, 0);
+
+    const bounds = this.world.getLocalBounds();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+
+    const screen = this.app.screen;
+    const padding = 0.9;
+    const scale = Math.min(
+      (screen.width / bounds.width) * padding,
+      (screen.height / bounds.height) * padding,
+    );
+
+    this.world.scale.set(scale);
+    this.world.position.set(
+      screen.width / 2 - (bounds.x + bounds.width / 2) * scale,
+      screen.height / 2 - (bounds.y + bounds.height / 2) * scale,
+    );
   }
 
   private onPointerDown(ev: FederatedPointerEvent): void {
