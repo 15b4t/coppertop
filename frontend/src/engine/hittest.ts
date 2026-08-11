@@ -5,10 +5,12 @@
  * precise test, entirely independent of PixiJS so it's unit-testable on
  * its own.
  *
- * Known gap: backend/internal/view does not yet compute a real bounding
- * box per footprint (courtyard if present, else pad+silk extents -- see
- * that package's doc comments). Until it does, callers have only a
- * position point, not a real box, to feed this grid.
+ * The bbox for each entry must be recomputed from current position/angle/
+ * flip, not read from FootprintMeta.bbox as sent at BOARD_LOAD time -- that
+ * field is never updated after a move/rotate/flip, optimistic or not, so
+ * using it stale means clicking a footprint at its new location misses
+ * entirely once it's been moved (see bake.ts's computeFootprintBBox, which
+ * engine.ts's buildHitGrid calls for exactly this reason).
  */
 
 export interface BBox {

@@ -6,6 +6,7 @@ import {
   bakeGraphics,
   bakeTraces,
   bakeVias,
+  computeFootprintBBox,
   computeTextPlacement,
   parseArcs,
   parseGraphics,
@@ -197,5 +198,47 @@ describe("computeTextPlacement", () => {
   it("floors fontSize at 0.1 for a degenerate zero height", () => {
     const item: TextItem = { text: "x", at: [0, 0, 0], height: 0, thickness: 0, layer: "F.SilkS", mirror: false };
     expect(computeTextPlacement(item).fontSize).toBe(0.1);
+  });
+});
+
+describe("computeFootprintBBox", () => {
+  // Regression test: FootprintMeta.bbox is computed once server-side at
+  // BOARD_LOAD time and never updated. If hit-testing used that stale
+  // field after a move, clicking the footprint at its new location would
+  // miss entirely (exactly what a real user hit -- see engine.ts's
+  // buildHitGrid). This asserts the bbox tracks CURRENT pos, not bbox.
+  it("tracks the footprint's current position, ignoring the stale bbox field", () => {
+    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pos: [100, 200, 0], bbox: [0, 0, 0, 0], pad_range: [0, 1] });
+    const box = computeFootprintBBox(fp, pads, []);
+    expect(box.minX).toBeCloseTo(99.5);
+    expect(box.maxX).toBeCloseTo(100.5);
+    expect(box.minY).toBeCloseTo(199.5);
+    expect(box.maxY).toBeCloseTo(200.5);
+  });
+
+  it("includes silk extent alongside pads", () => {
+    const pads = parsePads(buffer(12, [0, 0, 0.2, 0.2, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const silk = parseSilk(buffer(5, [5, 5, -5, -5, 0.1]));
+    const fp = footprint({ pos: [0, 0, 0], pad_range: [0, 1], silk_range: [0, 1] });
+    const box = computeFootprintBBox(fp, pads, silk);
+    expect(box.minX).toBeCloseTo(-5);
+    expect(box.maxX).toBeCloseTo(5);
+  });
+
+  it("mirrors for a flipped footprint, matching bakeFootprintGeometry's own transform", () => {
+    const pads = parsePads(buffer(12, [3, 0, 0.2, 0.2, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pos: [10, 0, 0], flipped: true, pad_range: [0, 1] });
+    const box = computeFootprintBBox(fp, pads, []);
+    // local x=3 mirrors to -3, then translates by +10 -> world x=7.
+    expect(box.minX).toBeCloseTo(6.9);
+    expect(box.maxX).toBeCloseTo(7.1);
+  });
+
+  it("falls back to a small box around the origin when there is no pad or silk data", () => {
+    const fp = footprint({ pos: [5, 5, 0], pad_range: [0, 0], silk_range: [0, 0] });
+    const box = computeFootprintBBox(fp, [], []);
+    expect(box.minX).toBeLessThan(5);
+    expect(box.maxX).toBeGreaterThan(5);
   });
 });

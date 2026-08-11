@@ -12,6 +12,7 @@ import { Graphics, Text } from "pixi.js";
 import type { DecodedBuffer } from "./protocol";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
 import { localAngleToWorld, localToWorld, type Point } from "./transform";
+import type { BBox } from "./hittest";
 
 export interface Segment {
   x1: number;
@@ -305,6 +306,59 @@ function rotateLocal(p: Point, angleDeg: number): Point {
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
   return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
+}
+
+/**
+ * Computes a footprint's current world-space bounding box from its real
+ * pad/silk geometry and CURRENT pos/angle/flip -- unlike
+ * FootprintMeta.bbox, which is computed once server-side at BOARD_LOAD
+ * time and never updated, this is always in sync with wherever the
+ * footprint actually is. engine.ts's buildHitGrid calls this instead of
+ * reading the stale field; without it, clicking a footprint after it's
+ * been moved (optimistically or via PATCH) misses -- the hit-test grid
+ * still thinks it's at its original position.
+ *
+ * Approximates each pad as its axis-aligned local half-size (ignoring the
+ * pad's own local rotation for this purpose) rather than exact rotated
+ * corners -- fine for a hit-test box, which only needs to be close enough
+ * to register a click, not pixel-exact.
+ */
+export function computeFootprintBBox(fp: FootprintMeta, pads: Pad[], silk: SilkSegment[]): BBox {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const fold = (p: Point) => {
+    const w = localToWorld(fp, p);
+    if (w.x < minX) minX = w.x;
+    if (w.x > maxX) maxX = w.x;
+    if (w.y < minY) minY = w.y;
+    if (w.y > maxY) maxY = w.y;
+  };
+
+  const [padStart, padEnd] = fp.pad_range;
+  for (let i = padStart; i < padEnd && i < pads.length; i++) {
+    const pad = pads[i];
+    const hw = pad.sizeW / 2;
+    const hh = pad.sizeH / 2;
+    fold({ x: pad.localX - hw, y: pad.localY - hh });
+    fold({ x: pad.localX + hw, y: pad.localY + hh });
+  }
+  const [silkStart, silkEnd] = fp.silk_range;
+  for (let i = silkStart; i < silkEnd && i < silk.length; i++) {
+    const s = silk[i];
+    fold({ x: s.localX1, y: s.localY1 });
+    fold({ x: s.localX2, y: s.localY2 });
+  }
+
+  if (minX === Infinity) {
+    // No pads/silk at all (rare, e.g. a mounting hole with neither) --
+    // fall back to a small box around the footprint's own origin so it's
+    // still selectable.
+    const r = 0.5;
+    return { minX: fp.pos[0] - r, minY: fp.pos[1] - r, maxX: fp.pos[0] + r, maxY: fp.pos[1] + r };
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 /**

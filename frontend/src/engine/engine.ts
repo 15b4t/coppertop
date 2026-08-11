@@ -9,6 +9,7 @@ import {
   bakeGraphics,
   bakeTraces,
   bakeVias,
+  computeFootprintBBox,
   parseArcs,
   parseGraphics,
   parsePads,
@@ -95,7 +96,11 @@ export class PCBViewerEngine {
   private geometryLayer: Graphics | null = null;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
-  private hotMarker: Graphics | null = null;
+  /** The dragged footprint's real pad/silk geometry, re-baked once at
+   * local-origin (its own pos zeroed out, angle/flip preserved) so it's
+   * already correctly rotated/mirrored -- pointermove then only ever sets
+   * .position, never rebuilds the geometry (§4.2: transform only). */
+  private hotGeometry: Graphics | null = null;
 
   private drag: {
     uuid: string;
@@ -257,7 +262,7 @@ export class PCBViewerEngine {
     for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
     for (const t of bakeBoardText(this.meta.board_texts)) this.world.addChild(t);
 
-    this.hitGrid = buildHitGrid(this.meta.footprints);
+    this.hitGrid = buildHitGrid(this.meta.footprints, this.decodedPads, this.decodedSilk);
     // Only the first bake of a given board gets auto-fit; a mutation's
     // rebake (moveSelected, PATCH, NACK rollback) must never reset the
     // user's own pan/zoom.
@@ -348,18 +353,22 @@ export class PCBViewerEngine {
     this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
     this.rebakeGeometry(hit.uuid); // lift: remove this footprint's real geometry...
     this.rebakeMarkers(hit.uuid); // ...and its marker, from the baked layers
-    this.hotMarker = new Graphics().circle(0, 0, 0.5).fill(fp.flipped ? 0x4488ff : 0xff8844);
-    this.hotMarker.position.set(fp.pos[0], fp.pos[1]);
-    this.world.addChild(this.hotMarker);
+    // Re-bake just this footprint's own pads/silk at local origin (pos
+    // zeroed, angle/flip kept) so the lifted copy is already correctly
+    // rotated/mirrored; dragging only ever moves the container from here.
+    const liftedFp: FootprintMeta = { ...fp, pos: [0, 0, fp.pos[2]] };
+    this.hotGeometry = bakeFootprintGeometry([liftedFp], this.decodedPads, this.decodedSilk);
+    this.hotGeometry.position.set(fp.pos[0], fp.pos[1]);
+    this.world.addChild(this.hotGeometry);
   }
 
   /** pointermove during a footprint drag transforms only (§4.2: no
-   * geometry recomputation) -- it moves this.hotMarker, nothing else.
+   * geometry recomputation) -- it moves this.hotGeometry, nothing else.
    * During a pan, it's the camera (this.world.position) that moves. */
   private onPointerMove(ev: FederatedPointerEvent): void {
-    if (this.drag && this.hotMarker) {
+    if (this.drag && this.hotGeometry) {
       const local = this.world.toLocal(ev.global);
-      this.hotMarker.position.set(
+      this.hotGeometry.position.set(
         this.drag.startPos.x + (local.x - this.drag.startWorld.x),
         this.drag.startPos.y + (local.y - this.drag.startWorld.y),
       );
@@ -395,8 +404,8 @@ export class PCBViewerEngine {
   }
 
   /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag
-   * (§6.5), then the hot marker is dropped -- moveSelected's own rebake
-   * (via the optimistic apply) redraws the full marker layer at the new
+   * (§6.5), then the hot geometry is dropped -- moveSelected's own rebake
+   * (via the optimistic apply) redraws the real layers at the new
    * position, so there is no separate "un-lift" step here. */
   private onPointerUp(ev: FederatedPointerEvent): void {
     if (this.pan) {
@@ -410,9 +419,9 @@ export class PCBViewerEngine {
     const uuid = this.drag.uuid;
 
     this.drag = null;
-    if (this.hotMarker) {
-      this.world.removeChild(this.hotMarker);
-      this.hotMarker = null;
+    if (this.hotGeometry) {
+      this.world.removeChild(this.hotGeometry);
+      this.hotGeometry = null;
     }
 
     if (dx === 0 && dy === 0) {
@@ -491,13 +500,14 @@ export class PCBViewerEngine {
   }
 }
 
-/** Builds the hit-test grid from each footprint's real world-space bbox
- * (backend/internal/view: courtyard if present, else pad+silk extents,
- * §4.3) rather than a stand-in radius. */
-function buildHitGrid(footprints: FootprintMeta[]): SpatialGrid {
+/** Builds the hit-test grid from each footprint's CURRENT world-space bbox,
+ * recomputed from its real pad/silk geometry (computeFootprintBBox) rather
+ * than the stale FootprintMeta.bbox field, which is never updated after a
+ * move/rotate/flip -- see that function's doc comment for why this matters. */
+function buildHitGrid(footprints: FootprintMeta[], pads: Pad[], silk: SilkSegment[]): SpatialGrid {
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
-    bbox: { minX: fp.bbox[0], minY: fp.bbox[1], maxX: fp.bbox[2], maxY: fp.bbox[3] },
+    bbox: computeFootprintBBox(fp, pads, silk),
     layerOrder: fp.flipped ? 0 : i,
   }));
   return new SpatialGrid(entries);
