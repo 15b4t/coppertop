@@ -404,7 +404,9 @@ All coordinates are board-global millimetres unless the role says local. Y is do
 
 **`layer_mask` bits:** `0` = F.Cu, `1` = B.Cu, `2` = inner copper, `3` = all copper (through-hole). A pad with `drill_d > 0` and the THT bit set renders on both copper layers — without this, every through-hole part on the board is drawn incorrectly.
 
-**Arcs and curved outlines:** flattened client-side to polylines with a maximum chord error of 0.01mm, recomputed on zoom change beyond 4×. Edge.Cuts is routinely arcs and circles; segments-only (as in v1.0.0) cannot draw a board outline.
+**Arcs and curved outlines:** copper trace arcs (the `arcs` buffer) carry full start/mid/end curvature and are flattened client-side to polylines with a maximum chord error of 0.01mm, recomputed on zoom change beyond 4× — this buffer moves during a drag, so the client needs the real curve, not a fixed-resolution chord list.
+
+Edge.Cuts arcs (`gr_arc`) are different: the `graphics` buffer's stride (`[x1, y1, x2, y2, width, kind]`) has no room for a midpoint, so these are flattened once, server-side, at ingest, to the same 0.01mm chord tolerance, and shipped as ordinary `kind: 2` segment records (see `internal/view.Graphics`). This is deliberate, not an oversight: Edge.Cuts never moves, so pre-flattening it server-side costs nothing and lets the `graphics` buffer stay a flat stride-6 layout. `gr_circle`/`gr_rect` on Edge.Cuts are unimplemented — verified absent from both corpus boards, not guessed into existence.
 
 **Text:** Phase 1 does not edit text, so text is rendered with a cached PixiJS bitmap font rather than KiCad's stroke font. Glyph shapes will not match KiCad exactly; extents are approximated from `height`/`thickness`. This is an accepted fidelity tradeoff, recorded as OQ-3 (§11). Rendering *no* text — as v1.0.0 specified — makes the one interaction Phase 1 promises unusable, because the user cannot tell which footprint is `U1`.
 
@@ -623,7 +625,7 @@ Selection criterion: permissively-licensed open-source hardware exported from a 
 | OQ-1 | Is KiCad's writer output deterministic enough that a formatting-rule serializer achieves byte-exactness, or must original whitespace be retained? | Backend | Parser data structure (§5.2) |
 | OQ-2 | Exact `(version …)` integers per supported KiCad major release, confirmed against real exported files rather than recalled from memory. | Backend | Version allowlist (§7.2), corpus (§10.1) |
 | OQ-3 | Is bitmap-font text acceptable for placement work, or is a stroke-font renderer required in Phase 1? | Product + Frontend | §6.3, ~3–5 days |
-| OQ-4 | How does the target KiCad version represent zone fill holes — separate `filled_polygon` entries, `island` markers, or nested rings? The `hole_indices` contract (§4.5) depends on this. | Backend | Zone rendering correctness |
+| OQ-4 | **Resolved**, for the two KiCad major versions in the corpus (7 and 9): a zone's fill is one or more `filled_polygon` entries, each a single simple ring — verified against every `filled_polygon` in both `small.kicad_pcb` (6) and `medium.kicad_pcb` (89). None nest a hole ring inside one `filled_polygon`; a pour excluding a pad clearance routes its outer boundary around the exclusion instead. `island` marks an electrically-isolated fill region (still real geometry to render), not a hole. `hole_indices` is therefore always empty in Phase 1's payload; see `internal/view.ZoneFills`. | Backend | Zone rendering correctness |
 | OQ-5 | Do inner copper layers need individual visibility in Phase 1, or is one aggregate toggle sufficient? | Product | Layer model, payload size |
 | OQ-6 | Is a 30s lease expiry acceptable UX for a user who closes and reopens a tab? | Product | §5.4 |
 

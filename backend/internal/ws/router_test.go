@@ -25,6 +25,10 @@ const routerTestUUID = "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"
 // log, a real in-memory Session) behind a real Hub. Skipped unless
 // DATABASE_URL is set (same pattern as the store package's tests).
 func newRouterTestServer(t *testing.T) *httptest.Server {
+	return newRouterTestServerWithBoard(t, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+}
+
+func newRouterTestServerWithBoard(t *testing.T, pcbSource string) *httptest.Server {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -52,7 +56,7 @@ func newRouterTestServer(t *testing.T) *httptest.Server {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	doc, err := kicad.Parse(ctx, pcbSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +152,95 @@ func TestFirstConnectionGetsWriteLease(t *testing.T) {
 	}
 	if frame["write_access"] != true {
 		t.Errorf("write_access = %v, want true", frame["write_access"])
+	}
+}
+
+// TestBoardLoadManifestMatchesBinaryFramesAndZones is a regression test for
+// a real bug caught during review: sendBoardLoad originally sent the
+// BOARD_LOAD_META frame before appending the zone_fill buffers/Zone entries
+// built from ZoneFills, so a client would never see any zone data at all
+// even though the binary buffers themselves were sent correctly. This
+// exercises a real WS connection end to end with a board that actually has
+// a pad, silk, Edge.Cuts graphics, and a zone fill, and checks that (a) the
+// number of binary frames received equals len(buffers) in the metadata
+// frame that was actually sent, and (b) the zone's buffer_id matches a real
+// "zone_fill" entry in that same manifest.
+func TestBoardLoadManifestMatchesBinaryFramesAndZones(t *testing.T) {
+	board := `(kicad_pcb
+		(footprint "R1" (uuid "` + routerTestUUID + `") (layer "F.Cu") (at 10 20)
+			(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND"))
+			(fp_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer "F.SilkS"))
+		)
+		(gr_line (start 0 0) (end 10 0) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+		(gr_arc (start 10 0) (mid 10 10) (end 0 10) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+		(zone (net 1) (net_name "GND") (layer "F.Cu")
+			(filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy 1 0) (xy 1 1)))
+		)
+	)`
+	srv := newRouterTestServerWithBoard(t, board)
+	conn := connectClient(t, srv)
+
+	readFrame(t, conn) // LEASE
+	meta := readFrame(t, conn)
+	if meta["type"] != "BOARD_LOAD_META" {
+		t.Fatalf("frame type = %v, want BOARD_LOAD_META", meta["type"])
+	}
+
+	buffers, ok := meta["buffers"].([]any)
+	if !ok || len(buffers) == 0 {
+		t.Fatalf("buffers = %v, want a non-empty manifest", meta["buffers"])
+	}
+	zones, ok := meta["zones"].([]any)
+	if !ok || len(zones) != 1 {
+		t.Fatalf("zones = %v, want exactly 1", meta["zones"])
+	}
+	zone0, ok := zones[0].(map[string]any)
+	if !ok {
+		t.Fatalf("zones[0] = %v, want an object", zones[0])
+	}
+	zoneBufferID, ok := zone0["buffer_id"].(float64)
+	if !ok || zoneBufferID == 0 {
+		t.Fatalf("zones[0].buffer_id = %v, want a non-zero buffer id", zone0["buffer_id"])
+	}
+
+	foundZoneBuffer := false
+	for _, b := range buffers {
+		bm, ok := b.(map[string]any)
+		if !ok {
+			continue
+		}
+		if id, _ := bm["id"].(float64); id == zoneBufferID {
+			if bm["role"] != "zone_fill" {
+				t.Errorf("buffer %v role = %v, want zone_fill", id, bm["role"])
+			}
+			foundZoneBuffer = true
+		}
+	}
+	if !foundZoneBuffer {
+		t.Errorf("no buffer manifest entry with id %v (the zone's buffer_id)", zoneBufferID)
+	}
+
+	binaryFrames := 0
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		kind, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage: %v", err)
+		}
+		if kind == websocket.BinaryMessage {
+			binaryFrames++
+			continue
+		}
+		var frame map[string]any
+		if err := json.Unmarshal(msg, &frame); err != nil {
+			t.Fatalf("Unmarshal %q: %v", msg, err)
+		}
+		if frame["type"] == "BOARD_LOAD_END" {
+			break
+		}
+	}
+	if binaryFrames != len(buffers) {
+		t.Errorf("binary frames received = %d, want %d (len(buffers) in the sent manifest)", binaryFrames, len(buffers))
 	}
 }
 

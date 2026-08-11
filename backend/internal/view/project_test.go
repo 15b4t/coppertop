@@ -27,7 +27,7 @@ func loadCorpusBoard(t *testing.T, name string) *kicad.Document {
 
 func TestProjectSmallBoard(t *testing.T) {
 	doc := loadCorpusBoard(t, "small.kicad_pcb")
-	meta := Project(doc)
+	meta, _ := Project(doc)
 
 	if meta.Source.KicadVersion != "20241229" {
 		t.Errorf("KicadVersion = %q, want 20241229", meta.Source.KicadVersion)
@@ -57,7 +57,7 @@ func TestProjectSmallBoard(t *testing.T) {
 
 func TestProjectMediumBoardHandlesFpTextAndTstamp(t *testing.T) {
 	doc := loadCorpusBoard(t, "medium.kicad_pcb")
-	meta := Project(doc)
+	meta, _ := Project(doc)
 
 	if meta.Source.KicadVersion != "20221018" {
 		t.Errorf("KicadVersion = %q, want 20221018", meta.Source.KicadVersion)
@@ -88,7 +88,7 @@ func TestProjectDuplicateRefWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := Project(doc)
+	meta, _ := Project(doc)
 	if len(meta.Warnings) != 1 {
 		t.Fatalf("len(Warnings) = %d, want 1", len(meta.Warnings))
 	}
@@ -104,7 +104,7 @@ func TestProjectFlippedFootprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := Project(doc)
+	meta, _ := Project(doc)
 	if !meta.Footprints[0].Flipped {
 		t.Error("Flipped = false, want true for a B.Cu footprint")
 	}
@@ -156,6 +156,227 @@ func TestTracesAndViasAgainstCorpus(t *testing.T) {
 			count := binary.LittleEndian.Uint32(buf[4:8])
 			if int(count) != len(traces)/6 {
 				t.Errorf("encoded count = %d, want %d", count, len(traces)/6)
+			}
+		})
+	}
+}
+
+func TestPadsMatchRealCorpusCount(t *testing.T) {
+	// Counts independently verified with `grep -c "^\s*(pad " <file>`.
+	for _, tc := range []struct {
+		name string
+		want int
+	}{
+		{"small.kicad_pcb", 113},
+		{"medium.kicad_pcb", 863},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := loadCorpusBoard(t, tc.name)
+			meta, geo := Project(doc)
+
+			if len(geo.Pads)%12 != 0 {
+				t.Fatalf("len(Pads) = %d, not a multiple of stride 12", len(geo.Pads))
+			}
+			if got := len(geo.Pads) / 12; got != tc.want {
+				t.Errorf("total pad records = %d, want %d", got, tc.want)
+			}
+
+			totalNumbers := 0
+			for _, fp := range meta.Footprints {
+				if got := fp.PadRange[1] - fp.PadRange[0]; got != len(fp.PadNumbers) {
+					t.Errorf("footprint %s: PadRange width %d != len(PadNumbers) %d", fp.UUID, got, len(fp.PadNumbers))
+				}
+				totalNumbers += len(fp.PadNumbers)
+			}
+			if totalNumbers != tc.want {
+				t.Errorf("sum of PadNumbers across footprints = %d, want %d", totalNumbers, tc.want)
+			}
+
+			// PadRange must partition the buffer contiguously and in order:
+			// footprint i's range ends exactly where footprint i+1's begins.
+			for i := 1; i < len(meta.Footprints); i++ {
+				if meta.Footprints[i].PadRange[0] != meta.Footprints[i-1].PadRange[1] {
+					t.Fatalf("PadRange not contiguous between footprints %d and %d", i-1, i)
+				}
+			}
+		})
+	}
+}
+
+func TestSilkAndBBoxAgainstCorpus(t *testing.T) {
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		t.Run(name, func(t *testing.T) {
+			doc := loadCorpusBoard(t, name)
+			meta, geo := Project(doc)
+
+			if len(geo.Silk) == 0 {
+				t.Fatal("expected at least one silk segment")
+			}
+			if len(geo.Silk)%5 != 0 {
+				t.Errorf("len(Silk) = %d, not a multiple of stride 5", len(geo.Silk))
+			}
+
+			for i := 1; i < len(meta.Footprints); i++ {
+				if meta.Footprints[i].SilkRange[0] != meta.Footprints[i-1].SilkRange[1] {
+					t.Fatalf("SilkRange not contiguous between footprints %d and %d", i-1, i)
+				}
+			}
+
+			for _, fp := range meta.Footprints {
+				if fp.BBox[0] > fp.BBox[2] || fp.BBox[1] > fp.BBox[3] {
+					t.Errorf("footprint %s: degenerate BBox %v", fp.UUID, fp.BBox)
+				}
+				// The footprint's own origin must lie within its bbox
+				// padded by a few mm of slack for courtyard/pad offsets --
+				// this catches a badly wrong transform (e.g. a missing
+				// translate) without requiring an exact envelope match.
+				const slack = 20.0
+				if fp.Pos[0] < fp.BBox[0]-slack || fp.Pos[0] > fp.BBox[2]+slack ||
+					fp.Pos[1] < fp.BBox[1]-slack || fp.Pos[1] > fp.BBox[3]+slack {
+					t.Errorf("footprint %s: origin %v far outside BBox %v", fp.UUID, fp.Pos, fp.BBox)
+				}
+			}
+		})
+	}
+}
+
+func TestFootprintTextsExtractReferenceAndValue(t *testing.T) {
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		t.Run(name, func(t *testing.T) {
+			doc := loadCorpusBoard(t, name)
+			meta, _ := Project(doc)
+
+			foundRef, foundVal := 0, 0
+			for _, fp := range meta.Footprints {
+				for _, txt := range fp.Texts {
+					switch txt.Kind {
+					case "reference":
+						foundRef++
+						if txt.Text == "" {
+							t.Errorf("footprint %s: empty reference text", fp.UUID)
+						}
+					case "value":
+						foundVal++
+					}
+				}
+			}
+			if foundRef == 0 {
+				t.Error("expected at least one reference text across all footprints")
+			}
+			if foundVal == 0 {
+				t.Error("expected at least one value text across all footprints")
+			}
+		})
+	}
+}
+
+func TestBoardTextsAgainstCorpus(t *testing.T) {
+	// small.kicad_pcb has 12 top-level (gr_text ...) nodes.
+	doc := loadCorpusBoard(t, "small.kicad_pcb")
+	meta, _ := Project(doc)
+	if len(meta.BoardTexts) != 12 {
+		t.Errorf("len(BoardTexts) = %d, want 12", len(meta.BoardTexts))
+	}
+	for _, txt := range meta.BoardTexts {
+		if txt.Text == "" {
+			t.Error("board text has empty Text")
+		}
+	}
+}
+
+func TestArcsAgainstCorpus(t *testing.T) {
+	// Neither corpus board has a top-level (arc ...) node (verified: no
+	// copper trace arcs in either file) -- Arcs must return empty for both
+	// without panicking, and must correctly parse a synthetic one.
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		doc := loadCorpusBoard(t, name)
+		if got := Arcs(doc.Root); len(got) != 0 {
+			t.Errorf("%s: Arcs = %v, want empty (no real (arc ...) nodes in this corpus file)", name, got)
+		}
+	}
+
+	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
+  (arc (start 0 0) (mid 5 5) (end 10 0) (width 0.2) (layer "F.Cu") (net 3))
+)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arcs := Arcs(doc.Root)
+	want := []float32{0, 0, 5, 5, 10, 0, 0.2, 3}
+	if len(arcs) != len(want) {
+		t.Fatalf("Arcs = %v, want %v", arcs, want)
+	}
+	for i := range want {
+		if arcs[i] != want[i] {
+			t.Errorf("Arcs[%d] = %v, want %v", i, arcs[i], want[i])
+		}
+	}
+}
+
+func TestGraphicsAgainstCorpus(t *testing.T) {
+	// Both corpus boards have exactly 6 (gr_line ...) and 6 (gr_arc ...)
+	// nodes on Edge.Cuts (verified independently). Graphics must emit
+	// exactly 6 kind=1 records (one per gr_line) plus at least 6 kind=2
+	// records (each gr_arc flattens to >=1 chord).
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		t.Run(name, func(t *testing.T) {
+			doc := loadCorpusBoard(t, name)
+			g := Graphics(doc.Root)
+			if len(g)%6 != 0 {
+				t.Fatalf("len(Graphics) = %d, not a multiple of stride 6", len(g))
+			}
+			kind1, kind2 := 0, 0
+			for i := 0; i < len(g); i += 6 {
+				switch g[i+5] {
+				case 1:
+					kind1++
+				case 2:
+					kind2++
+				default:
+					t.Errorf("record %d: kind = %v, want 1 or 2", i/6, g[i+5])
+				}
+			}
+			if kind1 != 6 {
+				t.Errorf("kind=1 (segment) records = %d, want 6", kind1)
+			}
+			if kind2 < 6 {
+				t.Errorf("kind=2 (arc chord) records = %d, want >= 6 (one gr_arc flattens to >=1 chord)", kind2)
+			}
+		})
+	}
+}
+
+func TestZoneFillsAgainstCorpus(t *testing.T) {
+	// Counts independently verified with `grep -c "(filled_polygon" <file>`.
+	for _, tc := range []struct {
+		name string
+		want int
+	}{
+		{"small.kicad_pcb", 6},
+		{"medium.kicad_pcb", 89},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := loadCorpusBoard(t, tc.name)
+			polys := ZoneFills(doc.Root)
+
+			filled := 0
+			for _, p := range polys {
+				if p.Unfilled {
+					continue
+				}
+				filled++
+				if len(p.Values)%2 != 0 {
+					t.Errorf("zone polygon has odd Values length %d", len(p.Values))
+				}
+				if len(p.Values) < 6 {
+					t.Errorf("zone polygon has too few points: %d values", len(p.Values))
+				}
+				if p.Layer == "" {
+					t.Error("zone polygon missing Layer")
+				}
+			}
+			if filled != tc.want {
+				t.Errorf("filled zone polygon count = %d, want %d", filled, tc.want)
 			}
 		})
 	}

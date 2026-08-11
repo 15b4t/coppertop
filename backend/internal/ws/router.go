@@ -127,14 +127,18 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 }
 
 // sendBoardLoad sends BOARD_LOAD_META, the binary geometry buffers, and
-// BOARD_LOAD_END (§6.1). Scoped to what internal/view currently extracts:
-// traces and vias only -- see that package's doc comments for exactly
-// what's missing (pads, silk, zones, arcs, board outline).
+// BOARD_LOAD_END (§6.1). Buffer IDs are assigned sequentially here, in a
+// fixed role order, since view.Project/Traces/Vias/Arcs/Graphics/ZoneFills
+// each build one role's values independently and don't know about each
+// other's buffer_id.
 func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	r.mu.Lock()
-	meta := view.Project(r.sess.Doc)
+	meta, geo := view.Project(r.sess.Doc)
 	traces := view.Traces(r.sess.Doc.Root)
 	vias := view.Vias(r.sess.Doc.Root)
+	arcs := view.Arcs(r.sess.Doc.Root)
+	graphics := view.Graphics(r.sess.Doc.Root)
+	zonePolys := view.ZoneFills(r.sess.Doc.Root)
 	docVersion := r.sess.DocVersion
 	r.mu.Unlock()
 
@@ -143,12 +147,53 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	meta.Buffers = []view.BufferManifestEntry{
 		{ID: 1, Role: view.RoleTraces, Stride: 6, Count: len(traces) / 6},
 		{ID: 2, Role: view.RoleVias, Stride: 6, Count: len(vias) / 6},
+		{ID: 3, Role: view.RolePads, Layer: nil, Stride: 12, Count: len(geo.Pads) / 12},
+		{ID: 4, Role: view.RoleSilk, Layer: nil, Stride: 5, Count: len(geo.Silk) / 5},
+		{ID: 5, Role: view.RoleArcs, Stride: 8, Count: len(arcs) / 8},
+		{ID: 6, Role: view.RoleGraphics, Layer: edgeCutsLayer(), Stride: 6, Count: len(graphics) / 6},
 	}
+
+	// Zone buffer IDs continue on from the fixed roles above. Each filled
+	// zone polygon gets its own buffer_id/manifest entry/Zone metadata
+	// entry (see ZoneFills's doc comment); this must be built before meta
+	// is sent, since the manifest is part of that single JSON frame.
+	nextID := 7
+	var zones []view.Zone
+	for _, zp := range zonePolys {
+		if zp.Unfilled {
+			zones = append(zones, view.Zone{Layer: zp.Layer, NetID: zp.NetID, RuleArea: zp.RuleArea, Unfilled: true})
+			continue
+		}
+		id := nextID
+		nextID++
+		layer := zp.Layer
+		zones = append(zones, view.Zone{BufferID: id, Layer: layer, NetID: zp.NetID, RuleArea: zp.RuleArea})
+		meta.Buffers = append(meta.Buffers, view.BufferManifestEntry{
+			ID: id, Role: view.RoleZoneFill, Layer: &layer, Stride: 2, Count: len(zp.Values) / 2,
+		})
+	}
+	meta.Zones = zones
 
 	r.send(c, meta)
 	c.SendBinary(view.EncodeBuffer(1, 6, traces))
 	c.SendBinary(view.EncodeBuffer(2, 6, vias))
+	c.SendBinary(view.EncodeBuffer(3, 12, geo.Pads))
+	c.SendBinary(view.EncodeBuffer(4, 5, geo.Silk))
+	c.SendBinary(view.EncodeBuffer(5, 8, arcs))
+	c.SendBinary(view.EncodeBuffer(6, 6, graphics))
+	for i, zp := range zones {
+		if zp.Unfilled {
+			continue
+		}
+		c.SendBinary(view.EncodeBuffer(uint32(zp.BufferID), 2, zonePolys[i].Values))
+	}
+
 	r.send(c, map[string]any{"type": "BOARD_LOAD_END", "doc_version": docVersion})
+}
+
+func edgeCutsLayer() *string {
+	l := "Edge.Cuts"
+	return &l
 }
 
 // Detach releases the write lease if c held it and stops tracking c. Call

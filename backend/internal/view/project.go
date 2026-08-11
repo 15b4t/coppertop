@@ -2,22 +2,32 @@ package view
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
 
+// GeometryBuffers holds every per-footprint geometry buffer Project builds
+// alongside BoardLoadMeta. Pads and Silk must come from the same Project
+// call whose FootprintMeta.PadRange/SilkRange index into them -- they are
+// not independent extractions like Traces/Vias/Arcs/Graphics (buffers.go),
+// because each footprint's records must land contiguously in file-walk
+// order for those ranges to be correct.
+type GeometryBuffers struct {
+	Pads []float32 // stride 12, see RolePads
+	Silk []float32 // stride 5, see RoleSilk
+}
+
 // Project builds the metadata half of BOARD_LOAD_META from a parsed
-// document: source info, layers, nets, footprint metadata, and warnings.
-//
-// Scoped deliverable, not full §6.2/§6.3 fidelity: this does not yet
-// populate BBox/PadRange/SilkRange/PadNumbers/Texts on FootprintMeta, and
-// does not build any of the binary geometry buffers except the traces and
-// vias buffers in buffers.go. Board outline graphics, arcs, pads, silk, and
-// zone fills are not extracted. See the "Definition of done" gap this
-// leaves, tracked for follow-up.
-func Project(doc *kicad.Document) BoardLoadMeta {
+// document: source info, layers, nets, footprint metadata (including real
+// pads/silk/bbox/texts), board texts, and warnings. The zone_fill buffers
+// and their Zone entries are built by the caller from ZoneFills
+// (buffers.go), since each filled_polygon becomes its own buffer_id and
+// the caller owns buffer-id assignment for the whole BOARD_LOAD (see
+// ws/router.go).
+func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 	root := doc.Root
 
 	meta := BoardLoadMeta{
@@ -27,16 +37,26 @@ func Project(doc *kicad.Document) BoardLoadMeta {
 		Layers:          projectLayers(root),
 		Nets:            projectNets(root),
 	}
+	var geo GeometryBuffers
 
 	refCounts := map[string]int{}
 	for _, c := range root.Children {
 		if c.Kind != kicad.KindList || c.Head() != "footprint" {
 			continue
 		}
-		fm := projectFootprint(c)
+		fm := projectFootprint(c, &geo)
 		meta.Footprints = append(meta.Footprints, fm)
 		if fm.Ref != "" {
 			refCounts[fm.Ref]++
+		}
+	}
+
+	for _, c := range root.Children {
+		if c.Kind != kicad.KindList || c.Head() != "gr_text" {
+			continue
+		}
+		if item, ok := textItem(c, ""); ok {
+			meta.BoardTexts = append(meta.BoardTexts, item)
 		}
 	}
 
@@ -49,7 +69,7 @@ func Project(doc *kicad.Document) BoardLoadMeta {
 		}
 	}
 
-	return meta
+	return meta, geo
 }
 
 func projectSource(root *kicad.Node) Source {
@@ -98,7 +118,7 @@ func projectNets(root *kicad.Node) map[string]string {
 	return nets
 }
 
-func projectFootprint(fp *kicad.Node) FootprintMeta {
+func projectFootprint(fp *kicad.Node, geo *GeometryBuffers) FootprintMeta {
 	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp)}
 
 	if l := fp.Child("layer"); l != nil && len(l.Children) >= 2 {
@@ -112,7 +132,426 @@ func projectFootprint(fp *kicad.Node) FootprintMeta {
 		fm.Pos = [3]float64{x, y, angle}
 	}
 
+	padStart := len(geo.Pads) / 12
+	fm.PadNumbers = extractPads(fp, &geo.Pads)
+	fm.PadRange = [2]int{padStart, padStart + len(fm.PadNumbers)}
+
+	silkStart := len(geo.Silk) / 5
+	extractSilk(fp, &geo.Silk)
+	fm.SilkRange = [2]int{silkStart, len(geo.Silk) / 5}
+
+	fm.BBox = footprintBBox(fp, fm.Pos[0], fm.Pos[1], fm.Pos[2], fm.Flipped)
+	fm.Texts = footprintTexts(fp)
+
 	return fm
+}
+
+// extractPads appends every (pad ...) child's geometry to *pads (stride 12,
+// see RolePads) in file order and returns their pad numbers in the same
+// order, so PadRange/PadNumbers on the caller's FootprintMeta line up
+// record-for-record. Coordinates are the pad's own local (at ...), i.e.
+// relative to the footprint origin, unrotated -- matching Silk and the
+// spec's local_x/local_y contract (§6.3); the client applies the
+// footprint's world transform (§4.2).
+func extractPads(fp *kicad.Node, pads *[]float32) []string {
+	var numbers []string
+	for _, p := range fp.Children {
+		if p.Kind != kicad.KindList || p.Head() != "pad" {
+			continue
+		}
+		if len(p.Children) < 2 {
+			continue
+		}
+		size := p.Child("size")
+		if size == nil || len(size.Children) < 3 {
+			continue
+		}
+		x, y, angle := readAt(p)
+		shape := padShapeEnum(padShapeToken(p))
+		drillD, drillOffX, drillOffY := padDrill(p)
+		rr := 0.0
+		if shape == PadShapeRoundRect {
+			if r := p.Child("roundrect_rratio"); r != nil && len(r.Children) >= 2 {
+				rr = parseFloat(r.Children[1])
+			}
+		}
+		*pads = append(*pads,
+			float32(x), float32(y),
+			float32(parseFloat(size.Children[1])), float32(parseFloat(size.Children[2])),
+			float32(shape), float32(angle),
+			float32(netID(p)),
+			float32(drillD), float32(drillOffX), float32(drillOffY),
+			float32(padLayerMask(p)),
+			float32(rr),
+		)
+		numbers = append(numbers, kicad.AtomValue(p.Children[1]))
+	}
+	return numbers
+}
+
+// padShapeToken returns a pad's shape keyword, e.g. "roundrect". A (pad ...)
+// node's fixed leading positional atoms are number, type ("smd",
+// "thru_hole", "np_thru_hole"), then shape; "locked" may optionally follow
+// the shape (verified against real corpus pads, both with and without
+// "locked").
+func padShapeToken(p *kicad.Node) string {
+	if len(p.Children) < 4 {
+		return ""
+	}
+	return p.Children[3].Raw
+}
+
+// padShapeEnum maps a pad shape keyword to the closed §6.3 enum. Verified
+// against real corpus pads: rect, circle, oval, roundrect and custom all
+// appear in backend/testdata/boards/medium.kicad_pcb. "trapezoid" is not
+// present in either corpus file -- it is still mapped, on the strength of
+// being the exact enum member name the spec itself already commits to, but
+// is unverified against real pad data.
+func padShapeEnum(token string) PadShape {
+	switch token {
+	case "rect":
+		return PadShapeRect
+	case "circle":
+		return PadShapeCircle
+	case "oval":
+		return PadShapeOval
+	case "roundrect":
+		return PadShapeRoundRect
+	case "trapezoid":
+		return PadShapeTrapezoid
+	case "custom":
+		return PadShapeCustom
+	default:
+		return PadShapeRect
+	}
+}
+
+// padDrill reads a pad's (drill d [(offset x y)]) child. Verified against
+// real corpus pads for the diameter; no real pad in either corpus file has
+// an (offset ...) child, so that part defaults to 0,0 rather than guessing
+// its shape -- KiCad's own docs describe an oval/offset drill form this
+// project has no real example of yet.
+func padDrill(p *kicad.Node) (d, offX, offY float64) {
+	drill := p.Child("drill")
+	if drill == nil || len(drill.Children) < 2 {
+		return 0, 0, 0
+	}
+	d, _ = strconv.ParseFloat(drill.Children[1].Raw, 64)
+	if off := drill.Child("offset"); off != nil && len(off.Children) >= 3 {
+		offX = parseFloat(off.Children[1])
+		offY = parseFloat(off.Children[2])
+	}
+	return d, offX, offY
+}
+
+// padLayerMask maps a pad's (layers ...) to the §6.3 bitmask. Follows the
+// convention already committed to by Vias (buffers.go): each named case is
+// its own bit (F.Cu=1, B.Cu=2, inner=4, all-copper=8), not additive
+// front+back bits. Verified against real corpus pads: SMD pads list
+// "F.Cu"/"B.Cu" specifically; through-hole pads list the wildcard "*.Cu".
+// No real pad in either corpus file targets a specific inner layer, so the
+// inner-copper bit is set on the general ".Cu" suffix fallback, unverified
+// against a real inner-layer pad.
+func padLayerMask(p *kicad.Node) int {
+	layers := p.Child("layers")
+	if layers == nil {
+		return 0
+	}
+	for _, c := range layers.Children[1:] {
+		switch kicad.AtomValue(c) {
+		case "*.Cu":
+			return 8
+		case "F.Cu":
+			return 1
+		case "B.Cu":
+			return 2
+		}
+	}
+	for _, c := range layers.Children[1:] {
+		if strings.HasSuffix(kicad.AtomValue(c), ".Cu") {
+			return 4
+		}
+	}
+	return 0
+}
+
+// extractSilk appends every silk-layer line segment belonging to fp to
+// *silk (stride 5, see RoleSilk), in local footprint coordinates. Verified
+// against real corpus footprints: (fp_line ...) contributes one segment
+// directly; (fp_poly (pts ...) ...) is a closed ring, decomposed into one
+// segment per edge (including the closing edge back to the first point);
+// (fp_circle (center ...) (end ...) ...) has no straight-segment
+// representation at all, so it is flattened into a fixed polygon the same
+// way Graphics flattens board-outline arcs (§6.3's stated 0.01mm chord
+// tolerance). Only ".SilkS" layers are extracted, matching the "silk" role's
+// example manifest entry (layer: "F.SilkS") -- courtyard/fab/user-layer
+// graphics are read separately, only for BBox (see courtyardOrFallbackPoints).
+func extractSilk(fp *kicad.Node, silk *[]float32) {
+	for _, c := range fp.Children {
+		if c.Kind != kicad.KindList {
+			continue
+		}
+		switch c.Head() {
+		case "fp_line":
+			if !isSilk(c) {
+				continue
+			}
+			start, end := c.Child("start"), c.Child("end")
+			if start == nil || end == nil || len(start.Children) < 3 || len(end.Children) < 3 {
+				continue
+			}
+			appendSilkSegment(silk,
+				parseFloat(start.Children[1]), parseFloat(start.Children[2]),
+				parseFloat(end.Children[1]), parseFloat(end.Children[2]),
+				strokeWidth(c))
+		case "fp_poly":
+			if !isSilk(c) {
+				continue
+			}
+			pts := polyPoints(c.Child("pts"))
+			w := strokeWidth(c)
+			for i := 0; i < len(pts); i++ {
+				j := (i + 1) % len(pts)
+				appendSilkSegment(silk, pts[i].x, pts[i].y, pts[j].x, pts[j].y, w)
+			}
+		case "fp_circle":
+			if !isSilk(c) {
+				continue
+			}
+			center, end := c.Child("center"), c.Child("end")
+			if center == nil || end == nil || len(center.Children) < 3 || len(end.Children) < 3 {
+				continue
+			}
+			cp := point{parseFloat(center.Children[1]), parseFloat(center.Children[2])}
+			radius := math.Hypot(parseFloat(end.Children[1])-cp.x, parseFloat(end.Children[2])-cp.y)
+			pts := flattenCircle(cp, radius)
+			w := strokeWidth(c)
+			for i := 0; i+1 < len(pts); i++ {
+				appendSilkSegment(silk, pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y, w)
+			}
+		}
+	}
+}
+
+func appendSilkSegment(silk *[]float32, x1, y1, x2, y2, width float64) {
+	*silk = append(*silk, float32(x1), float32(y1), float32(x2), float32(y2), float32(width))
+}
+
+func isSilk(n *kicad.Node) bool {
+	l := n.Child("layer")
+	return l != nil && len(l.Children) >= 2 && strings.HasSuffix(kicad.AtomValue(l.Children[1]), ".SilkS")
+}
+
+func polyPoints(pts *kicad.Node) []point {
+	if pts == nil {
+		return nil
+	}
+	var out []point
+	for _, c := range pts.Children {
+		if c.Kind != kicad.KindList || c.Head() != "xy" || len(c.Children) < 3 {
+			continue
+		}
+		out = append(out, point{parseFloat(c.Children[1]), parseFloat(c.Children[2])})
+	}
+	return out
+}
+
+// readAt reads a generic (at x y [angle]) child, defaulting a missing angle
+// to 0 -- the same elision convention kicad.AtPosition documents for
+// footprints, reused here for pads, which carry the identical (at ...)
+// shape.
+func readAt(n *kicad.Node) (x, y, angle float64) {
+	at := n.Child("at")
+	if at == nil || len(at.Children) < 3 {
+		return 0, 0, 0
+	}
+	x = parseFloat(at.Children[1])
+	y = parseFloat(at.Children[2])
+	if len(at.Children) >= 4 {
+		angle = parseFloat(at.Children[3])
+	}
+	return x, y, angle
+}
+
+// footprintBBox computes a world-space axis-aligned bounding box (§6.2's
+// FootprintMeta.BBox is world-space, comparable to Pos) from the
+// footprint's courtyard if it has one, else its pad and silk extents
+// (§4.3). The local points are mirrored (if flipped) then rotated by angle
+// then translated by (x,y) -- the same order CLAUDE.md's frontend
+// conventions state for back-side rendering (mirror, which "inverts
+// rotation sense", applied before the angle) -- so this stays consistent
+// with FLIP_COMPONENT's eventual transform rather than picking an
+// independent convention.
+func footprintBBox(fp *kicad.Node, x, y, angle float64, flipped bool) [4]float64 {
+	pts := courtyardPoints(fp)
+	if len(pts) == 0 {
+		pts = padAndSilkPoints(fp)
+	}
+	if len(pts) == 0 {
+		return [4]float64{x, y, x, y}
+	}
+
+	rad := angle * math.Pi / 180
+	cos, sin := math.Cos(rad), math.Sin(rad)
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for _, p := range pts {
+		lx := p.x
+		if flipped {
+			lx = -lx
+		}
+		wx := x + lx*cos - p.y*sin
+		wy := y + lx*sin + p.y*cos
+		minX, maxX = math.Min(minX, wx), math.Max(maxX, wx)
+		minY, maxY = math.Min(minY, wy), math.Max(maxY, wy)
+	}
+	return [4]float64{minX, minY, maxX, maxY}
+}
+
+// courtyardPoints returns every point on fp's F.CrtYd/B.CrtYd graphics
+// (fp_line and fp_poly; fp_circle's bounding points, via flattenCircle).
+// Verified present in both corpus files (154 courtyard fp_line/fp_poly
+// points in small.kicad_pcb, 50 in medium.kicad_pcb).
+func courtyardPoints(fp *kicad.Node) []point {
+	var out []point
+	for _, c := range fp.Children {
+		if c.Kind != kicad.KindList {
+			continue
+		}
+		l := c.Child("layer")
+		if l == nil || len(l.Children) < 2 || !strings.HasSuffix(kicad.AtomValue(l.Children[1]), ".CrtYd") {
+			continue
+		}
+		switch c.Head() {
+		case "fp_line":
+			if s, e := c.Child("start"), c.Child("end"); s != nil && e != nil && len(s.Children) >= 3 && len(e.Children) >= 3 {
+				out = append(out, point{parseFloat(s.Children[1]), parseFloat(s.Children[2])})
+				out = append(out, point{parseFloat(e.Children[1]), parseFloat(e.Children[2])})
+			}
+		case "fp_poly":
+			out = append(out, polyPoints(c.Child("pts"))...)
+		case "fp_circle":
+			if center, end := c.Child("center"), c.Child("end"); center != nil && end != nil &&
+				len(center.Children) >= 3 && len(end.Children) >= 3 {
+				cp := point{parseFloat(center.Children[1]), parseFloat(center.Children[2])}
+				r := math.Hypot(parseFloat(end.Children[1])-cp.x, parseFloat(end.Children[2])-cp.y)
+				out = append(out, point{cp.x - r, cp.y - r}, point{cp.x + r, cp.y + r})
+			}
+		}
+	}
+	return out
+}
+
+// padAndSilkPoints is the §4.3 fallback bbox source when fp has no
+// courtyard: every pad's four corners (using its half-size envelope,
+// ignoring local pad rotation for this coarse purpose) plus every silk
+// line's endpoints.
+func padAndSilkPoints(fp *kicad.Node) []point {
+	var out []point
+	for _, p := range fp.Children {
+		if p.Kind != kicad.KindList || p.Head() != "pad" {
+			continue
+		}
+		size := p.Child("size")
+		if size == nil || len(size.Children) < 3 {
+			continue
+		}
+		x, y, _ := readAt(p)
+		hw, hh := parseFloat(size.Children[1])/2, parseFloat(size.Children[2])/2
+		out = append(out,
+			point{x - hw, y - hh}, point{x + hw, y - hh},
+			point{x - hw, y + hh}, point{x + hw, y + hh},
+		)
+	}
+	var silk []float32
+	extractSilk(fp, &silk)
+	for i := 0; i+4 <= len(silk); i += 5 {
+		out = append(out, point{float64(silk[i]), float64(silk[i+1])}, point{float64(silk[i+2]), float64(silk[i+3])})
+	}
+	return out
+}
+
+// footprintTexts extracts a footprint's reference/value/user text items in
+// local coordinates (§6.2's FootprintMeta.Texts). Hidden text ((hide yes),
+// verified present in small.kicad_pcb) is skipped since it never renders.
+func footprintTexts(fp *kicad.Node) []TextItem {
+	var out []TextItem
+	for _, c := range fp.Children {
+		if c.Kind != kicad.KindList || len(c.Children) < 3 {
+			continue
+		}
+		var kind, text string
+		switch c.Head() {
+		case "property":
+			switch kicad.AtomValue(c.Children[1]) {
+			case "Reference":
+				kind, text = "reference", kicad.AtomValue(c.Children[2])
+			case "Value":
+				kind, text = "value", kicad.AtomValue(c.Children[2])
+			default:
+				continue
+			}
+		case "fp_text":
+			switch kicad.AtomValue(c.Children[1]) {
+			case "reference":
+				kind, text = "reference", kicad.AtomValue(c.Children[2])
+			case "value":
+				kind, text = "value", kicad.AtomValue(c.Children[2])
+			case "user":
+				kind, text = "user", kicad.AtomValue(c.Children[2])
+			default:
+				continue
+			}
+		default:
+			continue
+		}
+		if h := c.Child("hide"); h != nil && (len(h.Children) < 2 || kicad.AtomValue(h.Children[1]) != "no") {
+			continue
+		}
+		if item, ok := textItem(c, kind); ok {
+			item.Text = text
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// textItem reads the (at ...)/(layer ...)/(effects (font (size w h)
+// (thickness t))) shape shared by property/fp_text/gr_text nodes (verified
+// identical across all three in both corpus files, across both KiCad 7 and
+// 9's differing outer node names). text is left for the caller to set --
+// gr_text carries it as the node's own 2nd child; property/fp_text as the
+// 3rd (see footprintTexts).
+func textItem(n *kicad.Node, kind string) (TextItem, bool) {
+	x, y, angle := readAt(n)
+	item := TextItem{Kind: kind, At: [3]float64{x, y, angle}}
+
+	if l := n.Child("layer"); l != nil && len(l.Children) >= 2 {
+		item.Layer = kicad.AtomValue(l.Children[1])
+	}
+	effects := n.Child("effects")
+	if effects == nil {
+		return item, true
+	}
+	if font := effects.Child("font"); font != nil {
+		if size := font.Child("size"); size != nil && len(size.Children) >= 2 {
+			item.Height = parseFloat(size.Children[1])
+		}
+		if t := font.Child("thickness"); t != nil && len(t.Children) >= 2 {
+			item.Thickness = parseFloat(t.Children[1])
+		}
+	}
+	if j := effects.Child("justify"); j != nil {
+		for _, a := range j.Children[1:] {
+			if kicad.AtomValue(a) == "mirror" {
+				item.Mirror = true
+			}
+		}
+	}
+	if n.Head() == "gr_text" && len(n.Children) >= 2 {
+		item.Text = kicad.AtomValue(n.Children[1])
+	}
+	return item, true
 }
 
 // footprintRefValue reads a footprint's reference designator and value.
