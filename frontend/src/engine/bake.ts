@@ -4,14 +4,14 @@
  * display object exists at rest -- only a drag lift (lift.ts) makes a
  * footprint its own container.
  *
- * Scoped to what backend/internal/view currently extracts (see that
- * package's doc comments): traces and vias only, plus a position marker
- * per footprint since pad/silk geometry isn't extracted yet. Zone fills,
- * arcs, the board outline, and real pad shapes are not baked here.
+ * Pads/silk are baked with the real local -> world transform (transform.ts),
+ * which is what makes a back-side footprint's copper/silk actually render
+ * mirrored (§4.2, T-10) instead of just tinting a marker a different color.
  */
-import { Graphics } from "pixi.js";
+import { Graphics, Text } from "pixi.js";
 import type { DecodedBuffer } from "./protocol";
-import type { FootprintMeta } from "../shared/protocol";
+import type { FootprintMeta, TextItem } from "../shared/protocol";
+import { localAngleToWorld, localToWorld, type Point } from "./transform";
 
 export interface Segment {
   x1: number;
@@ -92,16 +92,333 @@ export function bakeVias(vias: Via[], color = 0xd4af37): Graphics {
 }
 
 /**
- * Bakes a position marker per footprint, tinted by side (§4.2's back-side
- * distinction, applied here at marker-color granularity only -- there is
- * no per-footprint geometry yet to apply a real scale.x = -1 mirror to;
- * see T-10 in the final status report for what's actually verified).
+ * Bakes a small origin/drag-handle dot per footprint, tinted by side. Now
+ * that bakeFootprintGeometry draws real pads/silk (with a real mirror,
+ * T-10), this is deliberately subtle -- just enough to see where a
+ * footprint's own anchor point is and to give the drag lift (engine.ts)
+ * something to show while a footprint's real geometry is excluded from
+ * the steady-state bake mid-drag.
  */
-export function bakeFootprintMarkers(footprints: FootprintMeta[], radius = 0.5): Graphics {
+export function bakeFootprintMarkers(footprints: FootprintMeta[], radius = 0.15): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
     const color = fp.flipped ? 0x4488ff : 0xff8844;
     g.circle(fp.pos[0], fp.pos[1], radius).fill(color);
   }
   return g;
+}
+
+export interface Pad {
+  localX: number;
+  localY: number;
+  sizeW: number;
+  sizeH: number;
+  shape: number; // §6.3 enum: 1 rect, 2 circle, 3 oval, 4 roundrect, 5 trapezoid, 6 custom
+  localAngle: number;
+  netId: number;
+  drillD: number;
+  drillOffX: number;
+  drillOffY: number;
+  layerMask: number;
+  rrRatio: number;
+}
+
+/** Converts a decoded "pads" buffer (stride 12, §6.3) into pads, in the
+ * same file order as PadRange indexes into. */
+export function parsePads(buf: DecodedBuffer): Pad[] {
+  if (buf.stride !== 12) {
+    throw new Error(`parsePads: unexpected stride ${buf.stride}, want 12`);
+  }
+  const pads: Pad[] = [];
+  for (let i = 0; i < buf.elementCount; i++) {
+    const o = i * 12;
+    pads.push({
+      localX: buf.values[o],
+      localY: buf.values[o + 1],
+      sizeW: buf.values[o + 2],
+      sizeH: buf.values[o + 3],
+      shape: buf.values[o + 4],
+      localAngle: buf.values[o + 5],
+      netId: buf.values[o + 6],
+      drillD: buf.values[o + 7],
+      drillOffX: buf.values[o + 8],
+      drillOffY: buf.values[o + 9],
+      layerMask: buf.values[o + 10],
+      rrRatio: buf.values[o + 11],
+    });
+  }
+  return pads;
+}
+
+export interface SilkSegment {
+  localX1: number;
+  localY1: number;
+  localX2: number;
+  localY2: number;
+  width: number;
+}
+
+/** Converts a decoded "silk" buffer (stride 5, §6.3) into segments. */
+export function parseSilk(buf: DecodedBuffer): SilkSegment[] {
+  if (buf.stride !== 5) {
+    throw new Error(`parseSilk: unexpected stride ${buf.stride}, want 5`);
+  }
+  const segs: SilkSegment[] = [];
+  for (let i = 0; i < buf.elementCount; i++) {
+    const o = i * 5;
+    segs.push({
+      localX1: buf.values[o],
+      localY1: buf.values[o + 1],
+      localX2: buf.values[o + 2],
+      localY2: buf.values[o + 3],
+      width: buf.values[o + 4],
+    });
+  }
+  return segs;
+}
+
+export interface GraphicsSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
+  kind: number; // 1 = segment, 2 = arc-flattened chord (already flattened server-side)
+}
+
+/** Converts a decoded "graphics" buffer (stride 6, §6.3) into board-outline
+ * segments. World coordinates already -- unlike pads/silk, Edge.Cuts is
+ * not a footprint-local buffer. */
+export function parseGraphics(buf: DecodedBuffer): GraphicsSegment[] {
+  if (buf.stride !== 6) {
+    throw new Error(`parseGraphics: unexpected stride ${buf.stride}, want 6`);
+  }
+  const segs: GraphicsSegment[] = [];
+  for (let i = 0; i < buf.elementCount; i++) {
+    const o = i * 6;
+    segs.push({
+      x1: buf.values[o],
+      y1: buf.values[o + 1],
+      x2: buf.values[o + 2],
+      y2: buf.values[o + 3],
+      width: buf.values[o + 4],
+      kind: buf.values[o + 5],
+    });
+  }
+  return segs;
+}
+
+export interface CopperArc {
+  x1: number;
+  y1: number;
+  mx: number;
+  my: number;
+  x2: number;
+  y2: number;
+  width: number;
+  netId: number;
+}
+
+/** Converts a decoded "arcs" buffer (stride 8, §6.3) into copper trace
+ * arcs. */
+export function parseArcs(buf: DecodedBuffer): CopperArc[] {
+  if (buf.stride !== 8) {
+    throw new Error(`parseArcs: unexpected stride ${buf.stride}, want 8`);
+  }
+  const arcs: CopperArc[] = [];
+  for (let i = 0; i < buf.elementCount; i++) {
+    const o = i * 8;
+    arcs.push({
+      x1: buf.values[o],
+      y1: buf.values[o + 1],
+      mx: buf.values[o + 2],
+      my: buf.values[o + 3],
+      x2: buf.values[o + 4],
+      y2: buf.values[o + 5],
+      width: buf.values[o + 6],
+      netId: buf.values[o + 7],
+    });
+  }
+  return arcs;
+}
+
+/** Bakes the board outline (Edge.Cuts) as plain line segments -- the
+ * "graphics" buffer already carries pre-flattened chords for its kind=2
+ * records (see docs/architecture_phase_01.md §6.3), so no client-side
+ * flattening is needed here. */
+export function bakeGraphics(segments: GraphicsSegment[], color = 0xffffff): Graphics {
+  const g = new Graphics();
+  for (const seg of segments) {
+    g.moveTo(seg.x1, seg.y1).lineTo(seg.x2, seg.y2).stroke({ width: Math.max(seg.width, 0.05), color });
+  }
+  return g;
+}
+
+/**
+ * Bakes copper trace arcs as straight start-end chords, not the true
+ * curve. Neither corpus board has a real copper (arc ...) node to verify
+ * a client-side chord-flattening implementation against (see
+ * backend/internal/kicad -- Arcs is exercised only by a synthetic test),
+ * so this is a deliberately simple, honest fallback: it still renders
+ * something roughly in the right place rather than silently dropping the
+ * data, but the true curvature (via the `mx`/`my` midpoint this buffer
+ * already carries) is not drawn. Flag for follow-up if a real board with
+ * copper arcs ever surfaces.
+ */
+export function bakeArcs(arcs: CopperArc[], color = 0xc87137): Graphics {
+  const g = new Graphics();
+  for (const arc of arcs) {
+    g.moveTo(arc.x1, arc.y1).lineTo(arc.x2, arc.y2).stroke({ width: arc.width, color });
+  }
+  return g;
+}
+
+/** local (pre-transform) corner/boundary points for one pad shape, before
+ * the pad's own local_angle rotation or the footprint's transform. Circle
+ * is handled separately by the caller (a true circle, not a polygon).
+ * roundrect/trapezoid/custom are approximated as a plain rect -- the same
+ * bounding-box approximation §6.3 already commits to for custom pads,
+ * extended to roundrect/trapezoid since this buffer carries no corner-
+ * radius or trapezoid-delta parameter to render them exactly. */
+function padLocalOutline(pad: Pad): Point[] {
+  const hw = pad.sizeW / 2;
+  const hh = pad.sizeH / 2;
+  if (pad.shape === 3) {
+    const steps = 16;
+    const pts: Point[] = [];
+    for (let i = 0; i < steps; i++) {
+      const t = (2 * Math.PI * i) / steps;
+      pts.push({ x: hw * Math.cos(t), y: hh * Math.sin(t) });
+    }
+    return pts;
+  }
+  return [
+    { x: -hw, y: -hh },
+    { x: hw, y: -hh },
+    { x: hw, y: hh },
+    { x: -hw, y: hh },
+  ];
+}
+
+function rotateLocal(p: Point, angleDeg: number): Point {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
+}
+
+/**
+ * Bakes every footprint's pads and silk lines into one Graphics, in world
+ * coordinates, transformed through transform.ts (mirror-if-flipped,
+ * rotate, translate) -- this is what makes a back-side footprint's copper
+ * actually render mirrored (T-10) instead of a same-looking marker in a
+ * different color. pads/silk must be the full board-wide arrays PadRange/
+ * SilkRange index into (see view.GeometryBuffers on the Go side).
+ */
+export function bakeFootprintGeometry(
+  footprints: FootprintMeta[],
+  pads: Pad[],
+  silk: SilkSegment[],
+  excludeUuid?: string,
+): Graphics {
+  const g = new Graphics();
+  for (const fp of footprints) {
+    if (fp.uuid === excludeUuid) continue;
+    const padColor = fp.flipped ? 0x4488ff : 0xc89b3c;
+    const [start, end] = fp.pad_range;
+    for (let i = start; i < end && i < pads.length; i++) {
+      const pad = pads[i];
+      const center = { x: pad.localX, y: pad.localY };
+      if (pad.shape === 2) {
+        const worldCenter = localToWorld(fp, center);
+        // A mirror doesn't change a circle's radius; approximate world
+        // radius from the local size, ignoring any (currently absent)
+        // non-uniform world scale.
+        g.circle(worldCenter.x, worldCenter.y, pad.sizeW / 2).fill(padColor);
+        continue;
+      }
+      const worldPoints = padLocalOutline(pad).map((corner) => {
+        const rotated = rotateLocal(corner, pad.localAngle);
+        return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
+      });
+      g.poly(worldPoints).fill(padColor);
+    }
+
+    const [silkStart, silkEnd] = fp.silk_range;
+    for (let i = silkStart; i < silkEnd && i < silk.length; i++) {
+      const s = silk[i];
+      const p1 = localToWorld(fp, { x: s.localX1, y: s.localY1 });
+      const p2 = localToWorld(fp, { x: s.localX2, y: s.localY2 });
+      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(s.width, 0.02), color: 0xf0f0f0 });
+    }
+  }
+  return g;
+}
+
+/**
+ * Bakes each footprint's reference text as a PixiJS bitmap-rendered Text
+ * (§6.3: "Phase 1 does not edit text, so text is rendered with a cached
+ * PixiJS bitmap font rather than KiCad's stroke font" -- glyph shapes
+ * won't match KiCad exactly, an accepted OQ-3 tradeoff). Rendering *no*
+ * text at all is the specific regression CLAUDE.md's "mistakes already
+ * made once" calls out: the user can't tell which footprint is which
+ * without it.
+ */
+export function bakeFootprintText(footprints: FootprintMeta[]): Text[] {
+  const texts: Text[] = [];
+  for (const fp of footprints) {
+    const item = fp.texts.find((t) => t.kind === "reference");
+    if (!item) continue;
+    texts.push(bakeTextItem(computeTextPlacement(item, fp)));
+  }
+  return texts;
+}
+
+/** Bakes the board's own top-level texts (§6.2 board_texts) -- these are
+ * already in world coordinates, so no footprint transform applies. */
+export function bakeBoardText(items: TextItem[]): Text[] {
+  return items.map((item) => bakeTextItem(computeTextPlacement(item)));
+}
+
+export interface TextPlacement {
+  text: string;
+  fontSize: number;
+  x: number;
+  y: number;
+  angleDeg: number;
+  flipX: boolean;
+}
+
+/**
+ * Pure placement math for one text item -- world position/angle (via
+ * transform.ts) and the mirror flag, with no PixiJS involved, so this is
+ * directly unit-testable (unlike the Text object itself: constructing one
+ * eagerly measures glyph metrics via a real 2D canvas context, which
+ * jsdom's test environment doesn't implement -- see bakeTextItem).
+ */
+export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPlacement {
+  const local = { x: item.at[0], y: item.at[1] };
+  const pos = fp ? localToWorld(fp, local) : local;
+  const angleDeg = fp ? localAngleToWorld(fp, item.at[2]) : item.at[2];
+  return {
+    text: item.text,
+    fontSize: Math.max(item.height, 0.1),
+    x: pos.x,
+    y: pos.y,
+    angleDeg,
+    flipX: fp?.flipped ?? false,
+  };
+}
+
+/** Thin PixiJS wrapper around a placement: fontSize is set directly in
+ * world units (the Text is a child of the same scaled `world` container
+ * as everything else, so it needs no separate height-normalizing scale --
+ * only the mirror does). */
+function bakeTextItem(p: TextPlacement): Text {
+  const t = new Text({ text: p.text, style: { fontSize: p.fontSize, fill: 0xffffff } });
+  t.scale.set(p.flipX ? -1 : 1, 1);
+  t.position.set(p.x, p.y);
+  t.rotation = (p.angleDeg * Math.PI) / 180;
+  t.anchor.set(0.5);
+  return t;
 }

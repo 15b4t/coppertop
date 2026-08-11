@@ -1,6 +1,24 @@
 import { Application, Container, FederatedPointerEvent, Graphics } from "pixi.js";
 import { ProtocolClient, type DecodedBuffer } from "./protocol";
-import { bakeFootprintMarkers, bakeTraces, bakeVias, parseTraces, parseVias } from "./bake";
+import {
+  bakeArcs,
+  bakeBoardText,
+  bakeFootprintGeometry,
+  bakeFootprintMarkers,
+  bakeFootprintText,
+  bakeGraphics,
+  bakeTraces,
+  bakeVias,
+  parseArcs,
+  parseGraphics,
+  parsePads,
+  parseSilk,
+  parseTraces,
+  parseVias,
+  type Pad,
+  type SilkSegment,
+} from "./bake";
+import { bakeZoneFills } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession } from "./lift";
 import type { BoardLoadMeta, ControlFrame, FootprintMeta } from "../shared/protocol";
@@ -44,13 +62,18 @@ class EngineEventBus {
  * consequence of a frame tick (§4.1).
  *
  * Known simplifications versus the full spec (tracked, not hidden):
- * - The drag lift is a marker-only stand-in: bakeFootprintMarkers is the
- *   only per-footprint geometry that exists at rest (§4.2's real pad/
- *   silk/zone bake is a separate tracked gap), so "lift" here means
- *   excluding the dragged footprint's marker from the baked layer and
- *   drawing a single movable marker in its place -- the same remove-from-
- *   buffer/re-emit-in-a-hot-container shape the real lift will have once
- *   there's more than a marker to lift.
+ * - The drag lift only excludes the dragged footprint's real pad/silk
+ *   geometry and its origin marker from the baked layers (rebakeGeometry/
+ *   rebakeMarkers) and shows a plain marker dot moving in their place --
+ *   it does not re-emit the footprint's real pad/silk shapes into a
+ *   HotContainer that moves with the cursor. The moved geometry only
+ *   reappears, in its new position, once the gesture ends and a full
+ *   rebake() runs.
+ * - Text is a cached PixiJS Text (bitmap-rendered), not KiCad's stroke
+ *   font (§6.3, OQ-3) -- glyph shapes won't match KiCad exactly.
+ * - Copper trace arcs (bakeArcs) render as a straight start-end chord, not
+ *   their true curve -- see bakeArcs's own doc comment for why (no real
+ *   corpus board has one to verify a flattening implementation against).
  * - A PATCH triggers a full re-bake (draws every footprint fresh, not just
  *   the moved one); ACK does not re-bake the whole board -- it applies the
  *   already-known-correct optimistic value locally instead (see
@@ -69,6 +92,9 @@ export class PCBViewerEngine {
   private hitGrid: SpatialGrid | null = null;
   private readonly dragSession = new DragSession();
   private markersLayer: Graphics | null = null;
+  private geometryLayer: Graphics | null = null;
+  private decodedPads: Pad[] = [];
+  private decodedSilk: SilkSegment[] = [];
   private hotMarker: Graphics | null = null;
 
   private drag: {
@@ -200,23 +226,36 @@ export class PCBViewerEngine {
     }
   }
 
-  private roleBufferId(role: "traces" | "vias"): number | undefined {
-    return this.meta?.buffers.find((b) => b.role === role)?.id;
+  private roleBuffer(role: "traces" | "vias" | "pads" | "silk" | "graphics" | "arcs"): DecodedBuffer | undefined {
+    const id = this.meta?.buffers.find((b) => b.role === role)?.id;
+    return id !== undefined ? this.pendingBuffers.get(id) : undefined;
   }
 
   private rebake(): void {
     if (!this.meta) return;
     this.world.removeChildren();
     this.markersLayer = null; // removeChildren() above already dropped it
+    this.geometryLayer = null;
 
-    const tracesId = this.roleBufferId("traces");
-    const viasId = this.roleBufferId("vias");
-    const tracesBuf = tracesId !== undefined ? this.pendingBuffers.get(tracesId) : undefined;
-    const viasBuf = viasId !== undefined ? this.pendingBuffers.get(viasId) : undefined;
+    const tracesBuf = this.roleBuffer("traces");
+    const viasBuf = this.roleBuffer("vias");
+    const padsBuf = this.roleBuffer("pads");
+    const silkBuf = this.roleBuffer("silk");
+    const graphicsBuf = this.roleBuffer("graphics");
+    const arcsBuf = this.roleBuffer("arcs");
+    this.decodedPads = padsBuf ? parsePads(padsBuf) : [];
+    this.decodedSilk = silkBuf ? parseSilk(silkBuf) : [];
 
+    // Board outline first (§4.2 layer order: outline/zones under copper).
+    if (graphicsBuf) this.world.addChild(bakeGraphics(parseGraphics(graphicsBuf)));
+    this.world.addChild(bakeZoneFills(this.meta.zones, this.pendingBuffers));
     if (tracesBuf) this.world.addChild(bakeTraces(parseTraces(tracesBuf)));
     if (viasBuf) this.world.addChild(bakeVias(parseVias(viasBuf)));
+    if (arcsBuf) this.world.addChild(bakeArcs(parseArcs(arcsBuf)));
+    this.rebakeGeometry();
     this.rebakeMarkers();
+    for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
+    for (const t of bakeBoardText(this.meta.board_texts)) this.world.addChild(t);
 
     this.hitGrid = buildHitGrid(this.meta.footprints);
     // Only the first bake of a given board gets auto-fit; a mutation's
@@ -226,6 +265,19 @@ export class PCBViewerEngine {
       this.fitToView();
       this.cameraInitialized = true;
     }
+  }
+
+  /**
+   * (Re)draws the real pad/silk geometry layer, optionally excluding one
+   * footprint -- the other half of a drag lift, alongside rebakeMarkers
+   * below. Uses the pads/silk already decoded by the last rebake() rather
+   * than re-decoding the raw buffer on every drag frame.
+   */
+  private rebakeGeometry(excludeUuid?: string): void {
+    if (!this.meta) return;
+    if (this.geometryLayer) this.world.removeChild(this.geometryLayer);
+    this.geometryLayer = bakeFootprintGeometry(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuid);
+    this.world.addChild(this.geometryLayer);
   }
 
   /**
@@ -294,7 +346,8 @@ export class PCBViewerEngine {
     if (!fp) return;
 
     this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
-    this.rebakeMarkers(hit.uuid); // lift: remove this footprint from the baked layer
+    this.rebakeGeometry(hit.uuid); // lift: remove this footprint's real geometry...
+    this.rebakeMarkers(hit.uuid); // ...and its marker, from the baked layers
     this.hotMarker = new Graphics().circle(0, 0, 0.5).fill(fp.flipped ? 0x4488ff : 0xff8844);
     this.hotMarker.position.set(fp.pos[0], fp.pos[1]);
     this.world.addChild(this.hotMarker);
@@ -363,7 +416,9 @@ export class PCBViewerEngine {
     }
 
     if (dx === 0 && dy === 0) {
-      this.rebakeMarkers(); // pure click, nothing to send: undo the lift
+      // Pure click, nothing to send: undo the lift on both layers.
+      this.rebakeGeometry();
+      this.rebakeMarkers();
       return;
     }
     this.moveSelected(dx, dy, uuid);

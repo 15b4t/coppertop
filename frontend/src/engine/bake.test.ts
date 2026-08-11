@@ -1,10 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { bakeFootprintMarkers, bakeTraces, bakeVias, parseTraces, parseVias } from "./bake";
+import {
+  bakeArcs,
+  bakeFootprintGeometry,
+  bakeFootprintMarkers,
+  bakeGraphics,
+  bakeTraces,
+  bakeVias,
+  computeTextPlacement,
+  parseArcs,
+  parseGraphics,
+  parsePads,
+  parseSilk,
+  parseTraces,
+  parseVias,
+} from "./bake";
 import type { DecodedBuffer } from "./protocol";
-import type { FootprintMeta } from "../shared/protocol";
+import type { FootprintMeta, TextItem } from "../shared/protocol";
 
 function buffer(stride: number, values: number[]): DecodedBuffer {
   return { bufferId: 1, stride, elementCount: values.length / stride, values: new Float32Array(values) };
+}
+
+function footprint(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
+  return {
+    uuid: "u1",
+    ref: "R1",
+    value: "10k",
+    layer: "F.Cu",
+    flipped: false,
+    pos: [1, 2, 0],
+    bbox: [0, 0, 0, 0],
+    pad_range: [0, 0],
+    silk_range: [0, 0],
+    pad_numbers: [],
+    texts: [],
+    ...overrides,
+  };
 }
 
 describe("parseTraces", () => {
@@ -50,20 +81,121 @@ describe("bake* smoke tests", () => {
   });
 
   it("bakeFootprintMarkers builds a Graphics without throwing", () => {
-    const fp: FootprintMeta = {
-      uuid: "u1",
-      ref: "R1",
-      value: "10k",
-      layer: "F.Cu",
-      flipped: false,
-      pos: [1, 2, 0],
-      bbox: [0, 0, 0, 0],
-      pad_range: [0, 0],
-      silk_range: [0, 0],
-      pad_numbers: [],
-      texts: [],
-    };
-    const g = bakeFootprintMarkers([fp]);
+    const g = bakeFootprintMarkers([footprint()]);
     expect(g).toBeDefined();
+  });
+});
+
+describe("parsePads", () => {
+  it("splits a stride-12 buffer into pads", () => {
+    const [pad] = parsePads(buffer(12, [0.1, 0.2, 0.5, 0.6, 1, 45, 3, 0, 0, 0, 1, 0]));
+    expect(pad.localX).toBeCloseTo(0.1);
+    expect(pad.localY).toBeCloseTo(0.2);
+    expect(pad.sizeW).toBeCloseTo(0.5);
+    expect(pad.sizeH).toBeCloseTo(0.6);
+    expect(pad.shape).toBe(1);
+    expect(pad.localAngle).toBe(45);
+    expect(pad.netId).toBe(3);
+    expect(pad.layerMask).toBe(1);
+  });
+
+  it("rejects an unexpected stride", () => {
+    expect(() => parsePads(buffer(6, [1, 2, 3, 4, 5, 6]))).toThrow(/stride/);
+  });
+});
+
+describe("parseSilk", () => {
+  it("splits a stride-5 buffer into segments", () => {
+    // float32 round-trip, like parseVias: only approximately equal.
+    const [seg] = parseSilk(buffer(5, [0, 0, 1, 1, 0.12]));
+    expect(seg.localX1).toBeCloseTo(0);
+    expect(seg.localY1).toBeCloseTo(0);
+    expect(seg.localX2).toBeCloseTo(1);
+    expect(seg.localY2).toBeCloseTo(1);
+    expect(seg.width).toBeCloseTo(0.12);
+  });
+});
+
+describe("parseGraphics", () => {
+  it("splits a stride-6 buffer into segments with kind", () => {
+    const [seg] = parseGraphics(buffer(6, [0, 0, 10, 0, 0.1, 2]));
+    expect(seg.x1).toBeCloseTo(0);
+    expect(seg.y1).toBeCloseTo(0);
+    expect(seg.x2).toBeCloseTo(10);
+    expect(seg.y2).toBeCloseTo(0);
+    expect(seg.width).toBeCloseTo(0.1);
+    expect(seg.kind).toBe(2);
+  });
+});
+
+describe("parseArcs", () => {
+  it("splits a stride-8 buffer into arcs", () => {
+    // float32 round-trip, like parseVias: only approximately equal.
+    const [arc] = parseArcs(buffer(8, [0, 0, 5, 5, 10, 0, 0.2, 3]));
+    expect(arc.x1).toBeCloseTo(0);
+    expect(arc.y1).toBeCloseTo(0);
+    expect(arc.mx).toBeCloseTo(5);
+    expect(arc.my).toBeCloseTo(5);
+    expect(arc.x2).toBeCloseTo(10);
+    expect(arc.y2).toBeCloseTo(0);
+    expect(arc.width).toBeCloseTo(0.2);
+    expect(arc.netId).toBe(3);
+  });
+});
+
+describe("geometry bake smoke tests", () => {
+  it("bakeGraphics builds a Graphics without throwing", () => {
+    expect(bakeGraphics(parseGraphics(buffer(6, [0, 0, 10, 0, 0.1, 1])))).toBeDefined();
+  });
+
+  it("bakeArcs builds a Graphics without throwing", () => {
+    expect(bakeArcs(parseArcs(buffer(8, [0, 0, 5, 5, 10, 0, 0.2, 3])))).toBeDefined();
+  });
+
+  it("bakeFootprintGeometry handles every pad shape without throwing", () => {
+    const pads = parsePads(
+      buffer(12, [
+        // rect, circle, oval, roundrect, trapezoid, custom -- one of each shape
+        0, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 1, 0,
+        1, 0, 0.5, 0.5, 2, 0, 0, 0, 0, 0, 1, 0,
+        2, 0, 0.5, 0.3, 3, 30, 0, 0, 0, 0, 1, 0,
+        3, 0, 0.5, 0.5, 4, 0, 0, 0, 0, 0, 1, 0.25,
+        4, 0, 0.5, 0.5, 5, 0, 0, 0, 0, 0, 1, 0,
+        5, 0, 0.5, 0.5, 6, 0, 0, 0, 0, 0, 1, 0,
+      ]),
+    );
+    const silk = parseSilk(buffer(5, [0, 0, 1, 1, 0.1]));
+    const fp = footprint({ pad_range: [0, pads.length], silk_range: [0, silk.length] });
+    const fpFlipped = footprint({ flipped: true, pad_range: [0, pads.length], silk_range: [0, silk.length] });
+
+    expect(bakeFootprintGeometry([fp, fpFlipped], pads, silk)).toBeDefined();
+  });
+
+});
+
+describe("computeTextPlacement", () => {
+  it("places a board-level text (no footprint) at its own world coords, unmirrored", () => {
+    const item: TextItem = { text: "REV B", at: [10, 5, 30], height: 1.5, thickness: 0.2, layer: "F.SilkS", mirror: false };
+    expect(computeTextPlacement(item)).toEqual({ text: "REV B", fontSize: 1.5, x: 10, y: 5, angleDeg: 30, flipX: false });
+  });
+
+  it("transforms a footprint-local text through the footprint's world position", () => {
+    const item: TextItem = { kind: "reference", text: "R1", at: [0, -1.5, 0], height: 1, thickness: 0.15, layer: "F.SilkS", mirror: false };
+    const fp = footprint({ pos: [10, 20, 0] });
+    const placement = computeTextPlacement(item, fp);
+    expect(placement.x).toBeCloseTo(10);
+    expect(placement.y).toBeCloseTo(18.5);
+    expect(placement.flipX).toBe(false);
+  });
+
+  it("sets flipX for a back-side footprint's text", () => {
+    const item: TextItem = { kind: "reference", text: "R1", at: [0, -1.5, 0], height: 1, thickness: 0.15, layer: "B.SilkS", mirror: false };
+    const fp = footprint({ pos: [10, 20, 0], flipped: true });
+    expect(computeTextPlacement(item, fp).flipX).toBe(true);
+  });
+
+  it("floors fontSize at 0.1 for a degenerate zero height", () => {
+    const item: TextItem = { text: "x", at: [0, 0, 0], height: 0, thickness: 0, layer: "F.SilkS", mirror: false };
+    expect(computeTextPlacement(item).fontSize).toBe(0.1);
   });
 });

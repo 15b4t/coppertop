@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { runChunked, triangulate } from "./zones";
+import { bakeZoneFills, runChunked, triangulate } from "./zones";
+import type { DecodedBuffer } from "./protocol";
+import type { Zone } from "../shared/protocol";
 
 describe("triangulate", () => {
   it("triangulates a convex polygon with no holes", () => {
@@ -47,5 +49,31 @@ describe("runChunked", () => {
     const seen: number[] = [];
     await runChunked(items, (item) => seen.push(item), 1000);
     expect(seen).toEqual(items);
+  });
+});
+
+describe("bakeZoneFills", () => {
+  function zone(overrides: Partial<Zone> = {}): Zone {
+    return { buffer_id: 7, layer: "F.Cu", net_id: 1, hole_indices: [], unfilled: false, rule_area: false, ...overrides };
+  }
+
+  it("builds a Graphics for a filled zone without throwing", () => {
+    const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
+    const g = bakeZoneFills([zone()], new Map([[7, buf]]));
+    expect(g).toBeDefined();
+  });
+
+  it("skips an unfilled zone even if its buffer_id happens to collide", () => {
+    const buf: DecodedBuffer = { bufferId: 0, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
+    expect(() => bakeZoneFills([zone({ unfilled: true, buffer_id: 0 })], new Map([[0, buf]]))).not.toThrow();
+  });
+
+  it("skips a rule-area zone", () => {
+    const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
+    expect(() => bakeZoneFills([zone({ rule_area: true })], new Map([[7, buf]]))).not.toThrow();
+  });
+
+  it("skips a zone whose buffer never arrived", () => {
+    expect(() => bakeZoneFills([zone({ buffer_id: 99 })], new Map())).not.toThrow();
   });
 });

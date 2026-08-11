@@ -69,6 +69,25 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 		}
 	}
 
+	// A nil Go slice marshals to JSON `null`, not `[]` -- and the frontend
+	// calls .find()/.map()/for-of on every one of these without a
+	// null-check, since its TypeScript type says they're always arrays.
+	// Real bug this caught: small.kicad_pcb's MountingHole footprints have
+	// no visible reference/value text, so meta.Footprints[i].Texts stayed
+	// nil, and a real browser session crashed on fp.texts.find(...).
+	if meta.Footprints == nil {
+		meta.Footprints = []FootprintMeta{}
+	}
+	if meta.BoardTexts == nil {
+		meta.BoardTexts = []TextItem{}
+	}
+	if meta.Warnings == nil {
+		meta.Warnings = []Warning{}
+	}
+	if meta.Layers == nil {
+		meta.Layers = []Layer{}
+	}
+
 	return meta, geo
 }
 
@@ -142,6 +161,16 @@ func projectFootprint(fp *kicad.Node, geo *GeometryBuffers) FootprintMeta {
 
 	fm.BBox = footprintBBox(fp, fm.Pos[0], fm.Pos[1], fm.Pos[2], fm.Flipped)
 	fm.Texts = footprintTexts(fp)
+
+	// See Project's own nil-slice note: a footprint with every text hidden
+	// (real case: small.kicad_pcb's MountingHole footprints) or zero pads
+	// must still marshal `"texts": []`/`"pad_numbers": []`, not `null`.
+	if fm.Texts == nil {
+		fm.Texts = []TextItem{}
+	}
+	if fm.PadNumbers == nil {
+		fm.PadNumbers = []string{}
+	}
 
 	return fm
 }

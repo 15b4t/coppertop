@@ -172,6 +172,9 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 			ID: id, Role: view.RoleZoneFill, Layer: &layer, Stride: 2, Count: len(zp.Values) / 2,
 		})
 	}
+	if zones == nil {
+		zones = []view.Zone{} // nil marshals to JSON null; the frontend does `for (const zone of meta.zones)`
+	}
 	meta.Zones = zones
 
 	r.send(c, meta)
