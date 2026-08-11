@@ -89,6 +89,9 @@ make verify
 - Commit messages are **one line**, no body, no trailing blank-line footers.
 - Never append a Claude/AI attribution banner (e.g. "Generated with Claude Code",
   "Co-Authored-By: Claude") to commit messages in this repository.
+- **Work on a branch, open a PR into `main`** — don't push directly to `main`. See
+  `CONTRIBUTING.md` for the full branching/PR workflow, coding standards, and what CI checks.
+  `main` must always pass `make verify`.
 
 ## Backend conventions
 
