@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
@@ -65,54 +66,95 @@ func (s *Session) Apply(targetUUID string, cmd Command) error {
 }
 
 // Undo applies the most recent inverse command, moving it to the redo
-// stack, and advances doc_version. It returns the target UUID so the
-// caller can build the PATCH broadcast.
-func (s *Session) Undo() (targetUUID string, err error) {
+// stack, and advances doc_version. Unlike Apply (a client-initiated
+// mutation, whose action/target/params the client already knows because it
+// sent them), the caller has no way to know what UNDO actually changed
+// without being told -- action and params report the resulting state
+// (e.g. undoing a move reports ActionMoveComponent with the restored x/y)
+// so the caller can build a real ACK/PATCH instead of an empty one the
+// client can't act on.
+func (s *Session) Undo() (targetUUID, action string, params json.RawMessage, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if len(s.undoStack) == 0 {
-		return "", ErrNothingToUndo
+		return "", "", nil, ErrNothingToUndo
 	}
 	entry := s.undoStack[len(s.undoStack)-1]
 
 	footprint, ok := s.Index[entry.targetUUID]
 	if !ok {
-		return "", ErrUnknownTarget
+		return "", "", nil, ErrUnknownTarget
 	}
 	redoCmd, err := entry.cmd.Apply(footprint)
 	if err != nil {
-		return "", err
+		return "", "", nil, err
 	}
 
 	s.undoStack = s.undoStack[:len(s.undoStack)-1]
 	s.redoStack = append(s.redoStack, undoEntry{targetUUID: entry.targetUUID, cmd: redoCmd})
 	s.DocVersion++
-	return entry.targetUUID, nil
+
+	action = entry.cmd.ActionName()
+	params, err = resultParams(action, footprint)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return entry.targetUUID, action, params, nil
 }
 
 // Redo re-applies the most recently undone command, moving it back to the
-// undo stack, and advances doc_version.
-func (s *Session) Redo() (targetUUID string, err error) {
+// undo stack, and advances doc_version. Same reporting rationale as Undo.
+func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if len(s.redoStack) == 0 {
-		return "", ErrNothingToRedo
+		return "", "", nil, ErrNothingToRedo
 	}
 	entry := s.redoStack[len(s.redoStack)-1]
 
 	footprint, ok := s.Index[entry.targetUUID]
 	if !ok {
-		return "", ErrUnknownTarget
+		return "", "", nil, ErrUnknownTarget
 	}
 	undoCmd, err := entry.cmd.Apply(footprint)
 	if err != nil {
-		return "", err
+		return "", "", nil, err
 	}
 
 	s.redoStack = s.redoStack[:len(s.redoStack)-1]
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: entry.targetUUID, cmd: undoCmd})
 	s.DocVersion++
-	return entry.targetUUID, nil
+
+	action = entry.cmd.ActionName()
+	params, err = resultParams(action, footprint)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return entry.targetUUID, action, params, nil
+}
+
+// resultParams reads a footprint's CURRENT state into the same parameter
+// shape a client-initiated command of that action would have sent -- e.g.
+// ActionMoveComponent reports the footprint's current x/y, exactly what
+// MoveComponentParams carries in §6.5. Must be called with s.mu already
+// held (both callers above hold it for the whole Undo/Redo call).
+func resultParams(action string, footprint *kicad.Node) (json.RawMessage, error) {
+	switch action {
+	case ActionMoveComponent:
+		x, y, _, err := kicad.AtPosition(footprint)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]float64{"x": x, "y": y})
+	case ActionRotateComponent:
+		_, _, angle, err := kicad.AtPosition(footprint)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]float64{"angle": angle})
+	default: // ActionFlipComponent carries no parameters (§6.5)
+		return json.RawMessage("{}"), nil
+	}
 }

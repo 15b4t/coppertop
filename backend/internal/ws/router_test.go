@@ -368,6 +368,66 @@ func TestApplyThenIdempotentReplay(t *testing.T) {
 	}
 }
 
+// TestUndoAckReportsResultingState is a regression test for a real bug: a
+// UNDO's own sender never applies anything optimistically (unlike MOVE/
+// ROTATE/FLIP, which already know what they asked for), so an ACK with no
+// target_uuid/parameters gives the client no way to know what to actually
+// re-render -- doc_version advances but the footprint visually never
+// moves back. A second, read-only session must see the same resolved
+// state via PATCH, for the identical reason.
+func TestUndoAckReportsResultingState(t *testing.T) {
+	srv := newRouterTestServer(t)
+
+	writer := connectClient(t, srv)
+	readFrame(t, writer) // LEASE
+	drainBoardLoad(t, writer)
+
+	reader := connectClient(t, srv)
+	readFrame(t, reader) // LEASE
+	drainBoardLoad(t, reader)
+
+	// The default test board starts this footprint at (10, 20) (see
+	// newRouterTestServer). Move it to (1, 1) first (see moveEnvelope).
+	sendEnvelope(t, writer, moveEnvelope(1, 0))
+	moveAck := readFrame(t, writer)
+	if moveAck["type"] != "ACK" || moveAck["doc_version"].(float64) != 1 {
+		t.Fatalf("move ack = %v, want ACK/doc_version=1", moveAck)
+	}
+	readFrame(t, reader) // drain the reader's PATCH for the move, not under test here
+
+	// Now undo it. The ACK must report the RESTORED state (10, 20), not
+	// an empty/generic frame -- that's the actual bug.
+	sendEnvelope(t, writer, map[string]any{"seq": 2, "doc_version": 1, "action": "UNDO", "parameters": map[string]any{}})
+	undoAck := readFrame(t, writer)
+	if undoAck["type"] != "ACK" || undoAck["doc_version"].(float64) != 2 {
+		t.Fatalf("undo ack = %v, want ACK/doc_version=2", undoAck)
+	}
+	if undoAck["action"] != "MOVE_COMPONENT" {
+		t.Errorf("undo ack action = %v, want MOVE_COMPONENT", undoAck["action"])
+	}
+	if undoAck["target_uuid"] != routerTestUUID {
+		t.Errorf("undo ack target_uuid = %v, want %v", undoAck["target_uuid"], routerTestUUID)
+	}
+	params, ok := undoAck["parameters"].(map[string]any)
+	if !ok {
+		t.Fatalf("undo ack parameters = %v, want an object", undoAck["parameters"])
+	}
+	if params["x"] != float64(10) || params["y"] != float64(20) {
+		t.Errorf("undo ack parameters = %v, want the footprint's real pre-move position (10, 20)", params)
+	}
+
+	// The read-only observer must see the identical resolved state via
+	// PATCH, not the bare {"action":"UNDO","parameters":{}} the writer
+	// actually sent.
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" || patch["action"] != "MOVE_COMPONENT" {
+		t.Fatalf("patch = %v, want type PATCH action MOVE_COMPONENT", patch)
+	}
+	if patch["target_uuid"] != routerTestUUID {
+		t.Errorf("patch target_uuid = %v, want %v", patch["target_uuid"], routerTestUUID)
+	}
+}
+
 func TestUnknownTargetNacks(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)

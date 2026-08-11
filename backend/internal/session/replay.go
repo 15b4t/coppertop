@@ -46,10 +46,10 @@ func replayOne(s *Session, e ReplayEntry) error {
 	case ActionFlipComponent:
 		return s.Apply(e.TargetUUID, FlipCommand{})
 	case ActionUndo:
-		_, err := s.Undo()
+		_, _, _, err := s.Undo()
 		return err
 	case ActionRedo:
-		_, err := s.Redo()
+		_, _, _, err := s.Redo()
 		return err
 	default:
 		return fmt.Errorf("unknown action %q", e.Action)

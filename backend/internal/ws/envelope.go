@@ -50,11 +50,21 @@ const (
 	NackRateLimited   NackReason = "rate_limited"
 )
 
-// AckFrame acknowledges an applied command (§6.6).
+// AckFrame acknowledges an applied command (§6.6). Action/TargetUUID/
+// Parameters are populated when the client has no other way to know what
+// actually changed -- concretely, UNDO/REDO's own sender never applied
+// anything optimistically (unlike MOVE/ROTATE/FLIP, which already know
+// what they asked for), so it needs the server to report the resulting
+// state the same way a PATCH would report it to an observer. Omitted
+// (empty) for the idempotent-replay-of-an-already-applied-seq case, which
+// has nothing new to report.
 type AckFrame struct {
-	Type       string `json:"type"` // "ACK"
-	Seq        uint64 `json:"seq"`
-	DocVersion uint64 `json:"doc_version"`
+	Type       string          `json:"type"` // "ACK"
+	Seq        uint64          `json:"seq"`
+	DocVersion uint64          `json:"doc_version"`
+	Action     Action          `json:"action,omitempty"`
+	TargetUUID string          `json:"target_uuid,omitempty"`
+	Parameters json.RawMessage `json:"parameters,omitempty"`
 }
 
 // NackFrame rejects a command; the client rolls back to its pre-drag

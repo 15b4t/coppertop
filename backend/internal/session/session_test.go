@@ -39,7 +39,7 @@ func TestApplyMoveThenUndo(t *testing.T) {
 		t.Errorf("after move: x,y = %v,%v, want 15,25", x, y)
 	}
 
-	if _, err := s.Undo(); err != nil {
+	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
 	if s.DocVersion != 2 {
@@ -60,7 +60,7 @@ func TestUndoThenRedo(t *testing.T) {
 	if err := s.Apply(testUUID, RotateCommand{Angle: 180}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Undo(); err != nil {
+	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
 	_, _, angle, err := kicad.AtPosition(s.Index[testUUID])
@@ -71,7 +71,7 @@ func TestUndoThenRedo(t *testing.T) {
 		t.Errorf("after undo: angle = %v, want 90 (original)", angle)
 	}
 
-	if _, err := s.Redo(); err != nil {
+	if _, _, _, err := s.Redo(); err != nil {
 		t.Fatal(err)
 	}
 	_, _, angle, err = kicad.AtPosition(s.Index[testUUID])
@@ -89,13 +89,13 @@ func TestApplyClearsRedoStack(t *testing.T) {
 	if err := s.Apply(testUUID, MoveCommand{X: 1, Y: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Undo(); err != nil {
+	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Apply(testUUID, MoveCommand{X: 2, Y: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Redo(); err != ErrNothingToRedo {
+	if _, _, _, err := s.Redo(); err != ErrNothingToRedo {
 		t.Errorf("Redo() err = %v, want ErrNothingToRedo (a new Apply must clear redo)", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestApplyUnknownTarget(t *testing.T) {
 
 func TestUndoWithEmptyStack(t *testing.T) {
 	s := newTestSession(t, testBoard())
-	if _, err := s.Undo(); err != ErrNothingToUndo {
+	if _, _, _, err := s.Undo(); err != ErrNothingToUndo {
 		t.Errorf("Undo() err = %v, want ErrNothingToUndo", err)
 	}
 }
@@ -122,7 +122,7 @@ func TestUndoRedoRoundTripRestoresExactRawText(t *testing.T) {
 	if err := s.Apply(testUUID, RotateCommand{Angle: 45}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Undo(); err != nil {
+	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,7 +159,7 @@ func TestApplyFlipThenUndoThenRedo(t *testing.T) {
 		t.Errorf("angle = %v (err %v), want 90", angle, err)
 	}
 
-	if _, err := s.Undo(); err != nil {
+	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
 	if s.DocVersion != 2 {
@@ -171,7 +171,7 @@ func TestApplyFlipThenUndoThenRedo(t *testing.T) {
 		t.Errorf("Serialize after undo = %q, want %q (byte-exact)", got, want)
 	}
 
-	if _, err := s.Redo(); err != nil {
+	if _, _, _, err := s.Redo(); err != nil {
 		t.Fatal(err)
 	}
 	if l := fp.Child("layer"); kicad.AtomValue(l.Children[1]) != "B.Cu" {

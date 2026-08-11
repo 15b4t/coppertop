@@ -44,10 +44,20 @@ export type NackReason =
   | "invalid_params"
   | "rate_limited";
 
+// action/target_uuid/parameters are populated when the client has no
+// other way to know what actually changed -- concretely, UNDO/REDO's own
+// sender never applied anything optimistically (unlike MOVE/ROTATE/FLIP,
+// which already know what they asked for), so it needs the server to
+// report the resulting state the same way a PatchFrame would report it to
+// an observer. Absent for the idempotent-replay-of-an-already-applied-seq
+// case, which has nothing new to report.
 export interface AckFrame {
   type: "ACK";
   seq: number;
   doc_version: number;
+  action?: Action;
+  target_uuid?: string;
+  parameters?: EnvelopeParams;
 }
 
 export interface NackFrame {

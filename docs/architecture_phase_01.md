@@ -472,7 +472,7 @@ Every client→server frame carries an envelope. v1.0.0 defined no ACK, no error
 
 | Type | Payload | Meaning |
 | --- | --- | --- |
-| `ACK` | `{seq, doc_version}` | Command applied; client may re-bake |
+| `ACK` | `{seq, doc_version, action?, target_uuid?, parameters?}` | Command applied. The optional fields report what actually changed, in the same shape a `PATCH` would report it to an observer — required for `UNDO`/`REDO`, whose own sender never applied anything optimistically and has no other way to learn the restored `x`/`y`/`angle`; omitted for `MOVE_COMPONENT`/`ROTATE_COMPONENT`/`FLIP_COMPONENT`, whose sender already applied its own result, and for the idempotent-replay-of-an-already-applied-`seq` case, which has nothing new to report. |
 | `NACK` | `{seq, reason, detail}` | Rejected; client rolls back to pre-drag transform. `reason` ∈ `no_write_lease`, `stale_version`, `unknown_target`, `invalid_params`, `rate_limited` |
 | `PATCH` | `{doc_version, action, target_uuid, parameters}` | Another session mutated the board (read-only viewers) |
 | `RESYNC` | `{doc_version}` + full `BOARD_LOAD` | Client state discarded and rebuilt |

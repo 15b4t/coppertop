@@ -237,7 +237,10 @@ func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelop
 	defer r.mu.Unlock()
 
 	if env.Seq != 0 && env.Seq <= st.lastSeq {
-		r.sendAck(c, env.Seq) // idempotent replay of an already-applied command
+		// Idempotent replay of an already-applied command: the client
+		// already has the resulting state from the first time this seq
+		// was processed, so there's nothing new to report.
+		r.sendAck(c, env.Seq, "", "", nil)
 		return
 	}
 
@@ -251,60 +254,80 @@ func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelop
 		return
 	}
 
-	if err := r.applyLocked(ctx, env); err != nil {
+	resolved, err := r.applyLocked(ctx, env)
+	if err != nil {
 		st.lastSeq = env.Seq
 		r.nackForError(c, env.Seq, err)
 		return
 	}
 	st.lastSeq = env.Seq
 
-	r.sendAck(c, env.Seq)
-	r.broadcastPatchLocked(c, env)
+	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters)
+	r.broadcastPatchLocked(c, resolved)
 }
 
 // applyLocked applies env to the session and appends it to the log before
 // returning -- the caller sends ACK only after this succeeds, matching the
 // fixed order (§5.5): patch -> doc_version++ -> append to session_commands
 // -> ACK.
-func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) error {
+//
+// Returns the envelope to actually report to clients (ACK to the sender,
+// PATCH to observers), which for MOVE/ROTATE/FLIP is just env itself --
+// the client already knows what it asked for -- but for UNDO/REDO is a
+// *different* envelope carrying what actually changed (built from
+// Session.Undo/Redo's own report), since neither the sender nor any
+// observer has any other way to learn that. The log always records the
+// original env.Action ("UNDO"/"REDO"), never the resolved one: replay.go
+// dispatches on the logged action to decide whether to call Session.Apply
+// or Session.Undo/Redo, and logging "MOVE_COMPONENT" instead of "UNDO"
+// would silently corrupt the undo/redo stacks on recovery replay (T-6).
+func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, error) {
+	resolved := env
 	switch env.Action {
 	case ActionUndo:
-		if _, err := r.sess.Undo(); err != nil {
-			return err
+		targetUUID, action, params, err := r.sess.Undo()
+		if err != nil {
+			return Envelope{}, err
 		}
+		resolved = Envelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: Action(action), TargetUUID: targetUUID, Parameters: params}
 	case ActionRedo:
-		if _, err := r.sess.Redo(); err != nil {
-			return err
+		targetUUID, action, params, err := r.sess.Redo()
+		if err != nil {
+			return Envelope{}, err
 		}
+		resolved = Envelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: Action(action), TargetUUID: targetUUID, Parameters: params}
 	case ActionMoveComponent:
 		var p MoveComponentParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return errInvalidParams
+			return Envelope{}, errInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, session.MoveCommand{X: p.X, Y: p.Y}); err != nil {
-			return err
+			return Envelope{}, err
 		}
 	case ActionRotateComponent:
 		var p RotateComponentParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return errInvalidParams
+			return Envelope{}, errInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, session.RotateCommand{Angle: p.Angle}); err != nil {
-			return err
+			return Envelope{}, err
 		}
 	case ActionFlipComponent:
 		if err := r.sess.Apply(env.TargetUUID, session.FlipCommand{}); err != nil {
-			return err
+			return Envelope{}, err
 		}
 	default:
-		return errInvalidParams
+		return Envelope{}, errInvalidParams
 	}
 
 	params := env.Parameters
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	return r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params)
+	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params); err != nil {
+		return Envelope{}, err
+	}
+	return resolved, nil
 }
 
 var errInvalidParams = errors.New("ws: invalid parameters")
@@ -340,8 +363,15 @@ func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope) {
 	}
 }
 
-func (r *SessionRouter) sendAck(c *Conn, seq uint64) {
-	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion})
+// sendAck acknowledges seq, optionally reporting what actually changed
+// (action/targetUUID/parameters) -- MOVE/ROTATE/FLIP's own sender already
+// applied its mutation optimistically and doesn't need to hear it back,
+// but UNDO/REDO's sender never applied anything and has no other way to
+// learn what the server actually restored (§6.6 extends ACK for exactly
+// this). action is empty for the idempotent-replay short-circuit, which
+// has nothing new to report.
+func (r *SessionRouter) sendAck(c *Conn, seq uint64, action Action, targetUUID string, parameters json.RawMessage) {
+	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters})
 }
 
 func (r *SessionRouter) sendNack(c *Conn, seq uint64, reason NackReason, detail string) {

@@ -22,7 +22,7 @@ import {
 import { bakeZoneFills } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession } from "./lift";
-import type { BoardLoadMeta, ControlFrame, FootprintMeta } from "../shared/protocol";
+import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta } from "../shared/protocol";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
@@ -180,14 +180,26 @@ export class PCBViewerEngine {
 
   private handleControlFrame(frame: ControlFrame): void {
     switch (frame.type) {
-      case "ACK":
+      case "ACK": {
         this.docVersion = frame.doc_version;
         this.events.emit("docVersionChanged", frame.doc_version);
-        if (this.pendingRollback?.seq === frame.seq) this.pendingRollback = null;
+        const hadPendingRollback = this.pendingRollback?.seq === frame.seq;
+        if (hadPendingRollback) this.pendingRollback = null;
+        // MOVE/ROTATE/FLIP already applied their own result optimistically
+        // (moveSelected/rotateSelected set pendingRollback for exactly the
+        // seq this ACK answers); re-applying it here would just be a
+        // harmless no-op, but doing it unconditionally would double the
+        // rebake on every drag. UNDO/REDO never applied anything -- this
+        // is their only chance to actually update the rendered board.
+        if (!hadPendingRollback && frame.target_uuid && frame.action) {
+          this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters ?? {});
+          this.rebake();
+        }
         break;
+      }
       case "PATCH":
         this.docVersion = frame.doc_version;
-        this.applyPatchToLocalMeta(frame.target_uuid, frame.parameters);
+        this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters);
         this.events.emit("docVersionChanged", frame.doc_version);
         this.rebake();
         break;
@@ -219,15 +231,35 @@ export class PCBViewerEngine {
     this.rebake();
   }
 
-  private applyPatchToLocalMeta(targetUuid: string, parameters: unknown): void {
+  /** Applies a server-reported mutation result (from a PATCH, or from an
+   * ACK that had no optimistic apply of its own -- see handleControlFrame)
+   * to the local copy of a footprint's metadata. action disambiguates
+   * {} (FLIP_COMPONENT carries no parameters) from "nothing happened". */
+  private applyPatchToLocalMeta(targetUuid: string, action: Action, parameters: unknown): void {
     if (!this.meta) return;
     const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
     if (!fp) return;
     const p = parameters as { x?: number; y?: number; angle?: number };
-    if (p.x !== undefined && p.y !== undefined) {
-      fp.pos = [p.x, p.y, fp.pos[2]];
-    } else if (p.angle !== undefined) {
-      fp.pos = [fp.pos[0], fp.pos[1], p.angle];
+    switch (action) {
+      case "MOVE_COMPONENT":
+        if (p.x !== undefined && p.y !== undefined) fp.pos = [p.x, p.y, fp.pos[2]];
+        break;
+      case "ROTATE_COMPONENT":
+        if (p.angle !== undefined) fp.pos = [fp.pos[0], fp.pos[1], p.angle];
+        break;
+      case "FLIP_COMPONENT":
+        fp.flipped = !fp.flipped;
+        if (fp.layer.startsWith("F.")) fp.layer = "B." + fp.layer.slice(2);
+        else if (fp.layer.startsWith("B.")) fp.layer = "F." + fp.layer.slice(2);
+        // Note: this does not update decodedPads/decodedSilk's cached
+        // local coordinates for this footprint, which the backend's real
+        // Flip also mirrors (kicad.Flip, backend/internal/kicad/flip.go)
+        // -- rendering after a flip is only approximately correct
+        // (position/layer/angle right, pad/silk shapes stale) until a
+        // fresh BOARD_LOAD. FLIP_COMPONENT has no UI entry point on the
+        // frontend yet, so this is a documented, low-priority gap rather
+        // than something masked here.
+        break;
     }
   }
 
