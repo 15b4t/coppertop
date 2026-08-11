@@ -56,7 +56,10 @@ Violating any of these should fail review regardless of how well the code works.
   src/ui/                React + Tailwind shell. No PixiJS imports.
   src/shared/            protocol types shared by both
 /docs
-  phase1-architecture-v0.2.md
+  architecture_phase_01.md
+/tmp/                        scratch/temporary files (gitignored). Use this for anything
+                              transient during work on this project -- notes, one-off scripts,
+                              downloaded artifacts -- rather than the OS temp dir or the repo root.
 ```
 
 `src/engine/` importing React, or `src/ui/` importing PixiJS, is a lint error. Keep it that way.

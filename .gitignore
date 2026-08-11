@@ -17,5 +17,8 @@ frontend/.env.local
 frontend/.env.*.local
 !frontend/.env.example
 
+# scratch / temporary files (see CLAUDE.md's Layout section)
+/tmp/
+
 # editors / OS
 .DS_Store
