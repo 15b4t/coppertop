@@ -3,11 +3,7 @@ package session
 import "github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 
 // Action names mirror ws.Action's string values without importing that
-// package (see package doc comment). ActionFlipComponent is reserved for
-// log/protocol compatibility; flip mutation itself is not yet implemented
-// (no verified real-file evidence yet of which per-primitive layer fields
-// KiCad remaps on flip, so kicad.Node has no SetLayer/Flip primitive to
-// call here).
+// package (see package doc comment).
 const (
 	ActionMoveComponent   = "MOVE_COMPONENT"
 	ActionRotateComponent = "ROTATE_COMPONENT"
@@ -108,4 +104,37 @@ func (c restoreAngleCommand) Apply(footprint *kicad.Node) (Command, error) {
 		return nil, err
 	}
 	return restoreAngleCommand{prevRaw: curRaw, hadAngle: curHad}, nil
+}
+
+// FlipCommand is the user-initiated form of FLIP_COMPONENT (§6.5). It
+// carries no parameters -- flip is always relative to the footprint's
+// current side.
+type FlipCommand struct{}
+
+// ActionName implements Command.
+func (c FlipCommand) ActionName() string { return ActionFlipComponent }
+
+// Apply implements Command.
+func (c FlipCommand) Apply(footprint *kicad.Node) (Command, error) {
+	edits, err := kicad.Flip(footprint)
+	if err != nil {
+		return nil, err
+	}
+	return restoreFlipCommand{edits: edits}, nil
+}
+
+// restoreFlipCommand is the inverse of FlipCommand (and of itself, for
+// redo). kicad.RestoreFlipEdits already returns the edits that would redo
+// what it just undid -- an exact-byte restore, not a reformatted
+// recompute -- so this just wraps that rather than duplicating the
+// per-field restore logic restorePositionCommand/restoreAngleCommand each
+// have for their one field.
+type restoreFlipCommand struct {
+	edits []kicad.AtomEdit
+}
+
+func (c restoreFlipCommand) ActionName() string { return ActionFlipComponent }
+
+func (c restoreFlipCommand) Apply(_ *kicad.Node) (Command, error) {
+	return restoreFlipCommand{edits: kicad.RestoreFlipEdits(c.edits)}, nil
 }

@@ -289,6 +289,10 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) error {
 		if err := r.sess.Apply(env.TargetUUID, session.RotateCommand{Angle: p.Angle}); err != nil {
 			return err
 		}
+	case ActionFlipComponent:
+		if err := r.sess.Apply(env.TargetUUID, session.FlipCommand{}); err != nil {
+			return err
+		}
 	default:
 		return errInvalidParams
 	}

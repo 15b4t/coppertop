@@ -286,6 +286,15 @@ v1.0.0 deferred "collaborative multi-user editing locks" to a later phase, but t
 
 Number formatting on patch: coordinates are written with KiCad's convention (millimetres, trailing zeros trimmed, up to 6 decimal places) so patched lines are indistinguishable from KiCad-authored lines. Only mutated nodes are reformatted; the rest of the file is untouched.
 
+**`FLIP_COMPONENT`'s transform** is verified against KiCad 7.0.11's real source (`gitlab.com/kicad/code/kicad`, tag `7.0.11` — the version `medium.kicad_pcb` was exported from: `FOOTPRINT::Flip`, `PAD::Flip`, `FP_SHAPE::Flip`, `FP_TEXT::Flip`), not recalled from memory — neither corpus board has an asymmetric footprint actually placed on the back to verify a sign convention against empirically, so the real implementation was read directly instead of guessed. It replicates KiCad's *default* single-footprint flip (its own `editing.flip_left_right` setting defaults to `true`): mirror around the footprint's own anchor composed with a same-anchor 180° rotation. Net effect:
+
+* The footprint's own `(x, y)` is **unchanged**; its angle becomes `180 - angle`; its `(layer …)` swaps `F.Cu ↔ B.Cu`.
+* Every pad's local `y → -y` and local angle `→ -angle` (a plain negation — verified distinct from text's `180 - angle`); each side-specific entry in `(layers …)` swaps `F.* ↔ B.*`.
+* Every `fp_line`/`fp_circle`/`fp_poly` (silk/courtyard/fab graphics, which have no rotation field of their own): local `y → -y`; layer swapped the same way.
+* Every `fp_text`/`property` (reference/value/user/other fields): local `y → -y`, angle `→ 180 - angle` (same convention as the footprint itself), layer swapped.
+
+Two narrow, explicitly-tracked gaps rather than guesses: the text mirror/justify rendering hint is not toggled, and `fp_arc` is not transformed — neither corpus file has an `fp_arc` on a side-specific layer Phase 1 renders (both real occurrences are on `F.Fab`/`B.Fab`).
+
 ### 5.6 Durability and Recovery
 
 The in-memory AST *is* the state in v1.0.0, so a crash or a deploy between load and save loses all work.

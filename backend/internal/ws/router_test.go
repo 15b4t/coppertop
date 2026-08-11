@@ -142,6 +142,49 @@ func moveEnvelope(seq, docVersion int) map[string]any {
 	}
 }
 
+func flipEnvelope(seq, docVersion int) map[string]any {
+	return map[string]any{
+		"seq": seq, "doc_version": docVersion, "action": "FLIP_COMPONENT",
+		"target_uuid": routerTestUUID, "parameters": map[string]any{},
+	}
+}
+
+// TestFlipComponentEndToEnd exercises FLIP_COMPONENT over a real WS
+// connection: apply, ACK with the flipped layer visible in a PATCH to a
+// second read-only session, then UNDO restoring the original side.
+func TestFlipComponentEndToEnd(t *testing.T) {
+	board := `(kicad_pcb (footprint "R1" (layer "F.Cu") (uuid "` + routerTestUUID + `") (at 10 20 90)))`
+	srv := newRouterTestServerWithBoard(t, board)
+
+	writer := connectClient(t, srv)
+	readFrame(t, writer) // LEASE
+	drainBoardLoad(t, writer)
+
+	reader := connectClient(t, srv)
+	readFrame(t, reader) // LEASE
+	drainBoardLoad(t, reader)
+
+	sendEnvelope(t, writer, flipEnvelope(1, 0))
+	ack := readFrame(t, writer)
+	if ack["type"] != "ACK" {
+		t.Fatalf("frame type = %v, want ACK", ack["type"])
+	}
+	if got := ack["doc_version"]; got != float64(1) {
+		t.Errorf("doc_version = %v, want 1", got)
+	}
+
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" || patch["action"] != "FLIP_COMPONENT" {
+		t.Fatalf("patch = %v, want type PATCH action FLIP_COMPONENT", patch)
+	}
+
+	sendEnvelope(t, writer, map[string]any{"seq": 2, "doc_version": 1, "action": "UNDO", "parameters": map[string]any{}})
+	undoAck := readFrame(t, writer)
+	if undoAck["type"] != "ACK" {
+		t.Fatalf("frame type = %v, want ACK", undoAck["type"])
+	}
+}
+
 func TestFirstConnectionGetsWriteLease(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)

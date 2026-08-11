@@ -1,0 +1,262 @@
+package kicad
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+const flipTestBoard = `(kicad_pcb
+  (footprint "Test:Part" (layer "F.Cu")
+    (uuid "11111111-1111-1111-1111-111111111111")
+    (at 10 20 30)
+    (property "Reference" "R1" (at 0 -1.5 15) (layer "F.SilkS")
+      (effects (font (size 1 1) (thickness 0.15))))
+    (property "Value" "10k" (at 0 1.5) (layer "F.Fab")
+      (effects (font (size 1 1) (thickness 0.15))))
+    (fp_line (start -1 -1) (end 1 -1)
+      (stroke (width 0.1) (type solid)) (layer "F.SilkS"))
+    (fp_circle (center 0 0) (end 0.5 0)
+      (stroke (width 0.1) (type solid)) (layer "F.SilkS"))
+    (fp_poly (pts (xy 0 0) (xy 1 0) (xy 1 1))
+      (stroke (width 0.1) (type solid)) (fill solid) (layer "F.CrtYd"))
+    (pad "1" smd rect (at -1 0 45) (size 0.5 0.6) (layers "F.Cu" "F.Paste" "F.Mask")
+      (net 1 "GND"))
+    (pad "2" smd rect (at 1 0) (size 0.5 0.6) (layers "F.Cu" "F.Paste" "F.Mask")
+      (net 2 "VCC"))
+  )
+)`
+
+func mustParseFlipBoard(t *testing.T) (*Document, *Node) {
+	t.Helper()
+	doc, err := Parse(context.Background(), flipTestBoard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := BuildIndex(doc.Root)["11111111-1111-1111-1111-111111111111"]
+	if fp == nil {
+		t.Fatal("test footprint not found by uuid")
+	}
+	return doc, fp
+}
+
+func TestFlipFootprintPositionUnchangedAngleTransformed(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+	x, y, angle, err := AtPosition(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != 10 || y != 20 {
+		t.Errorf("position = (%v, %v), want unchanged (10, 20)", x, y)
+	}
+	if angle != 150 { // 180 - 30
+		t.Errorf("angle = %v, want 150 (180 - 30)", angle)
+	}
+	if l := fp.Child("layer"); AtomValue(l.Children[1]) != "B.Cu" {
+		t.Errorf("layer = %q, want B.Cu", AtomValue(l.Children[1]))
+	}
+}
+
+func TestFlipPadNegatesYAndAngleSwapsLayers(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+
+	var pad1 *Node
+	for _, c := range fp.Children {
+		if c.Kind == KindList && c.Head() == "pad" && AtomValue(c.Children[1]) == "1" {
+			pad1 = c
+		}
+	}
+	if pad1 == nil {
+		t.Fatal("pad 1 not found")
+	}
+	x, y, angle, err := AtPosition(pad1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != -1 || y != 0 {
+		t.Errorf("pad 1 position = (%v, %v), want (-1, 0)", x, y)
+	}
+	if angle != -45 {
+		t.Errorf("pad 1 angle = %v, want -45", angle)
+	}
+	layers := pad1.Child("layers")
+	got := []string{AtomValue(layers.Children[1]), AtomValue(layers.Children[2]), AtomValue(layers.Children[3])}
+	want := []string{"B.Cu", "B.Paste", "B.Mask"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("pad 1 layers[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestFlipPadWithNoAngleStaysZero(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+	var pad2 *Node
+	for _, c := range fp.Children {
+		if c.Kind == KindList && c.Head() == "pad" && AtomValue(c.Children[1]) == "2" {
+			pad2 = c
+		}
+	}
+	if pad2 == nil {
+		t.Fatal("pad 2 not found")
+	}
+	at := pad2.Child("at")
+	if len(at.Children) >= 4 {
+		t.Errorf("pad 2 (at ...) gained a 3rd argument for a zero angle: %v", at.Children)
+	}
+}
+
+func TestFlipSilkAndCourtyardGeometry(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+
+	line := fp.Child("fp_line")
+	if start := line.Child("start"); AtomValue(start.Children[2]) != "1" {
+		t.Errorf("fp_line start.y = %q, want 1 (negated from -1)", AtomValue(start.Children[2]))
+	}
+	if l := line.Child("layer"); AtomValue(l.Children[1]) != "B.SilkS" {
+		t.Errorf("fp_line layer = %q, want B.SilkS", AtomValue(l.Children[1]))
+	}
+
+	circle := fp.Child("fp_circle")
+	if center := circle.Child("center"); AtomValue(center.Children[2]) != "0" {
+		t.Errorf("fp_circle center.y = %q, want 0", AtomValue(center.Children[2]))
+	}
+
+	poly := fp.Child("fp_poly")
+	pts := poly.Child("pts").Children[1:] // Children[0] is the "pts" head atom, not a point
+	if AtomValue(pts[2].Children[2]) != "-1" {
+		t.Errorf("fp_poly 3rd point y = %q, want -1 (negated from 1)", AtomValue(pts[2].Children[2]))
+	}
+	if l := poly.Child("layer"); AtomValue(l.Children[1]) != "B.CrtYd" {
+		t.Errorf("fp_poly layer = %q, want B.CrtYd", AtomValue(l.Children[1]))
+	}
+}
+
+func TestFlipTextUsesOneEightyMinusAngleConvention(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+
+	var refProp *Node
+	for _, c := range fp.Children {
+		if c.Kind == KindList && c.Head() == "property" && AtomValue(c.Children[1]) == "Reference" {
+			refProp = c
+		}
+	}
+	_, y, angle, err := AtPosition(refProp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y != 1.5 {
+		t.Errorf("Reference y = %v, want 1.5 (negated from -1.5)", y)
+	}
+	if angle != 165 { // 180 - 15
+		t.Errorf("Reference angle = %v, want 165 (180 - 15)", angle)
+	}
+	if l := refProp.Child("layer"); AtomValue(l.Children[1]) != "B.SilkS" {
+		t.Errorf("Reference layer = %q, want B.SilkS", AtomValue(l.Children[1]))
+	}
+}
+
+func TestFlipUndoRestoresByteExactly(t *testing.T) {
+	doc, fp := mustParseFlipBoard(t)
+	before := Serialize(doc)
+
+	edits, err := Flip(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterFlip := Serialize(doc)
+	if afterFlip == before {
+		t.Fatal("Flip made no observable change")
+	}
+
+	redo := RestoreFlipEdits(edits)
+	afterUndo := Serialize(doc)
+	if afterUndo != before {
+		t.Errorf("undo did not restore byte-exact original:\nbefore: %q\nafter:  %q", before, afterUndo)
+	}
+
+	RestoreFlipEdits(redo)
+	afterRedo := Serialize(doc)
+	if afterRedo != afterFlip {
+		t.Errorf("redo did not restore byte-exact flipped state:\nwant: %q\ngot:  %q", afterFlip, afterRedo)
+	}
+}
+
+func TestFlipTwiceReturnsToOriginalNumbers(t *testing.T) {
+	_, fp := mustParseFlipBoard(t)
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+	x, y, angle, err := AtPosition(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != 10 || y != 20 || angle != 30 {
+		t.Errorf("double flip = (%v, %v, %v), want original (10, 20, 30)", x, y, angle)
+	}
+	if l := fp.Child("layer"); AtomValue(l.Children[1]) != "F.Cu" {
+		t.Errorf("layer after double flip = %q, want F.Cu", AtomValue(l.Children[1]))
+	}
+}
+
+// TestFlipRealCorpusFootprintsDoesNotError exercises Flip against every
+// real footprint in the corpus: no panic, no error, and the only thing
+// that changed is the flipped footprint's own subtree (a T-2-style check,
+// since Flip is a much larger mutation than MOVE/ROTATE's single (at ...)
+// node).
+func TestFlipRealCorpusFootprintsDoesNotError(t *testing.T) {
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join("../../testdata/boards", name)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Skipf("corpus file not present: %v", err)
+			}
+			doc, err := Parse(context.Background(), string(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			idx := BuildIndex(doc.Root)
+
+			tested := 0
+			for uuid, fp := range idx {
+				before := Serialize(doc)
+				edits, err := Flip(fp)
+				if err != nil {
+					t.Fatalf("Flip(%s): %v", uuid, err)
+				}
+				RestoreFlipEdits(edits)
+				after := Serialize(doc)
+				if after != before {
+					t.Fatalf("Flip+undo on %s did not round-trip byte-exactly", uuid)
+				}
+				tested++
+				if tested >= 20 {
+					break // representative sample; the whole corpus would be slow
+				}
+			}
+			if tested == 0 {
+				t.Fatal("no footprints found to test")
+			}
+		})
+	}
+}

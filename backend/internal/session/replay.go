@@ -43,6 +43,8 @@ func replayOne(s *Session, e ReplayEntry) error {
 			return err
 		}
 		return s.Apply(e.TargetUUID, RotateCommand{Angle: p.Angle})
+	case ActionFlipComponent:
+		return s.Apply(e.TargetUUID, FlipCommand{})
 	case ActionUndo:
 		_, err := s.Undo()
 		return err

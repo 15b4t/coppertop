@@ -137,3 +137,44 @@ func TestUndoRedoRoundTripRestoresExactRawText(t *testing.T) {
 		t.Errorf("Serialize after undo = %q, want %q", got, want)
 	}
 }
+
+func flipTestBoardSrc() string {
+	return `(kicad_pcb (footprint "R1" (layer "F.Cu") (uuid "` + testUUID + `") (at 10 20 90)))`
+}
+
+func TestApplyFlipThenUndoThenRedo(t *testing.T) {
+	s := newTestSession(t, flipTestBoardSrc())
+
+	if err := s.Apply(testUUID, FlipCommand{}); err != nil {
+		t.Fatal(err)
+	}
+	if s.DocVersion != 1 {
+		t.Errorf("DocVersion = %d, want 1", s.DocVersion)
+	}
+	fp := s.Index[testUUID]
+	if l := fp.Child("layer"); kicad.AtomValue(l.Children[1]) != "B.Cu" {
+		t.Errorf("layer = %q, want B.Cu", kicad.AtomValue(l.Children[1]))
+	}
+	if _, _, angle, err := kicad.AtPosition(fp); err != nil || angle != 90 { // 180 - 90
+		t.Errorf("angle = %v (err %v), want 90", angle, err)
+	}
+
+	if _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if s.DocVersion != 2 {
+		t.Errorf("DocVersion = %d, want 2 (undo also advances version)", s.DocVersion)
+	}
+	got := kicad.Serialize(s.Doc)
+	want := flipTestBoardSrc()
+	if got != want {
+		t.Errorf("Serialize after undo = %q, want %q (byte-exact)", got, want)
+	}
+
+	if _, err := s.Redo(); err != nil {
+		t.Fatal(err)
+	}
+	if l := fp.Child("layer"); kicad.AtomValue(l.Children[1]) != "B.Cu" {
+		t.Errorf("after redo: layer = %q, want B.Cu", kicad.AtomValue(l.Children[1]))
+	}
+}
