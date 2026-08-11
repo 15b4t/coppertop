@@ -1,4 +1,4 @@
-import { Application, Container, FederatedPointerEvent } from "pixi.js";
+import { Application, Container, FederatedPointerEvent, Graphics } from "pixi.js";
 import { ProtocolClient, type DecodedBuffer } from "./protocol";
 import { bakeFootprintMarkers, bakeTraces, bakeVias, parseTraces, parseVias } from "./bake";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
@@ -46,12 +46,18 @@ class EngineEventBus {
  * Known simplifications versus the full spec (tracked, not hidden):
  * - No pan/zoom camera yet -- the board is drawn 1 world unit = 1 px in a
  *   single static container.
- * - No real per-footprint hit-test bbox (backend/internal/view doesn't
- *   compute one yet); a fixed-radius circle around each footprint's
- *   position stands in.
- * - A PATCH/ACK triggers a full re-bake rather than re-baking only the
- *   moved footprint (§4.2's steady-state contract is about what's baked,
- *   not how incrementally; correctness holds, efficiency doesn't yet).
+ * - The drag lift is a marker-only stand-in: bakeFootprintMarkers is the
+ *   only per-footprint geometry that exists at rest (§4.2's real pad/
+ *   silk/zone bake is a separate tracked gap), so "lift" here means
+ *   excluding the dragged footprint's marker from the baked layer and
+ *   drawing a single movable marker in its place -- the same remove-from-
+ *   buffer/re-emit-in-a-hot-container shape the real lift will have once
+ *   there's more than a marker to lift.
+ * - A PATCH triggers a full re-bake (draws every footprint fresh, not just
+ *   the moved one); ACK does not re-bake the whole board -- it applies the
+ *   already-known-correct optimistic value locally instead (see
+ *   moveSelected's doc comment), which is cheaper and is what NACK rolls
+ *   back from (§6.6).
  */
 export class PCBViewerEngine {
   readonly events = new EngineEventBus();
@@ -64,6 +70,22 @@ export class PCBViewerEngine {
   private pendingBuffers = new Map<number, DecodedBuffer>();
   private hitGrid: SpatialGrid | null = null;
   private readonly dragSession = new DragSession();
+  private markersLayer: Graphics | null = null;
+  private hotMarker: Graphics | null = null;
+
+  private drag: {
+    uuid: string;
+    startWorld: { x: number; y: number };
+    startPos: { x: number; y: number };
+  } | null = null;
+
+  /** The one in-flight mutation whose optimistic local apply NACK would
+   * need to roll back (§6.6: "NACK ... client rolls back to pre-drag
+   * transform"). Cleared on ACK (the optimistic value was correct) or
+   * NACK (rolled back). Phase 1 sends one mutation per gesture and this
+   * engine only ever has one selection, so at most one is ever pending. */
+  private pendingRollback: { seq: number; uuid: string; pos: [number, number, number] } | null =
+    null;
 
   private selectedUuid: string | null = null;
   private writeAccess = false;
@@ -79,6 +101,9 @@ export class PCBViewerEngine {
         this.app.stage.eventMode = "static";
         this.app.stage.hitArea = this.app.screen;
         this.app.stage.on("pointerdown", (ev: FederatedPointerEvent) => this.onPointerDown(ev));
+        this.app.stage.on("pointermove", (ev: FederatedPointerEvent) => this.onPointerMove(ev));
+        this.app.stage.on("pointerup", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
+        this.app.stage.on("pointerupoutside", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
       })
       .catch((err: unknown) => {
         console.error("PCBViewerEngine: PixiJS init failed", err);
@@ -114,6 +139,7 @@ export class PCBViewerEngine {
       case "ACK":
         this.docVersion = frame.doc_version;
         this.events.emit("docVersionChanged", frame.doc_version);
+        if (this.pendingRollback?.seq === frame.seq) this.pendingRollback = null;
         break;
       case "PATCH":
         this.docVersion = frame.doc_version;
@@ -122,6 +148,9 @@ export class PCBViewerEngine {
         this.rebake();
         break;
       case "NACK":
+        console.warn("PCBViewerEngine: server frame", frame);
+        this.rollbackIfPending(frame.seq);
+        break;
       case "RESYNC":
       case "ERROR":
         console.warn("PCBViewerEngine: server frame", frame);
@@ -133,6 +162,17 @@ export class PCBViewerEngine {
       case "SAVED":
         break;
     }
+  }
+
+  /** Undoes moveSelected/rotateSelected's optimistic local apply (§6.6:
+   * NACK "rolls back to pre-drag transform") if this NACK is for that
+   * still-pending mutation. */
+  private rollbackIfPending(nackSeq: number): void {
+    if (!this.pendingRollback || this.pendingRollback.seq !== nackSeq || !this.meta) return;
+    const fp = this.meta.footprints.find((f) => f.uuid === this.pendingRollback?.uuid);
+    if (fp) fp.pos = this.pendingRollback.pos;
+    this.pendingRollback = null;
+    this.rebake();
   }
 
   private applyPatchToLocalMeta(targetUuid: string, parameters: unknown): void {
@@ -154,6 +194,7 @@ export class PCBViewerEngine {
   private rebake(): void {
     if (!this.meta) return;
     this.world.removeChildren();
+    this.markersLayer = null; // removeChildren() above already dropped it
 
     const tracesId = this.roleBufferId("traces");
     const viasId = this.roleBufferId("vias");
@@ -162,10 +203,26 @@ export class PCBViewerEngine {
 
     if (tracesBuf) this.world.addChild(bakeTraces(parseTraces(tracesBuf)));
     if (viasBuf) this.world.addChild(bakeVias(parseVias(viasBuf)));
-    this.world.addChild(bakeFootprintMarkers(this.meta.footprints));
+    this.rebakeMarkers();
 
     this.hitGrid = buildHitGrid(this.meta.footprints);
     this.fitToView();
+  }
+
+  /**
+   * (Re)draws the footprint-marker layer, optionally excluding one
+   * footprint -- the "remove from the baked layer" half of a drag lift
+   * (§4.2). Never touches the camera (fitToView), unlike rebake(), so it's
+   * safe to call mid-drag without the view jumping.
+   */
+  private rebakeMarkers(excludeUuid?: string): void {
+    if (!this.meta) return;
+    if (this.markersLayer) this.world.removeChild(this.markersLayer);
+    const footprints = excludeUuid
+      ? this.meta.footprints.filter((f) => f.uuid !== excludeUuid)
+      : this.meta.footprints;
+    this.markersLayer = bakeFootprintMarkers(footprints);
+    this.world.addChild(this.markersLayer);
   }
 
   /**
@@ -203,29 +260,94 @@ export class PCBViewerEngine {
     const hit = this.hitGrid.hitTest(local.x, local.y);
     this.selectedUuid = hit?.uuid ?? null;
     this.events.emit("selectionChanged", hit ? [hit.uuid] : []);
+
+    if (!hit || !this.writeAccess || !this.meta) return;
+    const fp = this.meta.footprints.find((f) => f.uuid === hit.uuid);
+    if (!fp) return;
+
+    this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
+    this.rebakeMarkers(hit.uuid); // lift: remove this footprint from the baked layer
+    this.hotMarker = new Graphics().circle(0, 0, 0.5).fill(fp.flipped ? 0x4488ff : 0xff8844);
+    this.hotMarker.position.set(fp.pos[0], fp.pos[1]);
+    this.world.addChild(this.hotMarker);
   }
 
-  /** Sends one MOVE_COMPONENT for the current selection (§6.5: one
-   * mutation per gesture). snapEnabled matches the modifier-key contract
-   * in §4.4. */
-  moveSelected(dx: number, dy: number, snapEnabled = true): void {
-    if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
-    const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
+  /** pointermove during a drag transforms only (§4.2: no geometry
+   * recomputation) -- it moves this.hotMarker, nothing else. */
+  private onPointerMove(ev: FederatedPointerEvent): void {
+    if (!this.drag || !this.hotMarker) return;
+    const local = this.world.toLocal(ev.global);
+    this.hotMarker.position.set(
+      this.drag.startPos.x + (local.x - this.drag.startWorld.x),
+      this.drag.startPos.y + (local.y - this.drag.startWorld.y),
+    );
+  }
+
+  /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag
+   * (§6.5), then the hot marker is dropped -- moveSelected's own rebake
+   * (via the optimistic apply) redraws the full marker layer at the new
+   * position, so there is no separate "un-lift" step here. */
+  private onPointerUp(ev: FederatedPointerEvent): void {
+    if (!this.drag) return;
+    const local = this.world.toLocal(ev.global);
+    const dx = local.x - this.drag.startWorld.x;
+    const dy = local.y - this.drag.startWorld.y;
+    const uuid = this.drag.uuid;
+
+    this.drag = null;
+    if (this.hotMarker) {
+      this.world.removeChild(this.hotMarker);
+      this.hotMarker = null;
+    }
+
+    if (dx === 0 && dy === 0) {
+      this.rebakeMarkers(); // pure click, nothing to send: undo the lift
+      return;
+    }
+    this.moveSelected(dx, dy, uuid);
+  }
+
+  /**
+   * Sends one MOVE_COMPONENT for the current selection (§6.5: one mutation
+   * per gesture). snapEnabled matches the modifier-key contract in §4.4.
+   *
+   * Applies the snapped result to the local view immediately (optimistic;
+   * §6.6's NACK row -- "client rolls back to pre-drag transform" -- only
+   * makes sense if something was applied before the round-trip completed)
+   * rather than waiting for ACK/PATCH, since a full rebake only happens on
+   * PATCH (another session's mutation) -- ACK alone never re-bakes, so
+   * without this the moved footprint would visually snap back to its old
+   * position the instant the drag ends. handleControlFrame rolls this back
+   * on NACK.
+   */
+  moveSelected(dx: number, dy: number, targetUuid = this.selectedUuid, snapEnabled = true): void {
+    if (!targetUuid || !this.meta || !this.protocol || !this.writeAccess) return;
+    const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
     if (!fp) return;
+    const prevPos = [...fp.pos] as [number, number, number];
     const { x, y } = this.dragSession.computePosition(
       { x: fp.pos[0], y: fp.pos[1] },
       { x: dx, y: dy },
       snapEnabled,
     );
-    this.protocol.send("MOVE_COMPONENT", this.selectedUuid, { x, y }, this.docVersion);
+    fp.pos = [x, y, fp.pos[2]];
+    this.rebake();
+    const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, this.docVersion);
+    this.pendingRollback = { seq, uuid: targetUuid, pos: prevPos };
   }
 
+  /** Same optimistic-apply/rollback shape as moveSelected -- see its doc
+   * comment. */
   rotateSelected(deltaAngle: number, snapEnabled = true): void {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
     if (!fp) return;
+    const prevPos = [...fp.pos] as [number, number, number];
     const angle = this.dragSession.computeAngle(fp.pos[2], deltaAngle, snapEnabled);
-    this.protocol.send("ROTATE_COMPONENT", this.selectedUuid, { angle }, this.docVersion);
+    fp.pos = [fp.pos[0], fp.pos[1], angle];
+    this.rebake();
+    const seq = this.protocol.send("ROTATE_COMPONENT", this.selectedUuid, { angle }, this.docVersion);
+    this.pendingRollback = { seq, uuid: this.selectedUuid, pos: prevPos };
   }
 
   undo(): void {
@@ -251,16 +373,13 @@ export class PCBViewerEngine {
   }
 }
 
+/** Builds the hit-test grid from each footprint's real world-space bbox
+ * (backend/internal/view: courtyard if present, else pad+silk extents,
+ * §4.3) rather than a stand-in radius. */
 function buildHitGrid(footprints: FootprintMeta[]): SpatialGrid {
-  const radius = 1; // mm; stand-in until real bboxes exist (see class doc).
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
-    bbox: {
-      minX: fp.pos[0] - radius,
-      minY: fp.pos[1] - radius,
-      maxX: fp.pos[0] + radius,
-      maxY: fp.pos[1] + radius,
-    },
+    bbox: { minX: fp.bbox[0], minY: fp.bbox[1], maxX: fp.bbox[2], maxY: fp.bbox[3] },
     layerOrder: fp.flipped ? 0 : i,
   }));
   return new SpatialGrid(entries);

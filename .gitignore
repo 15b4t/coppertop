@@ -3,6 +3,7 @@
 
 # backend
 backend/bin/
+backend/data/
 backend/*.env
 backend/.env.local
 !backend/.env.example
