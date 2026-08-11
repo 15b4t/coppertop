@@ -44,8 +44,6 @@ class EngineEventBus {
  * consequence of a frame tick (§4.1).
  *
  * Known simplifications versus the full spec (tracked, not hidden):
- * - No pan/zoom camera yet -- the board is drawn 1 world unit = 1 px in a
- *   single static container.
  * - The drag lift is a marker-only stand-in: bakeFootprintMarkers is the
  *   only per-footprint geometry that exists at rest (§4.2's real pad/
  *   silk/zone bake is a separate tracked gap), so "lift" here means
@@ -79,6 +77,13 @@ export class PCBViewerEngine {
     startPos: { x: number; y: number };
   } | null = null;
 
+  /** An empty-space pointerdown pans the camera instead of lifting a
+   * footprint. Screen-space (not world-space) deltas, since world.position
+   * lives in the (unscaled) stage's coordinate space. */
+  private pan: { startScreen: { x: number; y: number }; startPos: { x: number; y: number } } | null =
+    null;
+  private cameraInitialized = false;
+
   /** The one in-flight mutation whose optimistic local apply NACK would
    * need to roll back (§6.6: "NACK ... client rolls back to pre-drag
    * transform"). Cleared on ACK (the optimistic value was correct) or
@@ -91,7 +96,11 @@ export class PCBViewerEngine {
   private writeAccess = false;
   private docVersion = 0;
 
+  private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
+  private readonly canvas: HTMLCanvasElement;
+
   constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     this.app = new Application();
     this.world = new Container();
     void this.app
@@ -104,6 +113,9 @@ export class PCBViewerEngine {
         this.app.stage.on("pointermove", (ev: FederatedPointerEvent) => this.onPointerMove(ev));
         this.app.stage.on("pointerup", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
         this.app.stage.on("pointerupoutside", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
+        // Native DOM listener, not a Pixi FederatedWheelEvent: simpler and
+        // the only way to reliably preventDefault() page scroll.
+        canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
       })
       .catch((err: unknown) => {
         console.error("PCBViewerEngine: PixiJS init failed", err);
@@ -126,6 +138,7 @@ export class PCBViewerEngine {
     this.writeAccess = meta.write_access;
     this.events.emit("leaseChanged", meta.write_access);
     this.pendingBuffers.clear();
+    this.cameraInitialized = false; // a fresh/resynced board earns a fresh fit-to-view
   }
 
   private handleBoardLoadEnd(docVersion: number): void {
@@ -206,7 +219,13 @@ export class PCBViewerEngine {
     this.rebakeMarkers();
 
     this.hitGrid = buildHitGrid(this.meta.footprints);
-    this.fitToView();
+    // Only the first bake of a given board gets auto-fit; a mutation's
+    // rebake (moveSelected, PATCH, NACK rollback) must never reset the
+    // user's own pan/zoom.
+    if (!this.cameraInitialized) {
+      this.fitToView();
+      this.cameraInitialized = true;
+    }
   }
 
   /**
@@ -230,8 +249,9 @@ export class PCBViewerEngine {
    * the canvas. Without this, 1 board mm = 1 px with no camera at all, so
    * a real board (tens to hundreds of mm) renders as a speck in the
    * corner of the canvas -- this was caught from an actual screenshot,
-   * not assumed. This is a one-shot fit, not a real pan/zoom camera
-   * (still a tracked gap -- no user-driven pan/zoom exists yet).
+   * not assumed. Runs once per loaded board (see cameraInitialized); the
+   * user's own pan/zoom (onWheel, empty-space drag below) takes over after
+   * that.
    */
   private fitToView(): void {
     this.world.scale.set(1);
@@ -261,7 +281,15 @@ export class PCBViewerEngine {
     this.selectedUuid = hit?.uuid ?? null;
     this.events.emit("selectionChanged", hit ? [hit.uuid] : []);
 
-    if (!hit || !this.writeAccess || !this.meta) return;
+    if (!hit || !this.writeAccess || !this.meta) {
+      // Empty space (or a hit this session can't mutate): pan instead of
+      // lifting a footprint. Read-only sessions can still look around.
+      this.pan = {
+        startScreen: { x: ev.global.x, y: ev.global.y },
+        startPos: { x: this.world.position.x, y: this.world.position.y },
+      };
+      return;
+    }
     const fp = this.meta.footprints.find((f) => f.uuid === hit.uuid);
     if (!fp) return;
 
@@ -272,14 +300,44 @@ export class PCBViewerEngine {
     this.world.addChild(this.hotMarker);
   }
 
-  /** pointermove during a drag transforms only (§4.2: no geometry
-   * recomputation) -- it moves this.hotMarker, nothing else. */
+  /** pointermove during a footprint drag transforms only (§4.2: no
+   * geometry recomputation) -- it moves this.hotMarker, nothing else.
+   * During a pan, it's the camera (this.world.position) that moves. */
   private onPointerMove(ev: FederatedPointerEvent): void {
-    if (!this.drag || !this.hotMarker) return;
-    const local = this.world.toLocal(ev.global);
-    this.hotMarker.position.set(
-      this.drag.startPos.x + (local.x - this.drag.startWorld.x),
-      this.drag.startPos.y + (local.y - this.drag.startWorld.y),
+    if (this.drag && this.hotMarker) {
+      const local = this.world.toLocal(ev.global);
+      this.hotMarker.position.set(
+        this.drag.startPos.x + (local.x - this.drag.startWorld.x),
+        this.drag.startPos.y + (local.y - this.drag.startWorld.y),
+      );
+      return;
+    }
+    if (this.pan) {
+      this.world.position.set(
+        this.pan.startPos.x + (ev.global.x - this.pan.startScreen.x),
+        this.pan.startPos.y + (ev.global.y - this.pan.startScreen.y),
+      );
+    }
+  }
+
+  /** Zooms toward/away from the cursor, clamped to a sane scale range.
+   * Standard "zoom to point" composition: capture the world point under
+   * the cursor, rescale, then shift position so that same world point is
+   * still under the cursor afterward. */
+  private onWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    const rect = this.app.canvas.getBoundingClientRect();
+    const screenPoint = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    const worldPoint = this.world.toLocal(screenPoint);
+
+    const factor = Math.exp(-ev.deltaY * 0.001);
+    const newScale = Math.min(Math.max(this.world.scale.x * factor, 0.05), 200);
+    this.world.scale.set(newScale);
+
+    const screenAfter = this.world.toGlobal(worldPoint);
+    this.world.position.set(
+      this.world.position.x + (screenPoint.x - screenAfter.x),
+      this.world.position.y + (screenPoint.y - screenAfter.y),
     );
   }
 
@@ -288,6 +346,10 @@ export class PCBViewerEngine {
    * (via the optimistic apply) redraws the full marker layer at the new
    * position, so there is no separate "un-lift" step here. */
   private onPointerUp(ev: FederatedPointerEvent): void {
+    if (this.pan) {
+      this.pan = null;
+      return;
+    }
     if (!this.drag) return;
     const local = this.world.toLocal(ev.global);
     const dx = local.x - this.drag.startWorld.x;
@@ -368,6 +430,7 @@ export class PCBViewerEngine {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.canvas.removeEventListener("wheel", this.wheelHandler);
     this.protocol?.disconnect();
     this.app.destroy(true);
   }
