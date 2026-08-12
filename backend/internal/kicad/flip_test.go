@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -249,6 +250,83 @@ func TestFlipRealCorpusFootprintsDoesNotError(t *testing.T) {
 				if after != before {
 					t.Fatalf("Flip+undo on %s did not round-trip byte-exactly", uuid)
 				}
+				tested++
+				if tested >= 20 {
+					break // representative sample; the whole corpus would be slow
+				}
+			}
+			if tested == 0 {
+				t.Fatal("no footprints found to test")
+			}
+		})
+	}
+}
+
+// serializeNode renders n's own subtree exactly as it would appear inline
+// in the full document: writeNode uses each node's own stored Leading/
+// Trailing text rather than depth-computed indentation (node.go's doc
+// comment), so a node's isolated serialization is byte-identical to its
+// span within the whole document -- no offset bookkeeping needed to compare
+// "this one node, before vs after" from the outside.
+func serializeNode(n *Node) string {
+	var b strings.Builder
+	writeNode(&b, n)
+	return b.String()
+}
+
+// TestFlipDiffScopedToFootprintSubtree is flip's own T-2-style structural-
+// diff check (see internal/session/corpus_test.go's TestT2MutationDiffScoping
+// for MOVE/ROTATE's version, which scans for a per-line "(at ...)"
+// allowlist). Flip's legitimate change set is much larger -- the
+// footprint's own (at)/(layer), every pad's (at)/(layers), every silk/
+// courtyard graphic's points, and every text's (at)/(layer) -- too broad
+// for a line-pattern allowlist, so this instead checks node-by-node that
+// every OTHER top-level sibling in the real corpus board (every other
+// footprint, (net ...), (gr_line ...), (zone ...), etc.) is byte-identical
+// before and after, and only the target footprint's own subtree changed at
+// all. What legitimately changes *inside* that subtree is already pinned
+// down by the other Flip tests above.
+func TestFlipDiffScopedToFootprintSubtree(t *testing.T) {
+	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join("../../testdata/boards", name)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Skipf("corpus file not present: %v", err)
+			}
+			doc, err := Parse(context.Background(), string(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			idx := BuildIndex(doc.Root)
+
+			tested := 0
+			for targetUUID, fp := range idx {
+				before := make([]string, len(doc.Root.Children))
+				for i, c := range doc.Root.Children {
+					before[i] = serializeNode(c)
+				}
+
+				edits, err := Flip(fp)
+				if err != nil {
+					t.Fatalf("Flip(%s): %v", targetUUID, err)
+				}
+
+				for i, c := range doc.Root.Children {
+					after := serializeNode(c)
+					if c == fp {
+						if after == before[i] {
+							t.Errorf("Flip(%s) made no observable change to its own subtree", targetUUID)
+						}
+						continue
+					}
+					if after != before[i] {
+						t.Errorf("Flip(%s) changed an unrelated top-level node (index %d, head %q):\nbefore: %q\nafter:  %q",
+							targetUUID, i, c.Head(), before[i], after)
+					}
+				}
+
+				RestoreFlipEdits(edits) // leave doc clean for the next uuid this loop tries
 				tested++
 				if tested >= 20 {
 					break // representative sample; the whole corpus would be slow
