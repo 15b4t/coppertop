@@ -74,25 +74,38 @@ export function parseVias(buf: DecodedBuffer): Via[] {
   return vias;
 }
 
+/** Dims anything not on highlightedNetId, the same "brighten what matches,
+ * dim the rest" idea KiCad's own net highlight uses. null/undefined means
+ * no highlight is active, so everything renders at full opacity. */
+function netAlpha(netId: number, highlightedNetId: number | null | undefined): number {
+  return highlightedNetId == null || netId === highlightedNetId ? 1 : 0.15;
+}
+
 /** Bakes every trace segment into one Graphics, world coordinates, one
  * draw call's worth of geometry per layer (§4.2). Colored with KiCad's real
  * F_Cu red (theme.ts) as the single best approximation available: the
  * traces buffer (§6.3) carries no per-segment layer, so Phase 1 can't yet
  * tell a front-copper trace from a back- or inner-copper one. */
-export function bakeTraces(segments: Segment[], color: number = KICAD_THEME.copperFront): Graphics {
+export function bakeTraces(
+  segments: Segment[],
+  color: number = KICAD_THEME.copperFront,
+  highlightedNetId?: number | null,
+): Graphics {
   const g = new Graphics();
   for (const seg of segments) {
-    g.moveTo(seg.x1, seg.y1).lineTo(seg.x2, seg.y2).stroke({ width: seg.width, color });
+    g.moveTo(seg.x1, seg.y1)
+      .lineTo(seg.x2, seg.y2)
+      .stroke({ width: seg.width, color, alpha: netAlpha(seg.netId, highlightedNetId) });
   }
   return g;
 }
 
 /** Bakes every via as a filled circle at its drill center, in KiCad's real
  * via-hole gold (theme.ts). */
-export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper): Graphics {
+export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper, highlightedNetId?: number | null): Graphics {
   const g = new Graphics();
   for (const via of vias) {
-    g.circle(via.x, via.y, via.diameter / 2).fill(color);
+    g.circle(via.x, via.y, via.diameter / 2).fill({ color, alpha: netAlpha(via.netId, highlightedNetId) });
   }
   return g;
 }
@@ -274,10 +287,12 @@ export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_
  * copper arcs ever surfaces. Colored with the same F_Cu red approximation
  * bakeTraces uses, for the same reason (no per-segment layer on the wire).
  */
-export function bakeArcs(arcs: CopperArc[], color: number = KICAD_THEME.copperFront): Graphics {
+export function bakeArcs(arcs: CopperArc[], color: number = KICAD_THEME.copperFront, highlightedNetId?: number | null): Graphics {
   const g = new Graphics();
   for (const arc of arcs) {
-    g.moveTo(arc.x1, arc.y1).lineTo(arc.x2, arc.y2).stroke({ width: arc.width, color });
+    g.moveTo(arc.x1, arc.y1)
+      .lineTo(arc.x2, arc.y2)
+      .stroke({ width: arc.width, color, alpha: netAlpha(arc.netId, highlightedNetId) });
   }
   return g;
 }
@@ -441,6 +456,7 @@ export function bakeFootprintGeometry(
   pads: Pad[],
   silk: SilkSegment[],
   excludeUuid?: string,
+  highlightedNetId?: number | null,
 ): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
@@ -450,20 +466,21 @@ export function bakeFootprintGeometry(
     for (let i = start; i < end && i < pads.length; i++) {
       const pad = pads[i];
       const padColor = padColorFor(pad.layerMask);
+      const alpha = netAlpha(pad.netId, highlightedNetId);
       const center = { x: pad.localX, y: pad.localY };
       if (pad.shape === 2) {
         const worldCenter = localToWorld(fp, center);
         // A mirror doesn't change a circle's radius; approximate world
         // radius from the local size, ignoring any (currently absent)
         // non-uniform world scale.
-        g.circle(worldCenter.x, worldCenter.y, pad.sizeW / 2).fill(padColor);
+        g.circle(worldCenter.x, worldCenter.y, pad.sizeW / 2).fill({ color: padColor, alpha });
         continue;
       }
       const worldPoints = padLocalOutline(pad).map((corner) => {
         const rotated = rotateLocal(corner, pad.localAngle);
         return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
       });
-      g.poly(worldPoints).fill(padColor);
+      g.poly(worldPoints).fill({ color: padColor, alpha });
     }
 
     const [silkStart, silkEnd] = fp.silk_range;

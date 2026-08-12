@@ -80,9 +80,19 @@ describe("bake* smoke tests", () => {
     expect(g).toBeDefined();
   });
 
+  it("bakeTraces builds a Graphics without throwing when a net is highlighted", () => {
+    const segments = parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 1, 0, 0, 1, 1, 0.25, 2]));
+    expect(bakeTraces(segments, undefined, 1)).toBeDefined();
+  });
+
   it("bakeVias builds a Graphics without throwing", () => {
     const g = bakeVias(parseVias(buffer(6, [1, 1, 0.5, 0.2, 0, 8])));
     expect(g).toBeDefined();
+  });
+
+  it("bakeVias builds a Graphics without throwing when a net is highlighted", () => {
+    const vias = parseVias(buffer(6, [1, 1, 0.5, 0.2, 3, 8]));
+    expect(bakeVias(vias, undefined, 1)).toBeDefined();
   });
 
   it("bakeFootprintMarkers builds a Graphics without throwing", () => {
@@ -174,6 +184,12 @@ describe("geometry bake smoke tests", () => {
     const fpFlipped = footprint({ flipped: true, pad_range: [0, pads.length], silk_range: [0, silk.length] });
 
     expect(bakeFootprintGeometry([fp, fpFlipped], pads, silk)).toBeDefined();
+  });
+
+  it("bakeFootprintGeometry builds a Graphics without throwing when a net is highlighted", () => {
+    const pads = parsePads(buffer(12, [0, 0, 0.5, 0.5, 1, 0, 1, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
+    expect(bakeFootprintGeometry([fp], pads, [], undefined, 1)).toBeDefined();
   });
 
 });

@@ -30,6 +30,19 @@ import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta } from "../shar
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
+/** The engine's own render groups (see PCBViewerEngine's layerVisibility
+ * field doc comment for why this isn't the same thing as KiCad's per-file
+ * layer list). */
+export type RenderLayerName =
+  | "outline"
+  | "zones"
+  | "traces"
+  | "vias"
+  | "arcs"
+  | "footprints"
+  | "courtyard"
+  | "markers";
+
 export interface EngineEvents {
   selectionChanged: string[];
   docVersionChanged: number;
@@ -100,6 +113,34 @@ export class PCBViewerEngine {
   private geometryLayer: Graphics | null = null;
   private courtyardLayer: Graphics | null = null;
   private selectionLayer: Graphics | null = null;
+  private outlineLayer: Graphics | null = null;
+  private zoneLayer: Graphics | null = null;
+  private tracesLayer: Graphics | null = null;
+  private viasLayer: Graphics | null = null;
+  private arcsLayer: Graphics | null = null;
+  /** Per-group visibility for the sidebar's layers panel (§ui: "room for
+   * expansion"). These are the engine's own render groups, not a 1:1 map
+   * of KiCad's actual per-file layers (F.Cu/B.Cu/F.SilkS/... are all
+   * still baked together within "footprints" -- see bakeFootprintGeometry)
+   * -- Phase 1's renderer doesn't separate copper from silk within a
+   * footprint, so this is the finest-grained toggle honestly available
+   * today, not a claim of full per-KiCad-layer control. */
+  private layerVisibility: Record<RenderLayerName, boolean> = {
+    outline: true,
+    zones: true,
+    traces: true,
+    vias: true,
+    arcs: true,
+    footprints: true,
+    courtyard: true,
+    markers: true,
+  };
+  /** Non-null while a net is highlighted from the sidebar's nets panel:
+   * bakeTraces/bakeVias/bakeFootprintGeometry dim everything else instead
+   * of just this one net, the same "brighten what matches, dim the rest"
+   * idea KiCad's own net highlight uses (LAYER_RATSNEST aside, real KiCad
+   * dims non-highlighted copper rather than hiding it outright). */
+  private highlightedNetId: number | null = null;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
   /** The dragged footprint's real pad/silk geometry, re-baked once at
@@ -315,6 +356,11 @@ export class PCBViewerEngine {
     this.geometryLayer = null;
     this.courtyardLayer = null;
     this.selectionLayer = null;
+    this.outlineLayer = null;
+    this.zoneLayer = null;
+    this.tracesLayer = null;
+    this.viasLayer = null;
+    this.arcsLayer = null;
 
     const tracesBuf = this.roleBuffer("traces");
     const viasBuf = this.roleBuffer("vias");
@@ -326,11 +372,24 @@ export class PCBViewerEngine {
     this.decodedSilk = silkBuf ? parseSilk(silkBuf) : [];
 
     // Board outline first (§4.2 layer order: outline/zones under copper).
-    if (graphicsBuf) this.world.addChild(bakeGraphics(parseGraphics(graphicsBuf)));
-    this.world.addChild(bakeZoneFills(this.meta.zones, this.pendingBuffers));
-    if (tracesBuf) this.world.addChild(bakeTraces(parseTraces(tracesBuf)));
-    if (viasBuf) this.world.addChild(bakeVias(parseVias(viasBuf)));
-    if (arcsBuf) this.world.addChild(bakeArcs(parseArcs(arcsBuf)));
+    if (graphicsBuf) {
+      this.outlineLayer = bakeGraphics(parseGraphics(graphicsBuf));
+      this.world.addChild(this.outlineLayer);
+    }
+    this.zoneLayer = bakeZoneFills(this.meta.zones, this.pendingBuffers);
+    this.world.addChild(this.zoneLayer);
+    if (tracesBuf) {
+      this.tracesLayer = bakeTraces(parseTraces(tracesBuf), undefined, this.highlightedNetId);
+      this.world.addChild(this.tracesLayer);
+    }
+    if (viasBuf) {
+      this.viasLayer = bakeVias(parseVias(viasBuf), undefined, this.highlightedNetId);
+      this.world.addChild(this.viasLayer);
+    }
+    if (arcsBuf) {
+      this.arcsLayer = bakeArcs(parseArcs(arcsBuf), undefined, this.highlightedNetId);
+      this.world.addChild(this.arcsLayer);
+    }
     this.rebakeGeometry();
     this.rebakeMarkers();
     this.rebakeCourtyard();
@@ -338,6 +397,7 @@ export class PCBViewerEngine {
     for (const t of bakeBoardText(this.meta.board_texts)) this.world.addChild(t);
     // Topmost: the selection highlight should read clearly over everything.
     this.rebakeSelectionHighlight();
+    this.applyLayerVisibility();
 
     this.hitGrid = buildHitGrid(this.meta.footprints, this.decodedPads, this.decodedSilk);
     // Only the first bake of a given board gets auto-fit; a mutation's
@@ -349,6 +409,36 @@ export class PCBViewerEngine {
     }
   }
 
+  /** Sidebar layers-panel entry point: toggles one of the engine's render
+   * groups (RenderLayerName) on or off. Applied immediately, without a
+   * full rebake -- just a `.visible` flip on the already-baked Graphics. */
+  setLayerVisible(name: RenderLayerName, visible: boolean): void {
+    this.layerVisibility[name] = visible;
+    this.applyLayerVisibility();
+  }
+
+  private applyLayerVisibility(): void {
+    if (this.outlineLayer) this.outlineLayer.visible = this.layerVisibility.outline;
+    if (this.zoneLayer) this.zoneLayer.visible = this.layerVisibility.zones;
+    if (this.tracesLayer) this.tracesLayer.visible = this.layerVisibility.traces;
+    if (this.viasLayer) this.viasLayer.visible = this.layerVisibility.vias;
+    if (this.arcsLayer) this.arcsLayer.visible = this.layerVisibility.arcs;
+    if (this.geometryLayer) this.geometryLayer.visible = this.layerVisibility.footprints;
+    if (this.courtyardLayer) this.courtyardLayer.visible = this.layerVisibility.courtyard;
+    if (this.markersLayer) this.markersLayer.visible = this.layerVisibility.markers;
+  }
+
+  /** Sidebar nets-panel entry point: highlights one net (dimming everything
+   * else) or clears the highlight (null). A full rebake is the simplest
+   * correct way to re-apply the dim/highlight split across traces/vias/
+   * arcs/pads; net clicks are an infrequent user action, not a per-frame
+   * one, so this doesn't need the lighter-weight partial-rebake treatment
+   * a drag does. */
+  setHighlightedNet(netId: number | null): void {
+    this.highlightedNetId = netId;
+    this.rebake();
+  }
+
   /**
    * (Re)draws the real pad/silk geometry layer, optionally excluding one
    * footprint -- the other half of a drag lift, alongside rebakeMarkers
@@ -358,7 +448,13 @@ export class PCBViewerEngine {
   private rebakeGeometry(excludeUuid?: string): void {
     if (!this.meta) return;
     if (this.geometryLayer) this.world.removeChild(this.geometryLayer);
-    this.geometryLayer = bakeFootprintGeometry(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuid);
+    this.geometryLayer = bakeFootprintGeometry(
+      this.meta.footprints,
+      this.decodedPads,
+      this.decodedSilk,
+      excludeUuid,
+      this.highlightedNetId,
+    );
     this.world.addChild(this.geometryLayer);
   }
 
@@ -414,9 +510,10 @@ export class PCBViewerEngine {
    * corner of the canvas -- this was caught from an actual screenshot,
    * not assumed. Runs once per loaded board (see cameraInitialized); the
    * user's own pan/zoom (onWheel, empty-space drag below) takes over after
-   * that.
+   * that. Public so the toolbar's "Zoom to Fit" button can call it back on
+   * demand once the user has panned/zoomed away.
    */
-  private fitToView(): void {
+  fitToView(): void {
     this.world.scale.set(1);
     this.world.position.set(0, 0);
 
@@ -471,7 +568,13 @@ export class PCBViewerEngine {
     // zeroed, angle/flip kept) so the lifted copy is already correctly
     // rotated/mirrored; dragging only ever moves the container from here.
     const liftedFp: FootprintMeta = { ...fp, pos: [0, 0, fp.pos[2]] };
-    this.hotGeometry = bakeFootprintGeometry([liftedFp], this.decodedPads, this.decodedSilk);
+    this.hotGeometry = bakeFootprintGeometry(
+      [liftedFp],
+      this.decodedPads,
+      this.decodedSilk,
+      undefined,
+      this.highlightedNetId,
+    );
     this.hotGeometry.position.set(fp.pos[0], fp.pos[1]);
     this.world.addChild(this.hotGeometry);
   }
@@ -631,6 +734,22 @@ export class PCBViewerEngine {
 
   get hasWriteAccess(): boolean {
     return this.writeAccess;
+  }
+
+  /** Read access to the current board metadata for sidebar panels (nets
+   * list, layers list) -- not per-frame data, so a plain getter fits
+   * CLAUDE.md's boundary rule (React calls imperative engine methods; it's
+   * the render-loop's per-frame values, like cursor position, that must
+   * never cross into React state). Panels refresh on docVersionChanged/
+   * selectionChanged, the same coarse events the sidebar already uses. */
+  get boardMeta(): BoardLoadMeta | null {
+    return this.meta;
+  }
+
+  /** Looks up one footprint's current metadata by UUID, for the sidebar's
+   * selection inspector panel. */
+  getFootprintMeta(uuid: string): FootprintMeta | undefined {
+    return this.meta?.footprints.find((f) => f.uuid === uuid);
   }
 
   // Idempotent: safe under React StrictMode's mount -> unmount -> mount.

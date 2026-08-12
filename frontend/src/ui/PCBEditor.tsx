@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PCBViewerEngine } from "../engine/engine";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
+import { Toolbar } from "./Toolbar";
 import { UploadForm } from "./UploadForm";
 import { uploadBoard, wsURL, type UploadResponse } from "./api";
 
@@ -46,12 +47,15 @@ export function PCBEditor() {
   }
 
   return (
-    <div className="flex h-screen w-screen">
-      <Sidebar engine={engine} project={project} />
-      <main className="relative flex-1">
-        <canvas ref={canvasRef} className="h-full w-full" />
-        {engine && <StatusBar engine={engine} />}
-      </main>
+    <div className="flex h-screen w-screen flex-col">
+      <Toolbar engine={engine} project={project} />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar engine={engine} />
+        <main className="relative flex-1">
+          <canvas ref={canvasRef} className="h-full w-full" />
+          {engine && <StatusBar engine={engine} />}
+        </main>
+      </div>
     </div>
   );
 }
