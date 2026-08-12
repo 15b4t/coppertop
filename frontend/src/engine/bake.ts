@@ -362,6 +362,44 @@ export function computeFootprintBBox(fp: FootprintMeta, pads: Pad[], silk: SilkS
 }
 
 /**
+ * Applies KiCad's FLIP_COMPONENT transform (backend/internal/kicad/flip.go,
+ * verified against real KiCad 7.0.11 source: PAD::Flip/FP_SHAPE::Flip) to a
+ * footprint's own local pad/silk geometry in place, over its pad_range/
+ * silk_range within the board-wide pads/silk arrays. Each pad's local y
+ * negates, its local angle negates (a plain negation -- distinct from the
+ * footprint's/text's own 180-angle rule), and its layerMask swaps 1 (F.Cu)
+ * <-> 2 (B.Cu) -- 4 (inner) and 8 (all-copper/THT) are left alone, matching
+ * flip.go's flipLayerAtom, which only swaps an explicit F./B. prefix. Each
+ * silk segment's local y1/y2 negate; silk carries no per-segment layer
+ * field (stride 5, §6.3), so which side it renders on is implied by the
+ * footprint's own current layer, which the caller flips separately.
+ *
+ * Without this, a client-initiated or PATCHed flip left decodedPads/
+ * decodedSilk pointing at pre-flip local coordinates: position/angle/layer
+ * updated correctly, but the rendered pad/silk shapes (and anything hit-
+ * tested or bounding-boxed from them, via computeFootprintBBox) stayed
+ * wrong until a fresh BOARD_LOAD. Flip is self-inverse, so calling this
+ * twice on the same range restores the original values exactly -- the same
+ * property engine.ts's NACK rollback relies on.
+ */
+export function mirrorFootprintGeometry(fp: FootprintMeta, pads: Pad[], silk: SilkSegment[]): void {
+  const [padStart, padEnd] = fp.pad_range;
+  for (let i = padStart; i < padEnd && i < pads.length; i++) {
+    const pad = pads[i];
+    pad.localY = -pad.localY;
+    pad.localAngle = -pad.localAngle;
+    if (pad.layerMask === 1) pad.layerMask = 2;
+    else if (pad.layerMask === 2) pad.layerMask = 1;
+  }
+  const [silkStart, silkEnd] = fp.silk_range;
+  for (let i = silkStart; i < silkEnd && i < silk.length; i++) {
+    const seg = silk[i];
+    seg.localY1 = -seg.localY1;
+    seg.localY2 = -seg.localY2;
+  }
+}
+
+/**
  * Bakes every footprint's pads and silk lines into one Graphics, in world
  * coordinates, transformed through transform.ts (mirror-if-flipped,
  * rotate, translate) -- this is what makes a back-side footprint's copper

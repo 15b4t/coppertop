@@ -8,6 +8,7 @@ import {
   bakeVias,
   computeFootprintBBox,
   computeTextPlacement,
+  mirrorFootprintGeometry,
   parseArcs,
   parseGraphics,
   parsePads,
@@ -240,5 +241,58 @@ describe("computeFootprintBBox", () => {
     const box = computeFootprintBBox(fp, [], []);
     expect(box.minX).toBeLessThan(5);
     expect(box.maxX).toBeGreaterThan(5);
+  });
+});
+
+describe("mirrorFootprintGeometry", () => {
+  // Regression test: FLIP_COMPONENT used to only update FootprintMeta's
+  // pos/layer/flipped, leaving decodedPads/decodedSilk pointing at their
+  // pre-flip local coordinates -- correct position, stale shapes, until a
+  // fresh BOARD_LOAD. This asserts the mirror is applied for real.
+  it("negates pad local Y and local angle, and swaps F.Cu/B.Cu layerMask", () => {
+    const pads = parsePads(buffer(12, [3, 4, 1, 1, 1, 30, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
+    mirrorFootprintGeometry(fp, pads, []);
+    expect(pads[0].localX).toBeCloseTo(3); // x untouched
+    expect(pads[0].localY).toBeCloseTo(-4);
+    expect(pads[0].localAngle).toBeCloseTo(-30);
+    expect(pads[0].layerMask).toBe(2); // F.Cu (1) -> B.Cu (2)
+  });
+
+  it("leaves inner-copper and through-hole layerMask values alone", () => {
+    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 4, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 8, 0]));
+    const fp = footprint({ pad_range: [0, 2], silk_range: [0, 0] });
+    mirrorFootprintGeometry(fp, pads, []);
+    expect(pads[0].layerMask).toBe(4); // inner-copper fallback: not F./B.-prefixed, untouched
+    expect(pads[1].layerMask).toBe(8); // *.Cu (THT, all-copper): untouched
+  });
+
+  it("negates silk segment local Y at both endpoints, leaving X untouched", () => {
+    const silk = parseSilk(buffer(5, [1, 2, 3, 4, 0.1]));
+    const fp = footprint({ pad_range: [0, 0], silk_range: [0, 1] });
+    mirrorFootprintGeometry(fp, [], silk);
+    expect(silk[0].localX1).toBeCloseTo(1);
+    expect(silk[0].localY1).toBeCloseTo(-2);
+    expect(silk[0].localX2).toBeCloseTo(3);
+    expect(silk[0].localY2).toBeCloseTo(-4);
+  });
+
+  it("is self-inverse: applying it twice restores the original pad/silk values", () => {
+    const pads = parsePads(buffer(12, [3, 4, 1, 1, 1, 30, 0, 0, 0, 0, 1, 0]));
+    const silk = parseSilk(buffer(5, [1, 2, 3, 4, 0.1]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 1] });
+    const before = { pad: { ...pads[0] }, silk: { ...silk[0] } };
+    mirrorFootprintGeometry(fp, pads, silk);
+    mirrorFootprintGeometry(fp, pads, silk);
+    expect(pads[0]).toEqual(before.pad);
+    expect(silk[0]).toEqual(before.silk);
+  });
+
+  it("only touches pads/silk within the footprint's own pad_range/silk_range", () => {
+    const pads = parsePads(buffer(12, [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 5, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pad_range: [1, 2], silk_range: [0, 0] });
+    mirrorFootprintGeometry(fp, pads, []);
+    expect(pads[0].localY).toBeCloseTo(1); // untouched -- outside pad_range
+    expect(pads[1].localY).toBeCloseTo(-5); // mirrored -- inside pad_range
   });
 });

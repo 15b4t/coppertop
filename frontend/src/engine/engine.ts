@@ -10,6 +10,7 @@ import {
   bakeTraces,
   bakeVias,
   computeFootprintBBox,
+  mirrorFootprintGeometry,
   parseArcs,
   parseGraphics,
   parsePads,
@@ -239,26 +240,33 @@ export class PCBViewerEngine {
     if (!this.pendingRollback || this.pendingRollback.seq !== nackSeq || !this.meta) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.pendingRollback?.uuid);
     if (fp) {
+      // Only a flip's optimistic apply touches decodedPads/decodedSilk (via
+      // applyFlipTransform's mirrorFootprintGeometry call) -- move/rotate
+      // never change `flipped`, so this only re-mirrors when undoing a
+      // flip specifically, restoring the pre-flip local geometry.
+      const undoingAFlip = fp.flipped !== this.pendingRollback.flipped;
       fp.pos = this.pendingRollback.pos;
       fp.layer = this.pendingRollback.layer;
       fp.flipped = this.pendingRollback.flipped;
+      if (undoingAFlip) mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk);
     }
     this.pendingRollback = null;
     this.rebake();
   }
 
   /** Applies KiCad's FLIP_COMPONENT transform to local footprint metadata
-   * (backend/internal/kicad/flip.go, verified against real KiCad 7.0.11
-   * source): x/y unchanged, angle -> 180 - angle, layer swaps F.* <-> B.*.
-   * Does not refresh decodedPads/decodedSilk's cached local coordinates,
-   * which the backend's real flip also mirrors -- rendering after a flip
-   * is only approximately correct (position/layer/angle right, pad/silk
-   * shapes stale) until a fresh BOARD_LOAD. */
+   * AND its cached pad/silk geometry (backend/internal/kicad/flip.go,
+   * verified against real KiCad 7.0.11 source): x/y unchanged, angle ->
+   * 180 - angle, layer swaps F.* <-> B.*, and mirrorFootprintGeometry
+   * (bake.ts) mirrors decodedPads/decodedSilk over this footprint's own
+   * pad_range/silk_range so rendering and hit-testing are correct
+   * immediately, not just after a fresh BOARD_LOAD. */
   private applyFlipTransform(fp: FootprintMeta): void {
     fp.pos = [fp.pos[0], fp.pos[1], 180 - fp.pos[2]];
     fp.flipped = !fp.flipped;
     if (fp.layer.startsWith("F.")) fp.layer = "B." + fp.layer.slice(2);
     else if (fp.layer.startsWith("B.")) fp.layer = "F." + fp.layer.slice(2);
+    mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk);
   }
 
   /** Applies a server-reported mutation result (from a PATCH, or from an
