@@ -7,7 +7,7 @@
  * comment), so holeIndices is always empty in practice -- the contract
  * below still accepts it for when/if that changes.
  */
-import { Graphics } from "pixi.js";
+import { Container, MeshSimple, Texture } from "pixi.js";
 import earcut from "earcut";
 import type { DecodedBuffer } from "./protocol";
 import type { Zone } from "../shared/protocol";
@@ -20,9 +20,13 @@ export interface ZoneFillBuffer {
 
 /** Triangulates one zone fill polygon. §4.5: "not a parallel holes list
  * as in v1.0.0" -- vertices are one flat ring buffer, holeIndices marks
- * where each hole ring starts within it. */
+ * where each hole ring starts within it. earcut indexes `vertices`
+ * directly (it only needs `.length` and numeric indexing), so a
+ * Float32Array is passed straight through -- no Array.from copy, which
+ * matters here: the large corpus board has single polygons over 100k
+ * vertices (§4.6). */
 export function triangulate(zone: ZoneFillBuffer): Uint32Array {
-  return new Uint32Array(earcut(Array.from(zone.vertices), zone.holeIndices, 2));
+  return new Uint32Array(earcut(zone.vertices, zone.holeIndices, 2));
 }
 
 /**
@@ -98,34 +102,61 @@ function hslToHex(h: number, s: number, l: number): number {
   return (to255(r) << 16) | (to255(g) << 8) | to255(b);
 }
 
-/**
- * Bakes every filled zone polygon into one Graphics, each triangle from
- * earcut drawn as its own filled path -- functionally equivalent to a
- * PixiJS.Mesh for a flat per-net tint, without a second geometry/shader
- * API surface. Not chunked across frames (runChunked exists and is
- * tested, §4.5, but engine.ts's rebake() is already fully synchronous for
- * traces/vias/markers too -- wiring real frame-chunking is a follow-up,
- * not a regression this introduces).
- */
-export function bakeZoneFills(zones: Zone[], buffersById: Map<number, DecodedBuffer>): Graphics {
-  const g = new Graphics();
-  for (const zone of zones) {
-    if (zone.unfilled || zone.rule_area) continue;
-    const buf = buffersById.get(zone.buffer_id);
-    if (!buf) continue;
+/** Builds one flat-tinted Mesh for a single triangulated zone polygon
+ * (§4.5: "Zone fills render as PixiJS.Mesh with a flat tint per net").
+ * Texture.WHITE + Container's own `.tint` gives a solid-color fill with
+ * PixiJS's default mesh shader -- no custom GLSL needed, and no per-vertex
+ * color attribute, since every triangle in one polygon shares one net. */
+function buildZoneMesh(vertices: ArrayLike<number>, indices: Uint32Array, color: number): MeshSimple {
+  const positions = vertices instanceof Float32Array ? vertices : Float32Array.from(vertices);
+  const mesh = new MeshSimple({ texture: Texture.WHITE, vertices: positions, indices });
+  mesh.tint = color;
+  return mesh;
+}
 
-    const indices = triangulate({ vertices: buf.values, holeIndices: zone.hole_indices });
-    const color = netColor(zone.net_id);
-    for (let i = 0; i < indices.length; i += 3) {
-      const a = indices[i];
-      const b = indices[i + 1];
-      const c = indices[i + 2];
-      g.poly([
-        { x: buf.values[a * 2], y: buf.values[a * 2 + 1] },
-        { x: buf.values[b * 2], y: buf.values[b * 2 + 1] },
-        { x: buf.values[c * 2], y: buf.values[c * 2 + 1] },
-      ]).fill(color);
-    }
-  }
-  return g;
+export interface BakeZoneFillsOptions {
+  /** Time slice per triangulated polygon batch, forwarded to runChunked. */
+  budgetMs?: number;
+  /** Checked before triangulating each remaining polygon; once it returns
+   * false the rest of the run degrades to a cheap no-op scan instead of
+   * spending CPU triangulating for a board this bake is no longer for (see
+   * engine.ts's zoneBakeGeneration: a fresh BOARD_LOAD/RESYNC starts a new
+   * bake into a new Container rather than cancelling this one, so without
+   * this check a stale in-flight bake would keep competing for main-thread
+   * time against the new board's own chunked bake). */
+  shouldContinue?: () => boolean;
+}
+
+/**
+ * Triangulates and bakes every filled zone polygon into `container`, one
+ * Mesh per polygon, budgetMs at a time (§4.2, §4.5). Appends directly to
+ * `container` rather than returning a finished display object, so a
+ * caller can add the (initially empty) container to the scene graph
+ * immediately and watch it fill in over several frames without blocking
+ * first paint -- the large corpus board has single inner-copper-layer
+ * pours over 100k vertices each, and earcut alone takes seconds on the
+ * full set run synchronously (verified against real corpus data), so
+ * chunking here isn't precautionary.
+ */
+export function bakeZoneFillsChunked(
+  container: Container,
+  zones: Zone[],
+  buffersById: Map<number, DecodedBuffer>,
+  options: BakeZoneFillsOptions = {},
+): Promise<void> {
+  const { budgetMs = 4, shouldContinue } = options;
+  const renderable = zones.filter((z) => !z.unfilled && !z.rule_area && buffersById.has(z.buffer_id));
+
+  return runChunked(
+    renderable,
+    (zone) => {
+      if (shouldContinue && !shouldContinue()) return;
+      const buf = buffersById.get(zone.buffer_id);
+      if (!buf) return;
+      const indices = triangulate({ vertices: buf.values, holeIndices: zone.hole_indices });
+      if (indices.length === 0) return;
+      container.addChild(buildZoneMesh(buf.values, indices, netColor(zone.net_id)));
+    },
+    budgetMs,
+  );
 }

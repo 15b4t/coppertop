@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bakeZoneFills, runChunked, triangulate } from "./zones";
+import { Container } from "pixi.js";
+import { bakeZoneFillsChunked, runChunked, triangulate } from "./zones";
 import type { DecodedBuffer } from "./protocol";
 import type { Zone } from "../shared/protocol";
 
@@ -52,28 +53,54 @@ describe("runChunked", () => {
   });
 });
 
-describe("bakeZoneFills", () => {
+describe("bakeZoneFillsChunked", () => {
   function zone(overrides: Partial<Zone> = {}): Zone {
     return { buffer_id: 7, layer: "F.Cu", net_id: 1, hole_indices: [], unfilled: false, rule_area: false, ...overrides };
   }
 
-  it("builds a Graphics for a filled zone without throwing", () => {
+  it("appends one Mesh per filled zone polygon", async () => {
     const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
-    const g = bakeZoneFills([zone()], new Map([[7, buf]]));
-    expect(g).toBeDefined();
+    const container = new Container();
+    await bakeZoneFillsChunked(container, [zone()], new Map([[7, buf]]));
+    expect(container.children.length).toBe(1);
   });
 
-  it("skips an unfilled zone even if its buffer_id happens to collide", () => {
+  it("skips an unfilled zone even if its buffer_id happens to collide", async () => {
     const buf: DecodedBuffer = { bufferId: 0, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
-    expect(() => bakeZoneFills([zone({ unfilled: true, buffer_id: 0 })], new Map([[0, buf]]))).not.toThrow();
+    const container = new Container();
+    await bakeZoneFillsChunked(container, [zone({ unfilled: true, buffer_id: 0 })], new Map([[0, buf]]));
+    expect(container.children.length).toBe(0);
   });
 
-  it("skips a rule-area zone", () => {
+  it("skips a rule-area zone", async () => {
     const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
-    expect(() => bakeZoneFills([zone({ rule_area: true })], new Map([[7, buf]]))).not.toThrow();
+    const container = new Container();
+    await bakeZoneFillsChunked(container, [zone({ rule_area: true })], new Map([[7, buf]]));
+    expect(container.children.length).toBe(0);
   });
 
-  it("skips a zone whose buffer never arrived", () => {
-    expect(() => bakeZoneFills([zone({ buffer_id: 99 })], new Map())).not.toThrow();
+  it("skips a zone whose buffer never arrived", async () => {
+    const container = new Container();
+    await bakeZoneFillsChunked(container, [zone({ buffer_id: 99 })], new Map());
+    expect(container.children.length).toBe(0);
+  });
+
+  it("processes every polygon across multiple chunks with a tiny budget", async () => {
+    const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
+    const zones = Array.from({ length: 20 }, (_, i) => zone({ net_id: i }));
+    const container = new Container();
+    // A near-zero budget forces multiple runChunked frames (see its own
+    // tests) -- this exercises the same chunking path a real large-board
+    // hydrate relies on to keep first paint unblocked.
+    await bakeZoneFillsChunked(container, zones, new Map([[7, buf]]), { budgetMs: 0 });
+    expect(container.children.length).toBe(20);
+  });
+
+  it("stops doing real work once shouldContinue reports stale", async () => {
+    const buf: DecodedBuffer = { bufferId: 7, stride: 2, elementCount: 4, values: new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]) };
+    const zones = Array.from({ length: 5 }, (_, i) => zone({ net_id: i }));
+    const container = new Container();
+    await bakeZoneFillsChunked(container, zones, new Map([[7, buf]]), { shouldContinue: () => false });
+    expect(container.children.length).toBe(0);
   });
 });

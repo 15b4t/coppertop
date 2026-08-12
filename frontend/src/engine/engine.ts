@@ -22,11 +22,11 @@ import {
   type Pad,
   type SilkSegment,
 } from "./bake";
-import { bakeZoneFills } from "./zones";
+import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession } from "./lift";
 import { KICAD_THEME } from "./theme";
-import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta } from "../shared/protocol";
+import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta, Zone } from "../shared/protocol";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
@@ -114,7 +114,14 @@ export class PCBViewerEngine {
   private courtyardLayer: Graphics | null = null;
   private selectionLayer: Graphics | null = null;
   private outlineLayer: Graphics | null = null;
-  private zoneLayer: Graphics | null = null;
+  private zoneLayer: Container | null = null;
+  /** The meta.zones array this.zoneLayer was built from (identity, not
+   * value, comparison -- see addOrRebuildZoneLayer). */
+  private zoneBakeSource: Zone[] | null = null;
+  /** Bumped every time addOrRebuildZoneLayer starts a fresh zone bake;
+   * lets a superseded in-flight bake notice it's stale (see zones.ts's
+   * BakeZoneFillsOptions.shouldContinue doc comment). */
+  private zoneBakeGeneration = 0;
   private tracesLayer: Graphics | null = null;
   private viasLayer: Graphics | null = null;
   private arcsLayer: Graphics | null = null;
@@ -357,7 +364,7 @@ export class PCBViewerEngine {
     this.courtyardLayer = null;
     this.selectionLayer = null;
     this.outlineLayer = null;
-    this.zoneLayer = null;
+    // zoneLayer is deliberately NOT reset here -- see addOrRebuildZoneLayer.
     this.tracesLayer = null;
     this.viasLayer = null;
     this.arcsLayer = null;
@@ -376,8 +383,7 @@ export class PCBViewerEngine {
       this.outlineLayer = bakeGraphics(parseGraphics(graphicsBuf));
       this.world.addChild(this.outlineLayer);
     }
-    this.zoneLayer = bakeZoneFills(this.meta.zones, this.pendingBuffers);
-    this.world.addChild(this.zoneLayer);
+    this.addOrRebuildZoneLayer();
     if (tracesBuf) {
       this.tracesLayer = bakeTraces(parseTraces(tracesBuf), undefined, this.highlightedNetId);
       this.world.addChild(this.tracesLayer);
@@ -407,6 +413,39 @@ export class PCBViewerEngine {
       this.fitToView();
       this.cameraInitialized = true;
     }
+  }
+
+  /**
+   * Zone fill geometry is expensive to triangulate -- the large corpus
+   * board's inner-copper-layer pours run to 100k+ vertices each (§4.6) --
+   * but, unlike every other baked layer, it never changes for the life of
+   * a session: Phase 1 has no zone/trace editing and the server never
+   * recomputes fills mid-session (§9). So zoneLayer is built once per
+   * BoardLoadMeta (identified by its own `zones` array identity, which
+   * only changes on a fresh BOARD_LOAD/RESYNC -- see handleBoardLoadMeta)
+   * and simply re-attached to the world on every other rebake() (a move/
+   * rotate/flip/undo/redo/PATCH), instead of re-triangulating ~1M
+   * triangles on every single edit. The (initially empty) container is
+   * added to the world immediately so outline/traces/footprints/etc. paint
+   * without waiting on it; bakeZoneFillsChunked fills it in over several
+   * frames.
+   */
+  private addOrRebuildZoneLayer(): void {
+    if (!this.meta) return;
+    if (this.zoneLayer && this.zoneBakeSource === this.meta.zones) {
+      this.world.addChild(this.zoneLayer);
+      return;
+    }
+    this.zoneBakeSource = this.meta.zones;
+    const layer = new Container();
+    this.zoneLayer = layer;
+    this.world.addChild(layer);
+    const generation = ++this.zoneBakeGeneration;
+    void bakeZoneFillsChunked(layer, this.meta.zones, this.pendingBuffers, {
+      shouldContinue: () => generation === this.zoneBakeGeneration,
+    }).catch((err: unknown) => {
+      console.error("PCBViewerEngine: zone bake failed", err);
+    });
   }
 
   /** Sidebar layers-panel entry point: toggles one of the engine's render
@@ -756,6 +795,9 @@ export class PCBViewerEngine {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    // Invalidates any in-flight bakeZoneFillsChunked run so it degrades to
+    // a cheap no-op scan instead of building Meshes for a destroyed world.
+    this.zoneBakeGeneration++;
     this.canvas.removeEventListener("wheel", this.wheelHandler);
     window.removeEventListener("keydown", this.keydownHandler);
     this.protocol?.disconnect();
