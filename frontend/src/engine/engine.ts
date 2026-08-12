@@ -189,12 +189,21 @@ export class PCBViewerEngine {
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
   private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
   private readonly canvas: HTMLCanvasElement;
+  /** Resolves once PixiJS's async init has finished (app.stage/app.screen
+   * exist), or false if init failed. connect() waits on this before opening
+   * the socket -- app.init() is async but BOARD_LOAD can round-trip over a
+   * local WS faster than it resolves, and handleBoardLoadEnd's rebake()
+   * calls fitToView(), which reads this.app.screen. Without this gate that
+   * races and throws "Cannot read properties of undefined (reading
+   * 'screen')" on a fast enough connection, aborting the first rebake
+   * before layer visibility/camera fit run. */
+  private readonly ready: Promise<boolean>;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.app = new Application();
     this.world = new Container();
-    void this.app
+    this.ready = this.app
       .init({
         canvas,
         resizeTo: canvas.parentElement ?? window,
@@ -220,21 +229,26 @@ export class PCBViewerEngine {
         // a real placement editor's shortcuts work regardless of which
         // part of the page has focus.
         window.addEventListener("keydown", this.keydownHandler);
+        return true;
       })
       .catch((err: unknown) => {
         console.error("PCBViewerEngine: PixiJS init failed", err);
+        return false;
       });
   }
 
   connect(url: string): void {
-    this.protocol = new ProtocolClient({
-      onConnectionStateChanged: (state) => this.events.emit("connectionStateChanged", state),
-      onBoardLoadMeta: (meta) => this.handleBoardLoadMeta(meta),
-      onBuffer: (buf) => this.pendingBuffers.set(buf.bufferId, buf),
-      onBoardLoadEnd: (docVersion) => this.handleBoardLoadEnd(docVersion),
-      onControlFrame: (frame) => this.handleControlFrame(frame),
+    void this.ready.then((ok) => {
+      if (!ok || this.destroyed) return;
+      this.protocol = new ProtocolClient({
+        onConnectionStateChanged: (state) => this.events.emit("connectionStateChanged", state),
+        onBoardLoadMeta: (meta) => this.handleBoardLoadMeta(meta),
+        onBuffer: (buf) => this.pendingBuffers.set(buf.bufferId, buf),
+        onBoardLoadEnd: (docVersion) => this.handleBoardLoadEnd(docVersion),
+        onControlFrame: (frame) => this.handleControlFrame(frame),
+      });
+      this.protocol.connect(url);
     });
-    this.protocol.connect(url);
   }
 
   private handleBoardLoadMeta(meta: BoardLoadMeta): void {
