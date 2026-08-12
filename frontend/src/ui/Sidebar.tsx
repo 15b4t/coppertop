@@ -71,6 +71,36 @@ export function Sidebar({ engine, project }: SidebarProps) {
         </button>
       </div>
 
+      <div className="flex gap-2">
+        <button
+          type="button"
+          title="Shift+R"
+          disabled={!engine || !writeAccess || selection.length === 0}
+          onClick={() => engine?.rotateSelected(-90)}
+          className="rounded bg-neutral-800 px-3 py-1 text-sm disabled:opacity-40"
+        >
+          Rotate CW
+        </button>
+        <button
+          type="button"
+          title="R"
+          disabled={!engine || !writeAccess || selection.length === 0}
+          onClick={() => engine?.rotateSelected(90)}
+          className="rounded bg-neutral-800 px-3 py-1 text-sm disabled:opacity-40"
+        >
+          Rotate CCW
+        </button>
+        <button
+          type="button"
+          title="F"
+          disabled={!engine || !writeAccess || selection.length === 0}
+          onClick={() => engine?.flipSelected()}
+          className="rounded bg-neutral-800 px-3 py-1 text-sm disabled:opacity-40"
+        >
+          Flip
+        </button>
+      </div>
+
       <button
         type="button"
         onClick={handleSave}

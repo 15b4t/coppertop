@@ -120,14 +120,20 @@ export class PCBViewerEngine {
    * transform"). Cleared on ACK (the optimistic value was correct) or
    * NACK (rolled back). Phase 1 sends one mutation per gesture and this
    * engine only ever has one selection, so at most one is ever pending. */
-  private pendingRollback: { seq: number; uuid: string; pos: [number, number, number] } | null =
-    null;
+  private pendingRollback: {
+    seq: number;
+    uuid: string;
+    pos: [number, number, number];
+    layer: string;
+    flipped: boolean;
+  } | null = null;
 
   private selectedUuid: string | null = null;
   private writeAccess = false;
   private docVersion = 0;
 
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
+  private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
   private readonly canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -147,6 +153,12 @@ export class PCBViewerEngine {
         // Native DOM listener, not a Pixi FederatedWheelEvent: simpler and
         // the only way to reliably preventDefault() page scroll.
         canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
+        // On window, not the canvas: PixiJS's canvas isn't a focusable
+        // element by default, so a canvas-scoped listener would never fire
+        // without an explicit tabindex + click-to-focus dance. Matches how
+        // a real placement editor's shortcuts work regardless of which
+        // part of the page has focus.
+        window.addEventListener("keydown", this.keydownHandler);
       })
       .catch((err: unknown) => {
         console.error("PCBViewerEngine: PixiJS init failed", err);
@@ -226,9 +238,27 @@ export class PCBViewerEngine {
   private rollbackIfPending(nackSeq: number): void {
     if (!this.pendingRollback || this.pendingRollback.seq !== nackSeq || !this.meta) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.pendingRollback?.uuid);
-    if (fp) fp.pos = this.pendingRollback.pos;
+    if (fp) {
+      fp.pos = this.pendingRollback.pos;
+      fp.layer = this.pendingRollback.layer;
+      fp.flipped = this.pendingRollback.flipped;
+    }
     this.pendingRollback = null;
     this.rebake();
+  }
+
+  /** Applies KiCad's FLIP_COMPONENT transform to local footprint metadata
+   * (backend/internal/kicad/flip.go, verified against real KiCad 7.0.11
+   * source): x/y unchanged, angle -> 180 - angle, layer swaps F.* <-> B.*.
+   * Does not refresh decodedPads/decodedSilk's cached local coordinates,
+   * which the backend's real flip also mirrors -- rendering after a flip
+   * is only approximately correct (position/layer/angle right, pad/silk
+   * shapes stale) until a fresh BOARD_LOAD. */
+  private applyFlipTransform(fp: FootprintMeta): void {
+    fp.pos = [fp.pos[0], fp.pos[1], 180 - fp.pos[2]];
+    fp.flipped = !fp.flipped;
+    if (fp.layer.startsWith("F.")) fp.layer = "B." + fp.layer.slice(2);
+    else if (fp.layer.startsWith("B.")) fp.layer = "F." + fp.layer.slice(2);
   }
 
   /** Applies a server-reported mutation result (from a PATCH, or from an
@@ -248,17 +278,7 @@ export class PCBViewerEngine {
         if (p.angle !== undefined) fp.pos = [fp.pos[0], fp.pos[1], p.angle];
         break;
       case "FLIP_COMPONENT":
-        fp.flipped = !fp.flipped;
-        if (fp.layer.startsWith("F.")) fp.layer = "B." + fp.layer.slice(2);
-        else if (fp.layer.startsWith("B.")) fp.layer = "F." + fp.layer.slice(2);
-        // Note: this does not update decodedPads/decodedSilk's cached
-        // local coordinates for this footprint, which the backend's real
-        // Flip also mirrors (kicad.Flip, backend/internal/kicad/flip.go)
-        // -- rendering after a flip is only approximately correct
-        // (position/layer/angle right, pad/silk shapes stale) until a
-        // fresh BOARD_LOAD. FLIP_COMPONENT has no UI entry point on the
-        // frontend yet, so this is a documented, low-priority gap rather
-        // than something masked here.
+        this.applyFlipTransform(fp);
         break;
     }
   }
@@ -491,7 +511,7 @@ export class PCBViewerEngine {
     fp.pos = [x, y, fp.pos[2]];
     this.rebake();
     const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, this.docVersion);
-    this.pendingRollback = { seq, uuid: targetUuid, pos: prevPos };
+    this.pendingRollback = { seq, uuid: targetUuid, pos: prevPos, layer: fp.layer, flipped: fp.flipped };
   }
 
   /** Same optimistic-apply/rollback shape as moveSelected -- see its doc
@@ -505,7 +525,36 @@ export class PCBViewerEngine {
     fp.pos = [fp.pos[0], fp.pos[1], angle];
     this.rebake();
     const seq = this.protocol.send("ROTATE_COMPONENT", this.selectedUuid, { angle }, this.docVersion);
-    this.pendingRollback = { seq, uuid: this.selectedUuid, pos: prevPos };
+    this.pendingRollback = {
+      seq,
+      uuid: this.selectedUuid,
+      pos: prevPos,
+      layer: fp.layer,
+      flipped: fp.flipped,
+    };
+  }
+
+  /** Same optimistic-apply/rollback shape as moveSelected/rotateSelected --
+   * see moveSelected's doc comment. FLIP_COMPONENT carries no parameters
+   * (§6.5): the server already knows the target's current state, so
+   * nothing needs sending beyond the target_uuid. */
+  flipSelected(): void {
+    if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
+    const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
+    if (!fp) return;
+    const prevPos = [...fp.pos] as [number, number, number];
+    const prevLayer = fp.layer;
+    const prevFlipped = fp.flipped;
+    this.applyFlipTransform(fp);
+    this.rebake();
+    const seq = this.protocol.send("FLIP_COMPONENT", this.selectedUuid, {}, this.docVersion);
+    this.pendingRollback = {
+      seq,
+      uuid: this.selectedUuid,
+      pos: prevPos,
+      layer: prevLayer,
+      flipped: prevFlipped,
+    };
   }
 
   undo(): void {
@@ -527,8 +576,36 @@ export class PCBViewerEngine {
     if (this.destroyed) return;
     this.destroyed = true;
     this.canvas.removeEventListener("wheel", this.wheelHandler);
+    window.removeEventListener("keydown", this.keydownHandler);
     this.protocol?.disconnect();
     this.app.destroy(true);
+  }
+
+  /**
+   * Keyboard shortcuts for the selected footprint: R rotates CCW (Shift+R
+   * CW, matching KiCad's own default rotate direction and the sidebar's
+   * Rotate CCW/CW buttons), F flips. Ignored while a modifier key that
+   * maps to a browser/OS shortcut is held (Ctrl/Cmd/Alt -- e.g. Ctrl+F is
+   * "find in page", not "flip") and while focus is on a form control, so
+   * a global window listener can't hijack normal typing or browser
+   * chrome. rotateSelected/flipSelected are themselves no-ops without a
+   * selection or write access, so no need to duplicate that guard here.
+   */
+  private onKeyDown(ev: KeyboardEvent): void {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const target = ev.target as HTMLElement | null;
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+
+    switch (ev.key.toLowerCase()) {
+      case "r":
+        this.rotateSelected(ev.shiftKey ? -90 : 90);
+        ev.preventDefault();
+        break;
+      case "f":
+        this.flipSelected();
+        ev.preventDefault();
+        break;
+    }
   }
 }
 
