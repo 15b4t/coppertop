@@ -13,6 +13,7 @@ import type { DecodedBuffer } from "./protocol";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
 import { localAngleToWorld, localToWorld, type Point } from "./transform";
 import type { BBox } from "./hittest";
+import { KICAD_THEME } from "./theme";
 
 export interface Segment {
   x1: number;
@@ -74,8 +75,11 @@ export function parseVias(buf: DecodedBuffer): Via[] {
 }
 
 /** Bakes every trace segment into one Graphics, world coordinates, one
- * draw call's worth of geometry per layer (§4.2). */
-export function bakeTraces(segments: Segment[], color = 0xc87137): Graphics {
+ * draw call's worth of geometry per layer (§4.2). Colored with KiCad's real
+ * F_Cu red (theme.ts) as the single best approximation available: the
+ * traces buffer (§6.3) carries no per-segment layer, so Phase 1 can't yet
+ * tell a front-copper trace from a back- or inner-copper one. */
+export function bakeTraces(segments: Segment[], color: number = KICAD_THEME.copperFront): Graphics {
   const g = new Graphics();
   for (const seg of segments) {
     g.moveTo(seg.x1, seg.y1).lineTo(seg.x2, seg.y2).stroke({ width: seg.width, color });
@@ -83,8 +87,9 @@ export function bakeTraces(segments: Segment[], color = 0xc87137): Graphics {
   return g;
 }
 
-/** Bakes every via as a filled circle at its drill center. */
-export function bakeVias(vias: Via[], color = 0xd4af37): Graphics {
+/** Bakes every via as a filled circle at its drill center, in KiCad's real
+ * via-hole gold (theme.ts). */
+export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper): Graphics {
   const g = new Graphics();
   for (const via of vias) {
     g.circle(via.x, via.y, via.diameter / 2).fill(color);
@@ -93,8 +98,10 @@ export function bakeVias(vias: Via[], color = 0xd4af37): Graphics {
 }
 
 /**
- * Bakes a small origin/drag-handle dot per footprint, tinted by side. Now
- * that bakeFootprintGeometry draws real pads/silk (with a real mirror,
+ * Bakes a small origin/drag-handle dot per footprint, in KiCad's real
+ * anchor-marker pink (theme.ts's `anchor` -- the same rgb(255,38,226) KiCad
+ * itself uses for LAYER_ANCHOR, on both sides, unlike courtyard below).
+ * Now that bakeFootprintGeometry draws real pads/silk (with a real mirror,
  * T-10), this is deliberately subtle -- just enough to see where a
  * footprint's own anchor point is and to give the drag lift (engine.ts)
  * something to show while a footprint's real geometry is excluded from
@@ -103,8 +110,7 @@ export function bakeVias(vias: Via[], color = 0xd4af37): Graphics {
 export function bakeFootprintMarkers(footprints: FootprintMeta[], radius = 0.15): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
-    const color = fp.flipped ? 0x4488ff : 0xff8844;
-    g.circle(fp.pos[0], fp.pos[1], radius).fill(color);
+    g.circle(fp.pos[0], fp.pos[1], radius).fill(KICAD_THEME.anchor);
   }
   return g;
 }
@@ -243,11 +249,12 @@ export function parseArcs(buf: DecodedBuffer): CopperArc[] {
   return arcs;
 }
 
-/** Bakes the board outline (Edge.Cuts) as plain line segments -- the
- * "graphics" buffer already carries pre-flattened chords for its kind=2
- * records (see docs/architecture_phase_01.md §6.3), so no client-side
- * flattening is needed here. */
-export function bakeGraphics(segments: GraphicsSegment[], color = 0xffffff): Graphics {
+/** Bakes the board outline (Edge.Cuts) as plain line segments, in KiCad's
+ * real Edge_Cuts color (theme.ts) -- the "graphics" buffer already carries
+ * pre-flattened chords for its kind=2 records (see
+ * docs/architecture_phase_01.md §6.3), so no client-side flattening is
+ * needed here. */
+export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_THEME.edgeCuts): Graphics {
   const g = new Graphics();
   for (const seg of segments) {
     g.moveTo(seg.x1, seg.y1).lineTo(seg.x2, seg.y2).stroke({ width: Math.max(seg.width, 0.05), color });
@@ -264,9 +271,10 @@ export function bakeGraphics(segments: GraphicsSegment[], color = 0xffffff): Gra
  * something roughly in the right place rather than silently dropping the
  * data, but the true curvature (via the `mx`/`my` midpoint this buffer
  * already carries) is not drawn. Flag for follow-up if a real board with
- * copper arcs ever surfaces.
+ * copper arcs ever surfaces. Colored with the same F_Cu red approximation
+ * bakeTraces uses, for the same reason (no per-segment layer on the wire).
  */
-export function bakeArcs(arcs: CopperArc[], color = 0xc87137): Graphics {
+export function bakeArcs(arcs: CopperArc[], color: number = KICAD_THEME.copperFront): Graphics {
   const g = new Graphics();
   for (const arc of arcs) {
     g.moveTo(arc.x1, arc.y1).lineTo(arc.x2, arc.y2).stroke({ width: arc.width, color });
@@ -399,13 +407,34 @@ export function mirrorFootprintGeometry(fp: FootprintMeta, pads: Pad[], silk: Si
   }
 }
 
+/** Maps a pad's layerMask (§6.3 enum: 1 F.Cu, 2 B.Cu, 4 inner, 8 all-copper/
+ * THT) to KiCad's real per-side copper color (theme.ts) -- real KiCad
+ * colors a pad by whichever copper layer it's actually on, not by the
+ * footprint's own side, which matters for THT pads that span both. */
+function padColorFor(layerMask: number): number {
+  switch (layerMask) {
+    case 1:
+      return KICAD_THEME.copperFront;
+    case 2:
+      return KICAD_THEME.copperBack;
+    case 4:
+      return KICAD_THEME.copperInner;
+    case 8:
+      return KICAD_THEME.viaCopper;
+    default:
+      return KICAD_THEME.copperFront;
+  }
+}
+
 /**
  * Bakes every footprint's pads and silk lines into one Graphics, in world
  * coordinates, transformed through transform.ts (mirror-if-flipped,
  * rotate, translate) -- this is what makes a back-side footprint's copper
  * actually render mirrored (T-10) instead of a same-looking marker in a
  * different color. pads/silk must be the full board-wide arrays PadRange/
- * SilkRange index into (see view.GeometryBuffers on the Go side).
+ * SilkRange index into (see view.GeometryBuffers on the Go side). Pads are
+ * colored per their own layerMask (padColorFor); silk lines are colored by
+ * the footprint's current side (KiCad's real F_SilkS/B_SilkS, theme.ts).
  */
 export function bakeFootprintGeometry(
   footprints: FootprintMeta[],
@@ -416,10 +445,11 @@ export function bakeFootprintGeometry(
   const g = new Graphics();
   for (const fp of footprints) {
     if (fp.uuid === excludeUuid) continue;
-    const padColor = fp.flipped ? 0x4488ff : 0xc89b3c;
+    const silkColor = fp.flipped ? KICAD_THEME.silkBack : KICAD_THEME.silkFront;
     const [start, end] = fp.pad_range;
     for (let i = start; i < end && i < pads.length; i++) {
       const pad = pads[i];
+      const padColor = padColorFor(pad.layerMask);
       const center = { x: pad.localX, y: pad.localY };
       if (pad.shape === 2) {
         const worldCenter = localToWorld(fp, center);
@@ -441,9 +471,55 @@ export function bakeFootprintGeometry(
       const s = silk[i];
       const p1 = localToWorld(fp, { x: s.localX1, y: s.localY1 });
       const p2 = localToWorld(fp, { x: s.localX2, y: s.localY2 });
-      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(s.width, 0.02), color: 0xf0f0f0 });
+      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(s.width, 0.02), color: silkColor });
     }
   }
+  return g;
+}
+
+/**
+ * Outlines each footprint's real, CURRENT bounding box (computeFootprintBBox)
+ * in KiCad's real courtyard color -- F_CrtYd pink for front-side footprints,
+ * B_CrtYd cyan for back-side ones (theme.ts). This is almost certainly the
+ * visual signature "pink footprints" refers to: KiCad's courtyard layer is
+ * visible by default and frames every footprint. Phase 1 doesn't extract
+ * true courtyard polygons from the AST (that would be a new buffer role --
+ * a protocol change, CLAUDE.md "Protocol changes"), so this outlines the
+ * same bbox already used for hit-testing instead: the real KiCad color,
+ * applied honestly to an approximate (but always-correct, always-current)
+ * shape rather than the exact courtyard geometry.
+ */
+export function bakeFootprintCourtyard(
+  footprints: FootprintMeta[],
+  pads: Pad[],
+  silk: SilkSegment[],
+  excludeUuid?: string,
+): Graphics {
+  const g = new Graphics();
+  for (const fp of footprints) {
+    if (fp.uuid === excludeUuid) continue;
+    const box = computeFootprintBBox(fp, pads, silk);
+    const color = fp.flipped ? KICAD_THEME.courtyardBack : KICAD_THEME.courtyardFront;
+    g.rect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY).stroke({ width: 0.05, color });
+  }
+  return g;
+}
+
+/**
+ * Outlines exactly one footprint -- the current selection -- in KiCad's
+ * real LAYER_SELECT_OVERLAY green (theme.ts), padded slightly beyond its
+ * bbox and stroked thicker than bakeFootprintCourtyard's outline so it
+ * reads as "this one is selected" against the courtyard outline every
+ * footprint already has.
+ */
+export function bakeSelectionHighlight(fp: FootprintMeta, pads: Pad[], silk: SilkSegment[]): Graphics {
+  const g = new Graphics();
+  const box = computeFootprintBBox(fp, pads, silk);
+  const pad = 0.2;
+  g.rect(box.minX - pad, box.minY - pad, box.maxX - box.minX + 2 * pad, box.maxY - box.minY + 2 * pad).stroke({
+    width: 0.15,
+    color: KICAD_THEME.selection,
+  });
   return g;
 }
 
@@ -479,14 +555,19 @@ export interface TextPlacement {
   y: number;
   angleDeg: number;
   flipX: boolean;
+  color: number;
 }
 
 /**
  * Pure placement math for one text item -- world position/angle (via
- * transform.ts) and the mirror flag, with no PixiJS involved, so this is
- * directly unit-testable (unlike the Text object itself: constructing one
- * eagerly measures glyph metrics via a real 2D canvas context, which
- * jsdom's test environment doesn't implement -- see bakeTextItem).
+ * transform.ts), the mirror flag, and KiCad's real per-side silk color
+ * (theme.ts) -- reference/value text lives on the silk layer in a real
+ * KiCad board, so it's colored the same as any other silk line. Board-level
+ * text (no fp) has no side of its own, so it defaults to front silk.
+ * No PixiJS involved here, so this is directly unit-testable (unlike the
+ * Text object itself: constructing one eagerly measures glyph metrics via
+ * a real 2D canvas context, which jsdom's test environment doesn't
+ * implement -- see bakeTextItem).
  */
 export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPlacement {
   const local = { x: item.at[0], y: item.at[1] };
@@ -499,6 +580,7 @@ export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPl
     y: pos.y,
     angleDeg,
     flipX: fp?.flipped ?? false,
+    color: fp?.flipped ? KICAD_THEME.silkBack : KICAD_THEME.silkFront,
   };
 }
 
@@ -507,7 +589,7 @@ export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPl
  * as everything else, so it needs no separate height-normalizing scale --
  * only the mirror does). */
 function bakeTextItem(p: TextPlacement): Text {
-  const t = new Text({ text: p.text, style: { fontSize: p.fontSize, fill: 0xffffff } });
+  const t = new Text({ text: p.text, style: { fontSize: p.fontSize, fill: p.color } });
   t.scale.set(p.flipX ? -1 : 1, 1);
   t.position.set(p.x, p.y);
   t.rotation = (p.angleDeg * Math.PI) / 180;

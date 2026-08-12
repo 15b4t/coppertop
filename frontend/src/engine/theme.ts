@@ -1,0 +1,73 @@
+/**
+ * Real KiCad "KiCad Default" PCB editor color theme.
+ *
+ * This project is a browser-based wrapper around KiCad's own file format
+ * and editing model (CLAUDE.md), so the canvas should read as KiCad, not as
+ * "a dark theme we made up." Every value below was read directly out of
+ * KiCad's own source -- not guessed -- the same discipline CLAUDE.md's
+ * "Do not guess file-format facts" applies to the wire format, extended to
+ * "don't guess what KiCad actually looks like":
+ *
+ *   github.com/KiCad/kicad-source-mirror, common/settings/
+ *   builtin_color_themes.h, the `s_defaultTheme` map (the CSS_COLOR block --
+ *   NOT the COLOR4D(RED)/COLOR4D(GREEN) block further down in the same
+ *   file, which is the separate legacy "Classic" theme).
+ *
+ * Each constant cites the exact KiCad layer ID it was read from, in
+ * `rgb(r, g, b)` as KiCad's own CSS_COLOR(r, g, b, a) macro defines it.
+ * PixiJS color numbers don't carry alpha, so any alpha KiCad's theme
+ * specifies (e.g. F_Mask's 0.4) is applied separately at the call site.
+ */
+export const KICAD_THEME = {
+  /** LAYER_PCB_BACKGROUND: rgb(0, 16, 35) */
+  background: 0x001023,
+
+  /** F_Cu: rgb(200, 52, 52). Used for front-side copper (pads whose
+   * layerMask is F.Cu). Traces/arcs also use this as their single color,
+   * since the current wire protocol (traces/arcs buffers, §6.3) carries no
+   * per-segment layer -- Phase 1 cannot yet tell a front-copper trace from
+   * a back- or inner-copper one, so this is the best available
+   * approximation, not full per-layer trace fidelity. */
+  copperFront: 0xc83434,
+  /** B_Cu: rgb(77, 127, 196). Back-side copper. */
+  copperBack: 0x4d7fc4,
+  /** In1_Cu (representative inner-copper sample -- Phase 1 has no
+   * per-inner-layer identity, only the generic ".Cu suffix" fallback bit,
+   * §9's "flat aggregate In.Cu toggle" non-goal): rgb(127, 200, 127). */
+  copperInner: 0x7fc87f,
+  /** LAYER_VIA_HOLES: rgb(227, 183, 46). Used for both via bodies and
+   * through-hole pad copper (layerMask 8, "all copper"/THT). */
+  viaCopper: 0xe3b72e,
+
+  /** F_SilkS: rgb(242, 237, 161). */
+  silkFront: 0xf2eda1,
+  /** B_SilkS: rgb(232, 178, 167). */
+  silkBack: 0xe8b2a7,
+
+  /** Edge_Cuts: rgb(208, 210, 205). */
+  edgeCuts: 0xd0d2cd,
+
+  /** F_CrtYd: rgb(255, 38, 226) -- KiCad's real footprint-courtyard pink,
+   * visible by default around every front-side footprint in a real KiCad
+   * PCB editor session (this is almost certainly what "pink footprints"
+   * refers to). Phase 1 doesn't extract true courtyard polygons (that
+   * would be a new buffer role, a protocol change -- CLAUDE.md "Protocol
+   * changes"), so this is used to outline each footprint's real,
+   * always-current bounding box (bake.ts's computeFootprintBBox) instead:
+   * same color KiCad uses for the same purpose, an honest approximation of
+   * the same shape, not the exact courtyard geometry. */
+  courtyardFront: 0xff26e2,
+  /** B_CrtYd: rgb(38, 233, 255). Back-side footprint outline. */
+  courtyardBack: 0x26e9ff,
+
+  /** LAYER_ANCHOR: rgb(255, 38, 226) -- the same pink as F_CrtYd. KiCad
+   * uses this for a footprint's own origin/anchor marker regardless of
+   * which side it's on, so unlike courtyard this one constant applies to
+   * both sides. */
+  anchor: 0xff26e2,
+
+  /** LAYER_SELECT_OVERLAY: rgb(4, 255, 67) -- KiCad's real selection
+   * highlight color. It's green, not pink; the pink belongs to courtyard/
+   * anchor (above), a genuinely different real KiCad layer. */
+  selection: 0x04ff43,
+} as const;

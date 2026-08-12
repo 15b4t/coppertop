@@ -3,10 +3,12 @@ import { ProtocolClient, type DecodedBuffer } from "./protocol";
 import {
   bakeArcs,
   bakeBoardText,
+  bakeFootprintCourtyard,
   bakeFootprintGeometry,
   bakeFootprintMarkers,
   bakeFootprintText,
   bakeGraphics,
+  bakeSelectionHighlight,
   bakeTraces,
   bakeVias,
   computeFootprintBBox,
@@ -23,6 +25,7 @@ import {
 import { bakeZoneFills } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession } from "./lift";
+import { KICAD_THEME } from "./theme";
 import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta } from "../shared/protocol";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
@@ -95,6 +98,8 @@ export class PCBViewerEngine {
   private readonly dragSession = new DragSession();
   private markersLayer: Graphics | null = null;
   private geometryLayer: Graphics | null = null;
+  private courtyardLayer: Graphics | null = null;
+  private selectionLayer: Graphics | null = null;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
   /** The dragged footprint's real pad/silk geometry, re-baked once at
@@ -142,7 +147,14 @@ export class PCBViewerEngine {
     this.app = new Application();
     this.world = new Container();
     void this.app
-      .init({ canvas, resizeTo: canvas.parentElement ?? window, antialias: true })
+      .init({
+        canvas,
+        resizeTo: canvas.parentElement ?? window,
+        antialias: true,
+        // Real KiCad PCB editor background (LAYER_PCB_BACKGROUND, theme.ts)
+        // -- not plain black.
+        backgroundColor: KICAD_THEME.background,
+      })
       .then(() => {
         this.app.stage.addChild(this.world);
         this.app.stage.eventMode = "static";
@@ -301,6 +313,8 @@ export class PCBViewerEngine {
     this.world.removeChildren();
     this.markersLayer = null; // removeChildren() above already dropped it
     this.geometryLayer = null;
+    this.courtyardLayer = null;
+    this.selectionLayer = null;
 
     const tracesBuf = this.roleBuffer("traces");
     const viasBuf = this.roleBuffer("vias");
@@ -319,8 +333,11 @@ export class PCBViewerEngine {
     if (arcsBuf) this.world.addChild(bakeArcs(parseArcs(arcsBuf)));
     this.rebakeGeometry();
     this.rebakeMarkers();
+    this.rebakeCourtyard();
     for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
     for (const t of bakeBoardText(this.meta.board_texts)) this.world.addChild(t);
+    // Topmost: the selection highlight should read clearly over everything.
+    this.rebakeSelectionHighlight();
 
     this.hitGrid = buildHitGrid(this.meta.footprints, this.decodedPads, this.decodedSilk);
     // Only the first bake of a given board gets auto-fit; a mutation's
@@ -359,6 +376,35 @@ export class PCBViewerEngine {
       : this.meta.footprints;
     this.markersLayer = bakeFootprintMarkers(footprints);
     this.world.addChild(this.markersLayer);
+  }
+
+  /** (Re)draws every footprint's courtyard-colored bbox outline, optionally
+   * excluding one -- same drag-lift exclusion pattern as rebakeGeometry/
+   * rebakeMarkers, so the actively-dragged footprint's outline doesn't lag
+   * behind its moving geometry mid-drag (it simply isn't drawn until the
+   * drag ends and the next rebake() picks it back up at its new position,
+   * same as the origin marker already behaves during a drag). */
+  private rebakeCourtyard(excludeUuid?: string): void {
+    if (!this.meta) return;
+    if (this.courtyardLayer) this.world.removeChild(this.courtyardLayer);
+    this.courtyardLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuid);
+    this.world.addChild(this.courtyardLayer);
+  }
+
+  /** (Re)draws the selected footprint's highlight outline, or clears it if
+   * nothing is selected (or the selection is the one being excluded, e.g.
+   * mid-drag -- see rebakeCourtyard's doc comment for why that lag is
+   * acceptable rather than updated every pointermove). */
+  private rebakeSelectionHighlight(excludeUuid?: string): void {
+    if (this.selectionLayer) {
+      this.world.removeChild(this.selectionLayer);
+      this.selectionLayer = null;
+    }
+    if (!this.selectedUuid || this.selectedUuid === excludeUuid || !this.meta) return;
+    const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
+    if (!fp) return;
+    this.selectionLayer = bakeSelectionHighlight(fp, this.decodedPads, this.decodedSilk);
+    this.world.addChild(this.selectionLayer);
   }
 
   /**
@@ -401,6 +447,9 @@ export class PCBViewerEngine {
     if (!hit || !this.writeAccess || !this.meta) {
       // Empty space (or a hit this session can't mutate): pan instead of
       // lifting a footprint. Read-only sessions can still look around.
+      // Selection may still have changed (e.g. selecting in a read-only
+      // session), so draw/clear the highlight normally -- no drag follows.
+      this.rebakeSelectionHighlight();
       this.pan = {
         startScreen: { x: ev.global.x, y: ev.global.y },
         startPos: { x: this.world.position.x, y: this.world.position.y },
@@ -413,6 +462,11 @@ export class PCBViewerEngine {
     this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
     this.rebakeGeometry(hit.uuid); // lift: remove this footprint's real geometry...
     this.rebakeMarkers(hit.uuid); // ...and its marker, from the baked layers
+    this.rebakeCourtyard(hit.uuid); // ...and its courtyard outline
+    // Highlight excluded during the drag itself (see rebakeCourtyard's doc
+    // comment); moveSelected/rotateSelected's own rebake() at drop redraws
+    // it at the new position.
+    this.rebakeSelectionHighlight(hit.uuid);
     // Re-bake just this footprint's own pads/silk at local origin (pos
     // zeroed, angle/flip kept) so the lifted copy is already correctly
     // rotated/mirrored; dragging only ever moves the container from here.

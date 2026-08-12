@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   bakeArcs,
+  bakeFootprintCourtyard,
   bakeFootprintGeometry,
   bakeFootprintMarkers,
   bakeGraphics,
+  bakeSelectionHighlight,
   bakeTraces,
   bakeVias,
   computeFootprintBBox,
@@ -18,6 +20,7 @@ import {
 } from "./bake";
 import type { DecodedBuffer } from "./protocol";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
+import { KICAD_THEME } from "./theme";
 
 function buffer(stride: number, values: number[]): DecodedBuffer {
   return { bufferId: 1, stride, elementCount: values.length / stride, values: new Float32Array(values) };
@@ -175,10 +178,44 @@ describe("geometry bake smoke tests", () => {
 
 });
 
+describe("bakeFootprintCourtyard", () => {
+  it("builds a Graphics without throwing, for both front and back footprints", () => {
+    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const front = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
+    const back = footprint({ flipped: true, pad_range: [0, 1], silk_range: [0, 0] });
+    expect(bakeFootprintCourtyard([front, back], pads, [])).toBeDefined();
+  });
+
+  it("excludes the given uuid (drag-lift exclusion, same pattern as bakeFootprintGeometry)", () => {
+    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ uuid: "dragged", pad_range: [0, 1], silk_range: [0, 0] });
+    // Nothing to assert on the drawn geometry directly (Graphics doesn't
+    // expose its draw calls), but this must not throw when the only
+    // footprint is excluded, leaving nothing to draw.
+    expect(bakeFootprintCourtyard([fp], pads, [], "dragged")).toBeDefined();
+  });
+});
+
+describe("bakeSelectionHighlight", () => {
+  it("builds a Graphics without throwing", () => {
+    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
+    expect(bakeSelectionHighlight(fp, pads, [])).toBeDefined();
+  });
+});
+
 describe("computeTextPlacement", () => {
-  it("places a board-level text (no footprint) at its own world coords, unmirrored", () => {
+  it("places a board-level text (no footprint) at its own world coords, unmirrored, in front-silk color", () => {
     const item: TextItem = { text: "REV B", at: [10, 5, 30], height: 1.5, thickness: 0.2, layer: "F.SilkS", mirror: false };
-    expect(computeTextPlacement(item)).toEqual({ text: "REV B", fontSize: 1.5, x: 10, y: 5, angleDeg: 30, flipX: false });
+    expect(computeTextPlacement(item)).toEqual({
+      text: "REV B",
+      fontSize: 1.5,
+      x: 10,
+      y: 5,
+      angleDeg: 30,
+      flipX: false,
+      color: KICAD_THEME.silkFront,
+    });
   });
 
   it("transforms a footprint-local text through the footprint's world position", () => {
@@ -188,12 +225,15 @@ describe("computeTextPlacement", () => {
     expect(placement.x).toBeCloseTo(10);
     expect(placement.y).toBeCloseTo(18.5);
     expect(placement.flipX).toBe(false);
+    expect(placement.color).toBe(KICAD_THEME.silkFront);
   });
 
-  it("sets flipX for a back-side footprint's text", () => {
+  it("sets flipX and back-silk color for a back-side footprint's text", () => {
     const item: TextItem = { kind: "reference", text: "R1", at: [0, -1.5, 0], height: 1, thickness: 0.15, layer: "B.SilkS", mirror: false };
     const fp = footprint({ pos: [10, 20, 0], flipped: true });
-    expect(computeTextPlacement(item, fp).flipX).toBe(true);
+    const placement = computeTextPlacement(item, fp);
+    expect(placement.flipX).toBe(true);
+    expect(placement.color).toBe(KICAD_THEME.silkBack);
   });
 
   it("floors fontSize at 0.1 for a degenerate zero height", () => {
