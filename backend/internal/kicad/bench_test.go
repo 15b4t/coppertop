@@ -30,6 +30,7 @@ func benchmarkParse(b *testing.B, filename string) {
 
 func BenchmarkParseSmall(b *testing.B)  { benchmarkParse(b, "small.kicad_pcb") }
 func BenchmarkParseMedium(b *testing.B) { benchmarkParse(b, "medium.kicad_pcb") }
+func BenchmarkParseLarge(b *testing.B)  { benchmarkParse(b, "large.kicad_pcb") }
 
 func benchmarkSerialize(b *testing.B, filename string) {
 	src, err := os.ReadFile("../../testdata/boards/" + filename)
@@ -50,3 +51,4 @@ func benchmarkSerialize(b *testing.B, filename string) {
 
 func BenchmarkSerializeSmall(b *testing.B)  { benchmarkSerialize(b, "small.kicad_pcb") }
 func BenchmarkSerializeMedium(b *testing.B) { benchmarkSerialize(b, "medium.kicad_pcb") }
+func BenchmarkSerializeLarge(b *testing.B)  { benchmarkSerialize(b, "large.kicad_pcb") }

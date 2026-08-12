@@ -43,7 +43,70 @@
   permissively-licensed, non-template 4-layer board found; see the rejected
   list below for what else was checked.
 
-## large.kicad_pcb — NOT SOURCED
+## large.kicad_pcb
+
+Sourced 2026-08-12, via a different path than the exhaustive GitHub-search
+process documented below (which found nothing at this scale/license
+combination): the project owner supplied several candidate boards directly
+from a personal collection of open-source repositories.
+
+- Original file: `vme-wren.kicad_pcb`, a VME backplane/carrier board, real
+  and populated (not a template).
+- **License: not independently verified for this file** — the owner
+  attested it came from an open-source repo and explicitly waived the
+  license-verification step for this specific file, given it's used purely
+  for local performance benchmarking (§4.6/T-12), not shipped or
+  redistributed. This is a deliberate, explicit deviation from
+  small/medium's documented license-verification precedent above, recorded
+  here so it isn't mistaken for an oversight.
+- **Format**: `(version 20241229)`, `(generator "pcbnew")`,
+  `generator_version "9.0"` — real KiCad 9, already on the version
+  allowlist (`internal/kicad/versions.go`); no relaxation needed for this
+  file, unlike medium.kicad_pcb.
+- **Transformation applied**: the original file was 69,638,531 bytes
+  (66.4 MB) — over `MaxSourceBytes` (64 MB, §7.1) by about 2.4 MB. Real
+  provenance, not artificial bloat: it carries an average of ~42
+  `(property "Name" "Value" ...)` blocks per footprint (Manufacturer,
+  Manufacturer Part Number, Library Path, Datasheet, CreateDate,
+  DESIGNER, ...), evidence of an Altium-to-KiCad conversion that preserved
+  Altium's full component/PLM database metadata per part (e.g.
+  `(property "Library Path" "SchLib\Resistors.SchLib" ...)`). None of that
+  is geometry, and none of it is read by this codebase
+  (`view/project.go`'s `footprintRefValue` only ever reads
+  Reference/Value). A one-off tool (`internal/kicad`'s own Parse/Serialize,
+  run via a throwaway `cmd/tmp_strip_properties`, deleted after use — not
+  a hand-rolled text edit) removed every non-standard property, keeping
+  only the 5 standard KiCad ones (Reference/Value/Footprint/Datasheet/
+  Description). This removed 57,187 property blocks and 13.2 MB, bringing
+  the file to 56,284,471 bytes (53.7 MB), comfortably under the 64 MB
+  limit.
+  - **Verified lossless for everything this project actually uses**:
+    footprint count (1,508), pad count (6,883), zone count (128),
+    filled_polygon count (137), trace segment count (24,858), via count
+    (4,374), and arc count (1,792) are all byte-for-byte identical before
+    and after the trim — only `(property ...)` nodes were touched.
+  - **Verified structurally valid**: the trimmed file was re-parsed and
+    re-serialized by the tool itself before being written, confirming
+    parse→serialize stability on the trimmed tree (the same self-
+    consistency T-1 checks for the real corpus files, applied here to the
+    derived file before it entered the corpus).
+- **Measured shape**: 12 copper layers (F.Cu, In1.Cu–In10.Cu, B.Cu), 1,508
+  footprints, 128 zones (137 filled_polygon entries), 1,792 arcs, 24,858
+  trace segments, 4,374 vias, 6,353 SMD + 522 THT + 8 NPTH pads. Footprints
+  appear on both F.Cu (12,117 pad-layer references) and B.Cu (4,302) — real
+  both-sides population, not a front-only board.
+- **Fit vs. tier target** (4+ layer, ~2,000 footprints, dense zones, arcs,
+  both sides populated): the best match found for every axis except raw
+  footprint count (1,508 vs. ~2,000, about 75% of target) — and still far
+  closer than anything the exhaustive search below turned up (best prior
+  candidate topped out around 200-300 footprints). First real corpus file
+  with any copper arcs at all (`Arcs()` in `internal/view/buffers.go` was
+  previously untested against real data).
+
+The rest of this section (below) is the original exhaustive-search log from
+before this file was sourced, kept for the record — it's still relevant
+context for why the GitHub-search path specifically didn't work, in case
+a *second* large-tier board or a stricter-license replacement is wanted later.
 
 Target shapes (§10.1): medium = 4-layer, ~400 footprints, filled zones,
 THT+SMD mix (now sourced, see above); large = 4+ layer, ~2,000 footprints,
@@ -91,6 +154,12 @@ open-hardware boards found put the overwhelming majority of footprints on
 F.Cu only.
 
 ### Recommendation
+
+**Superseded 2026-08-12** — option "keep searching non-GitHub sources" below
+turned out to be moot; the board that actually filled this tier came from
+the project owner's own collection, not a further search. Left below as-is
+since the reasoning about the GitHub-search path specifically is still
+accurate and useful if that path is ever revisited.
 
 The ~2,000-footprint scale in the spec's large tier appears to be rare to
 nonexistent among real, permissively-licensed, publicly-shared KiCad boards
