@@ -70,4 +70,11 @@ export const KICAD_THEME = {
    * highlight color. It's green, not pink; the pink belongs to courtyard/
    * anchor (above), a genuinely different real KiCad layer. */
   selection: 0x04ff43,
+
+  /** Not a real KiCad layer color -- this project's own invented affordance
+   * for a locked footprint's anchor marker (bake.ts's bakeFootprintMarkers),
+   * chosen only to read as "warning" and be visually distinct from
+   * `anchor`/`selection`. KiCad itself has no dedicated Phase-1-equivalent
+   * "locked" indicator color to source this from. */
+  locked: 0xffb703,
 } as const;

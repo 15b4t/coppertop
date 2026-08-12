@@ -39,6 +39,7 @@ function footprint(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
     silk_range: [0, 0],
     pad_numbers: [],
     texts: [],
+    locked: false,
     ...overrides,
   };
 }
@@ -97,6 +98,11 @@ describe("bake* smoke tests", () => {
 
   it("bakeFootprintMarkers builds a Graphics without throwing", () => {
     const g = bakeFootprintMarkers([footprint()]);
+    expect(g).toBeDefined();
+  });
+
+  it("bakeFootprintMarkers draws a locked footprint's ring without throwing", () => {
+    const g = bakeFootprintMarkers([footprint({ locked: true })]);
     expect(g).toBeDefined();
   });
 });

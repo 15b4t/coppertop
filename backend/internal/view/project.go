@@ -138,7 +138,7 @@ func projectNets(root *kicad.Node) map[string]string {
 }
 
 func projectFootprint(fp *kicad.Node, geo *GeometryBuffers) FootprintMeta {
-	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp)}
+	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp), Locked: kicad.FootprintLocked(fp)}
 
 	if l := fp.Child("layer"); l != nil && len(l.Children) >= 2 {
 		fm.Layer = kicad.AtomValue(l.Children[1])

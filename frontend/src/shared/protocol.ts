@@ -167,6 +167,11 @@ export interface FootprintMeta {
   silk_range: [number, number];
   pad_numbers: string[];
   texts: TextItem[];
+  // Mirrors the same (locked ...) check the server enforces before
+  // MOVE/ROTATE/FLIP (NACK reason "locked"). Lets the engine show this
+  // up front -- selectable but not draggable, with a visible indicator --
+  // instead of the only evidence being a NACK after a failed round trip.
+  locked: boolean;
 }
 
 export interface Zone {

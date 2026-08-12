@@ -85,6 +85,12 @@ type FootprintMeta struct {
 	SilkRange  [2]int     `json:"silk_range"`
 	PadNumbers []string   `json:"pad_numbers"`
 	Texts      []TextItem `json:"texts"`
+	// Locked mirrors kicad.FootprintLocked, the same check session.Apply
+	// enforces before MOVE/ROTATE/FLIP (NackLocked). Sent so the client can
+	// show a footprint is locked up front -- as a selectable-but-not-
+	// draggable state and a visible indicator -- instead of the only
+	// evidence being a NACK after a failed round trip.
+	Locked bool `json:"locked"`
 }
 
 // Zone describes one zone fill's placement in the zone_fill buffer (§6.2,

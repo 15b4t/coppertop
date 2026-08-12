@@ -118,12 +118,22 @@ export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper, hig
  * T-10), this is deliberately subtle -- just enough to see where a
  * footprint's own anchor point is and to give the drag lift (engine.ts)
  * something to show while a footprint's real geometry is excluded from
- * the steady-state bake mid-drag.
+ * the steady-state bake mid-drag. A locked footprint's marker is drawn
+ * in a different (invented, not KiCad-sourced -- see theme.ts's `locked`)
+ * color with a ring around it, so its un-draggable state is visible up
+ * front.
  */
 export function bakeFootprintMarkers(footprints: FootprintMeta[], radius = 0.15): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
-    g.circle(fp.pos[0], fp.pos[1], radius).fill(KICAD_THEME.anchor);
+    g.circle(fp.pos[0], fp.pos[1], radius).fill(fp.locked ? KICAD_THEME.locked : KICAD_THEME.anchor);
+    if (fp.locked) {
+      // A ring around the anchor dot so a locked footprint (engine.ts:
+      // selectable, but never lifted for drag, and never sent a doomed
+      // MOVE/ROTATE/FLIP) is visible before the user tries to move it,
+      // not only after a NACK{reason:"locked"}.
+      g.circle(fp.pos[0], fp.pos[1], radius * 2.4).stroke({ width: radius * 0.5, color: KICAD_THEME.locked });
+    }
   }
   return g;
 }

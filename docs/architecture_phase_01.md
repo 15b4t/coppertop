@@ -378,7 +378,8 @@ v1.0.0 chose flat float arrays for parse performance and then wrapped them in JS
       "texts": [
         { "kind": "reference", "text": "U1", "at": [0.0, -3.5, 0.0],
           "height": 1.0, "thickness": 0.15, "layer": "F.SilkS", "mirror": false }
-      ]
+      ],
+      "locked": false
     }
   ],
   "board_texts": [

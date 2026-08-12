@@ -26,7 +26,7 @@ import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession } from "./lift";
 import { KICAD_THEME } from "./theme";
-import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta, Zone } from "../shared/protocol";
+import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta, NackReason, Zone } from "../shared/protocol";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
@@ -48,6 +48,11 @@ export interface EngineEvents {
   docVersionChanged: number;
   connectionStateChanged: ConnectionState;
   leaseChanged: boolean;
+  /** Fired whenever a mutation never made it to the server (locked, caught
+   * client-side before sending) or was NACK'd (every other reason). The UI
+   * has no other visibility into this today -- the NACK itself was only
+   * ever console.warn'd. */
+  mutationRejected: { reason: NackReason; detail?: string };
 }
 
 type Listener<T> = (payload: T) => void;
@@ -292,6 +297,7 @@ export class PCBViewerEngine {
         break;
       case "NACK":
         console.warn("PCBViewerEngine: server frame", frame);
+        this.events.emit("mutationRejected", { reason: frame.reason, detail: frame.detail });
         this.rollbackIfPending(frame.seq);
         break;
       case "RESYNC":
@@ -609,6 +615,20 @@ export class PCBViewerEngine {
     const fp = this.meta.footprints.find((f) => f.uuid === hit.uuid);
     if (!fp) return;
 
+    if (fp.locked) {
+      // Selectable (so the inspector can show its locked state) but never
+      // lifted: dragging it would only produce a guaranteed
+      // NACK{reason:"locked"} after a round trip. Skipping the lift avoids
+      // that round trip and the optimistic-then-snap-back flash entirely.
+      this.rebakeSelectionHighlight();
+      this.events.emit("mutationRejected", { reason: "locked" });
+      this.pan = {
+        startScreen: { x: ev.global.x, y: ev.global.y },
+        startPos: { x: this.world.position.x, y: this.world.position.y },
+      };
+      return;
+    }
+
     this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
     this.rebakeGeometry(hit.uuid); // lift: remove this footprint's real geometry...
     this.rebakeMarkers(hit.uuid); // ...and its marker, from the baked layers
@@ -720,6 +740,10 @@ export class PCBViewerEngine {
     if (!targetUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
     if (!fp) return;
+    if (fp.locked) {
+      this.events.emit("mutationRejected", { reason: "locked" });
+      return;
+    }
     const prevPos = [...fp.pos] as [number, number, number];
     const { x, y } = this.dragSession.computePosition(
       { x: fp.pos[0], y: fp.pos[1] },
@@ -738,6 +762,10 @@ export class PCBViewerEngine {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
     if (!fp) return;
+    if (fp.locked) {
+      this.events.emit("mutationRejected", { reason: "locked" });
+      return;
+    }
     const prevPos = [...fp.pos] as [number, number, number];
     const angle = this.dragSession.computeAngle(fp.pos[2], deltaAngle, snapEnabled);
     fp.pos = [fp.pos[0], fp.pos[1], angle];
@@ -760,6 +788,10 @@ export class PCBViewerEngine {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
     if (!fp) return;
+    if (fp.locked) {
+      this.events.emit("mutationRejected", { reason: "locked" });
+      return;
+    }
     const prevPos = [...fp.pos] as [number, number, number];
     const prevLayer = fp.layer;
     const prevFlipped = fp.flipped;

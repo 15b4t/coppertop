@@ -45,6 +45,7 @@ func TestProjectSmallBoard(t *testing.T) {
 		t.Errorf("len(Footprints) = %d, want 44 (measured in SOURCES.md)", len(meta.Footprints))
 	}
 
+	lockedCount := 0
 	for _, fp := range meta.Footprints {
 		if fp.UUID == "" {
 			t.Error("footprint missing UUID")
@@ -52,6 +53,15 @@ func TestProjectSmallBoard(t *testing.T) {
 		if fp.Ref == "" {
 			t.Errorf("footprint %s missing Ref", fp.UUID)
 		}
+		if fp.Locked {
+			lockedCount++
+		}
+	}
+	// Verified against the real file via kicad.FootprintLocked, not
+	// assumed: 4 of small.kicad_pcb's footprints carry a (locked ...) child
+	// -- the same predicate session.Apply's NackLocked gate uses.
+	if lockedCount != 4 {
+		t.Errorf("locked footprint count = %d, want 4 (measured against small.kicad_pcb)", lockedCount)
 	}
 }
 

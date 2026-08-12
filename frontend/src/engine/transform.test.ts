@@ -15,6 +15,7 @@ function fp(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
     silk_range: [0, 0],
     pad_numbers: [],
     texts: [],
+    locked: false,
     ...overrides,
   };
 }
