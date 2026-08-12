@@ -373,6 +373,8 @@ func (r *SessionRouter) nackForError(c *Conn, seq uint64, err error) {
 	switch {
 	case errors.Is(err, session.ErrUnknownTarget):
 		r.sendNack(c, seq, NackUnknownTarget, "")
+	case errors.Is(err, session.ErrLocked):
+		r.sendNack(c, seq, NackLocked, "")
 	case errors.Is(err, session.ErrNothingToUndo), errors.Is(err, session.ErrNothingToRedo):
 		r.sendNack(c, seq, NackInvalidParams, err.Error())
 	case errors.Is(err, errInvalidParams):

@@ -137,7 +137,7 @@ shared type in `src/shared/protocol.ts`, a `docs/` update, and a test. Partial p
 the fastest way to desync the canvas from the AST.
 
 `NACK` reasons are a closed set: `no_write_lease`, `stale_version`, `unknown_target`,
-`invalid_params`, `rate_limited`. Every one must have a defined client-side rollback.
+`invalid_params`, `rate_limited`, `locked`. Every one must have a defined client-side rollback.
 
 ## Scope guard
 

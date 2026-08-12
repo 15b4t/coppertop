@@ -107,6 +107,46 @@ func TestApplyUnknownTarget(t *testing.T) {
 	}
 }
 
+// TestApplyLockedFootprintRejected covers both real (locked) representations
+// (kicad.FootprintLocked's doc comment): the KiCad 9 (locked yes) child list
+// and the older bare "locked" header atom. Neither MOVE, ROTATE, nor FLIP
+// may touch a locked footprint, and doc_version must not advance.
+func TestApplyLockedFootprintRejected(t *testing.T) {
+	boards := map[string]string{
+		"list form (locked yes)": `(kicad_pcb (footprint "MountingHole" (locked yes) (layer "F.Cu")
+			(uuid "` + testUUID + `") (at 10 20 90)))`,
+		"bare atom form": `(kicad_pcb (footprint "otter:LFCSP" locked (layer "F.Cu")
+			(uuid "` + testUUID + `") (at 10 20 90)))`,
+	}
+
+	for name, board := range boards {
+		t.Run(name, func(t *testing.T) {
+			s := newTestSession(t, board)
+
+			if err := s.Apply(testUUID, MoveCommand{X: 15, Y: 25}); err != ErrLocked {
+				t.Errorf("Apply(Move) err = %v, want ErrLocked", err)
+			}
+			if err := s.Apply(testUUID, RotateCommand{Angle: 180}); err != ErrLocked {
+				t.Errorf("Apply(Rotate) err = %v, want ErrLocked", err)
+			}
+			if err := s.Apply(testUUID, FlipCommand{}); err != ErrLocked {
+				t.Errorf("Apply(Flip) err = %v, want ErrLocked", err)
+			}
+			if s.DocVersion != 0 {
+				t.Errorf("DocVersion = %d, want 0 (no rejected command may advance it)", s.DocVersion)
+			}
+
+			x, y, angle, err := kicad.AtPosition(s.Index[testUUID])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if x != 10 || y != 20 || angle != 90 {
+				t.Errorf("position = (%v, %v, %v), want unchanged (10, 20, 90)", x, y, angle)
+			}
+		})
+	}
+}
+
 func TestUndoWithEmptyStack(t *testing.T) {
 	s := newTestSession(t, testBoard())
 	if _, _, _, err := s.Undo(); err != ErrNothingToUndo {

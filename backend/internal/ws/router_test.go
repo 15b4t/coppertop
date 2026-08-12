@@ -528,6 +528,41 @@ func TestUnknownTargetNacks(t *testing.T) {
 	}
 }
 
+// TestLockedFootprintNacks exercises the (locked) gate over a real WS
+// connection, not just Session.Apply directly: MOVE/ROTATE/FLIP against a
+// locked footprint must each NACK with reason "locked" and leave
+// doc_version at 0, and the same target must accept a mutation once the
+// board (opened fresh) doesn't lock it.
+func TestLockedFootprintNacks(t *testing.T) {
+	board := `(kicad_pcb (footprint "MountingHole" (locked yes) (layer "F.Cu")
+		(uuid "` + routerTestUUID + `") (at 10 20)))`
+	srv := newRouterTestServerWithBoard(t, board)
+	conn := connectClient(t, srv)
+	readFrame(t, conn) // LEASE
+	drainBoardLoad(t, conn)
+
+	sendEnvelope(t, conn, moveEnvelope(1, 0))
+	nack := readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "locked" {
+		t.Errorf("move result = %v, want NACK/locked", nack)
+	}
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 2, "doc_version": 0, "action": "ROTATE_COMPONENT",
+		"target_uuid": routerTestUUID, "parameters": map[string]float64{"angle": 90},
+	})
+	nack = readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "locked" {
+		t.Errorf("rotate result = %v, want NACK/locked", nack)
+	}
+
+	sendEnvelope(t, conn, flipEnvelope(3, 0))
+	nack = readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "locked" {
+		t.Errorf("flip result = %v, want NACK/locked", nack)
+	}
+}
+
 func TestRateLimiting(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)

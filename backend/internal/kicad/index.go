@@ -40,6 +40,30 @@ func FootprintUUID(footprint *Node) string {
 	return atomValue(idNode.Children[1])
 }
 
+// FootprintLocked reports whether a footprint's own (locked) attribute is
+// set, checked against both real corpus representations (backend/testdata/
+// boards/SOURCES.md): KiCad 9 (small.kicad_pcb) writes it as its own child
+// list, (locked yes); the 20221018-era format (medium.kicad_pcb) instead
+// writes a bare "locked" atom directly in the footprint's own header
+// argument list, alongside the library-id string, the same way pad flags
+// like "smd" appear. Neither corpus file ever writes (locked no) -- KiCad
+// omits the attribute entirely for an unlocked footprint -- so any form
+// found is treated as locked.
+func FootprintLocked(footprint *Node) bool {
+	if l := footprint.Child("locked"); l != nil {
+		if len(l.Children) < 2 {
+			return true // (locked) with no value: presence alone means locked
+		}
+		return atomValue(l.Children[1]) != "no"
+	}
+	for _, c := range footprint.Children {
+		if c.Kind == KindAtom && c.Raw == "locked" {
+			return true
+		}
+	}
+	return false
+}
+
 // AtomValue returns an atom's semantic text: quotes and backslash escapes
 // stripped for a quoted atom, the raw text unchanged for a bare atom. This
 // is the exported form of atomValue, for other packages (e.g. internal/view)

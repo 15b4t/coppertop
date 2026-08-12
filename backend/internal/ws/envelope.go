@@ -48,6 +48,7 @@ const (
 	NackUnknownTarget NackReason = "unknown_target"
 	NackInvalidParams NackReason = "invalid_params"
 	NackRateLimited   NackReason = "rate_limited"
+	NackLocked        NackReason = "locked"
 )
 
 // AckFrame acknowledges an applied command (§6.6). Action/TargetUUID/

@@ -42,9 +42,10 @@ func New(id, projectID string, doc *kicad.Document) *Session {
 	}
 }
 
-// Apply validates the target exists, applies cmd, and advances doc_version
-// (§5.5). It does not append to session_commands or send ACK -- the caller
-// must do the log write before acknowledging, per the fixed mutation order.
+// Apply validates the target exists and isn't locked, applies cmd, and
+// advances doc_version (§5.5). It does not append to session_commands or
+// send ACK -- the caller must do the log write before acknowledging, per
+// the fixed mutation order.
 func (s *Session) Apply(targetUUID string, cmd Command) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -52,6 +53,9 @@ func (s *Session) Apply(targetUUID string, cmd Command) error {
 	footprint, ok := s.Index[targetUUID]
 	if !ok {
 		return ErrUnknownTarget
+	}
+	if kicad.FootprintLocked(footprint) {
+		return ErrLocked
 	}
 
 	inverse, err := cmd.Apply(footprint)

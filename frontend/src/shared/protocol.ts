@@ -42,7 +42,8 @@ export type NackReason =
   | "stale_version"
   | "unknown_target"
   | "invalid_params"
-  | "rate_limited";
+  | "rate_limited"
+  | "locked";
 
 // action/target_uuid/parameters are populated when the client has no
 // other way to know what actually changed -- concretely, UNDO/REDO's own

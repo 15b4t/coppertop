@@ -279,7 +279,7 @@ v1.0.0 deferred "collaborative multi-user editing locks" to a later phase, but t
 ### 5.5 Mutation Application
 
 1. Client sends an enveloped command (§6.3) carrying its observed `doc_version`.
-2. Server validates: lease held, `target_uuid` present in `Index`, `doc_version` current, parameters in range.
+2. Server validates: lease held, `target_uuid` present in `Index`, target not locked (KiCad's own `(locked)` attribute, checked against the footprint node — `NACK{reason: "locked"}` if set), `doc_version` current, parameters in range.
 3. Server captures the **inverse** command (e.g. prior `(at …)` values), applies the patch to the tree, increments `DocVersion`, pushes the inverse onto `Undo`, clears `Redo`.
 4. Server appends the command to `session_commands` in Postgres **before** replying `ACK`.
 5. Server replies `ACK{seq, doc_version}` and broadcasts `PATCH` to read-only sessions.
@@ -473,7 +473,7 @@ Every client→server frame carries an envelope. v1.0.0 defined no ACK, no error
 | Type | Payload | Meaning |
 | --- | --- | --- |
 | `ACK` | `{seq, doc_version, action?, target_uuid?, parameters?}` | Command applied. The optional fields report what actually changed, in the same shape a `PATCH` would report it to an observer — required for `UNDO`/`REDO`, whose own sender never applied anything optimistically and has no other way to learn the restored `x`/`y`/`angle`; omitted for `MOVE_COMPONENT`/`ROTATE_COMPONENT`/`FLIP_COMPONENT`, whose sender already applied its own result, and for the idempotent-replay-of-an-already-applied-`seq` case, which has nothing new to report. |
-| `NACK` | `{seq, reason, detail}` | Rejected; client rolls back to pre-drag transform. `reason` ∈ `no_write_lease`, `stale_version`, `unknown_target`, `invalid_params`, `rate_limited` |
+| `NACK` | `{seq, reason, detail}` | Rejected; client rolls back to pre-drag transform. `reason` ∈ `no_write_lease`, `stale_version`, `unknown_target`, `invalid_params`, `rate_limited`, `locked` |
 | `PATCH` | `{doc_version, action, target_uuid, parameters}` | Another session mutated the board (read-only viewers) |
 | `RESYNC` | `{doc_version}` + full `BOARD_LOAD` | Client state discarded and rebuilt |
 | `ERROR` | `{code, detail, fatal}` | Session-level failure (parse error, lease lost, internal) |
