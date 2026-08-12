@@ -177,21 +177,45 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	}
 	meta.Zones = zones
 
-	r.send(c, meta)
-	c.SendBinary(view.EncodeBuffer(1, 6, traces))
-	c.SendBinary(view.EncodeBuffer(2, 6, vias))
-	c.SendBinary(view.EncodeBuffer(3, 12, geo.Pads))
-	c.SendBinary(view.EncodeBuffer(4, 5, geo.Silk))
-	c.SendBinary(view.EncodeBuffer(5, 8, arcs))
-	c.SendBinary(view.EncodeBuffer(6, 6, graphics))
+	// Blocking sends, not the fail-fast Send/SendBinary steady-state protocol
+	// traffic uses: BOARD_LOAD_META + one buffer per fixed role + one per
+	// filled zone polygon can easily be 90+ frames for a real board (§6.1),
+	// which routinely exceeds outboundBufferSize well before the write-pump
+	// can drain it -- see Conn.SendBlocking's doc comment. If the connection
+	// dies mid-transfer, each blocking send returns false and the remaining
+	// sends become harmless no-ops (still false), so bail out early instead
+	// of building buffers no one will receive.
+	if !r.sendBlocking(c, meta) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(1, 6, traces)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(2, 6, vias)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(3, 12, geo.Pads)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(4, 5, geo.Silk)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(5, 8, arcs)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(6, 6, graphics)) {
+		return
+	}
 	for i, zp := range zones {
 		if zp.Unfilled {
 			continue
 		}
-		c.SendBinary(view.EncodeBuffer(uint32(zp.BufferID), 2, zonePolys[i].Values))
+		if !c.SendBinaryBlocking(view.EncodeBuffer(uint32(zp.BufferID), 2, zonePolys[i].Values)) {
+			return
+		}
 	}
 
-	r.send(c, map[string]any{"type": "BOARD_LOAD_END", "doc_version": docVersion})
+	r.sendBlocking(c, map[string]any{"type": "BOARD_LOAD_END", "doc_version": docVersion})
 }
 
 func edgeCutsLayer() *string {
@@ -414,4 +438,15 @@ func (r *SessionRouter) send(c *Conn, frame any) {
 		return
 	}
 	c.Send(b)
+}
+
+// sendBlocking is send's counterpart for sendBoardLoad's bulk transfer --
+// see Conn.SendBlocking's doc comment for why BOARD_LOAD can't use the
+// fail-fast send above.
+func (r *SessionRouter) sendBlocking(c *Conn, frame any) bool {
+	b, err := json.Marshal(frame)
+	if err != nil {
+		return false
+	}
+	return c.SendBlocking(b)
 }

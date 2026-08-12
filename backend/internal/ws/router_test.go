@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand"
 	"net/http"
@@ -284,6 +285,76 @@ func TestBoardLoadManifestMatchesBinaryFramesAndZones(t *testing.T) {
 	}
 	if binaryFrames != len(buffers) {
 		t.Errorf("binary frames received = %d, want %d (len(buffers) in the sent manifest)", binaryFrames, len(buffers))
+	}
+}
+
+// TestBoardLoadSurvivesManyZoneBuffersExceedingOutboundCapacity is a
+// regression test for a real bug: sendBoardLoad enqueued BOARD_LOAD_META,
+// one buffer per fixed role, and one per filled zone polygon via the
+// fail-fast Conn.SendBinary (§5.7's "overflow closes with 1013" policy),
+// which is the right policy for steady-state single-frame protocol traffic
+// but wrong for this one-time bulk transfer: a real board's zone count
+// (medium.kicad_pcb has 89 filled_polygon entries) routinely produces more
+// frames than outboundBufferSize (64), so the burst filled the channel
+// before the write-pump could drain it and the connection was closed with
+// 1013 before BOARD_LOAD_END ever arrived -- intermittently, since whether
+// it fit depended on scheduling and how fast the client happened to be
+// draining its socket. This board deliberately has more zones than the
+// channel capacity, and deliberately delays reading at the start to
+// reproduce a slow-draining client, the exact condition that triggered the
+// bug.
+func TestBoardLoadSurvivesManyZoneBuffersExceedingOutboundCapacity(t *testing.T) {
+	const zoneCount = outboundBufferSize + 30
+	var zones strings.Builder
+	for i := 0; i < zoneCount; i++ {
+		fmt.Fprintf(&zones,
+			`(zone (net 1) (net_name "GND") (layer "F.Cu") (filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy %d 0) (xy %d %d))))`,
+			i+1, i+1, i+1)
+	}
+	board := `(kicad_pcb (footprint "R1" (uuid "` + routerTestUUID + `") (at 10 20)) ` + zones.String() + `)`
+	srv := newRouterTestServerWithBoard(t, board)
+	conn := connectClient(t, srv)
+
+	// Don't read anything for a moment: the server sends its whole
+	// BOARD_LOAD burst as fast as it can, and a client that hasn't started
+	// draining yet is exactly the condition (OS socket buffer fills, the
+	// write-pump's WriteMessage call stalls waiting for it to drain, the
+	// outbound channel backs up behind that) that used to trigger the
+	// overflow close.
+	time.Sleep(200 * time.Millisecond)
+
+	readFrame(t, conn) // LEASE
+	meta := readFrame(t, conn)
+	if meta["type"] != "BOARD_LOAD_META" {
+		t.Fatalf("frame type = %v, want BOARD_LOAD_META", meta["type"])
+	}
+	buffers, ok := meta["buffers"].([]any)
+	if !ok || len(buffers) < zoneCount {
+		t.Fatalf("len(buffers) = %d, want at least %d (%d zones + 6 fixed roles)", len(buffers), zoneCount, zoneCount)
+	}
+
+	binaryFrames := 0
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		kind, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage: %v (received %d/%d binary frames before failing -- "+
+				"connection likely closed mid-BOARD_LOAD)", err, binaryFrames, len(buffers))
+		}
+		if kind == websocket.BinaryMessage {
+			binaryFrames++
+			continue
+		}
+		var frame map[string]any
+		if err := json.Unmarshal(msg, &frame); err != nil {
+			t.Fatalf("Unmarshal %q: %v", msg, err)
+		}
+		if frame["type"] == "BOARD_LOAD_END" {
+			break
+		}
+	}
+	if binaryFrames != len(buffers) {
+		t.Errorf("binary frames received = %d, want %d (len(buffers) in the sent manifest) -- BOARD_LOAD was truncated", binaryFrames, len(buffers))
 	}
 }
 

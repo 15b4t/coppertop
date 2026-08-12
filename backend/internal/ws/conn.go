@@ -98,6 +98,41 @@ func (c *Conn) enqueue(kind int, data []byte) {
 	}
 }
 
+// SendBlocking and SendBinaryBlocking are Send/SendBinary's counterparts for
+// BOARD_LOAD's bulk transfer (§6.1), which sends one frame per geometry
+// buffer plus one per filled zone polygon -- for a board with many zone
+// pours this routinely exceeds outboundBufferSize, as ordinary steady-state
+// protocol traffic (one ACK/PATCH at a time) never does. Enqueuing that
+// burst through the fail-fast Send/SendBinary above races the write-pump's
+// drain rate against the producer's enqueue rate: on a real board with
+// dozens of zone buffers, the channel reliably fills before the pump can
+// write even a handful of frames to the socket, closing the connection
+// with 1013 before BOARD_LOAD_END ever arrives -- intermittently, since the
+// exact frame count that fits before overflow depends on scheduling and
+// how fast the socket drains. The bulk transfer isn't a slow/stuck client;
+// it's a large, legitimate, one-time payload, so it should wait for room
+// instead of being treated as backpressure abuse. Blocks until the
+// outbound channel has space or the connection is closing (<-c.done),
+// returning false in the latter case so the caller can stop early rather
+// than queuing more work for a dead connection.
+func (c *Conn) SendBlocking(msg []byte) bool {
+	return c.enqueueBlocking(websocket.TextMessage, msg)
+}
+
+// SendBinaryBlocking is SendBlocking's binary-frame counterpart.
+func (c *Conn) SendBinaryBlocking(msg []byte) bool {
+	return c.enqueueBlocking(websocket.BinaryMessage, msg)
+}
+
+func (c *Conn) enqueueBlocking(kind int, data []byte) bool {
+	select {
+	case c.outbound <- wireMessage{kind: kind, data: data}:
+		return true
+	case <-c.done:
+		return false
+	}
+}
+
 // Close closes the connection cleanly, e.g. on server shutdown.
 func (c *Conn) Close() {
 	c.closeDone()
@@ -143,6 +178,12 @@ func (c *Conn) writePump() {
 	defer func() {
 		ticker.Stop()
 		_ = c.ws.Close()
+		// Closes done on every exit path, not just the overflow case (which
+		// already calls closeDone itself) -- a plain write failure (e.g. the
+		// client vanished mid-BOARD_LOAD) must also unblock anything waiting
+		// in enqueueBlocking on this connection, or that goroutine leaks
+		// forever waiting for outbound channel space that will never open up.
+		c.closeDone()
 	}()
 
 	for {
