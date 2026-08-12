@@ -89,9 +89,12 @@ make verify
 - Commit messages are **one line**, no body, no trailing blank-line footers.
 - Never append a Claude/AI attribution banner (e.g. "Generated with Claude Code",
   "Co-Authored-By: Claude") to commit messages in this repository.
-- **Work on a branch, open a PR into `main`** — don't push directly to `main`. See
-  `CONTRIBUTING.md` for the full branching/PR workflow, coding standards, and what CI checks.
-  `main` must always pass `make verify`.
+- **Interim workflow (current, supersedes CONTRIBUTING.md's PR requirement until stated
+  otherwise): short-lived branch, then merge to `main` via rebase, no PR.** Branch off `main`
+  (`<type>/<short-description>`, per CONTRIBUTING.md's naming convention), run `make verify` on the
+  branch, rebase it onto latest `main`, then fast-forward `main` to the rebased branch tip (`git
+  merge --ff-only`) — not squash-and-merge, not a PR. Delete the branch after merging. `main` must
+  always pass `make verify` at every commit, same as before.
 
 ## Backend conventions
 
