@@ -400,7 +400,12 @@ func TestT7SecondSessionReadOnlyReceivesPatch(t *testing.T) {
 
 // TestT8StaleDocVersionProducesResync is the blocking test (§6.4 T-8):
 // reconnecting (or just drifting) with a stale doc_version produces
-// NACK{stale_version} + RESYNC, not silent divergence.
+// NACK{stale_version} + RESYNC, not silent divergence. Also a regression
+// test for a real gap: RESYNC used to be sent alone, with no follow-up
+// BOARD_LOAD, leaving the client stuck with no way to actually recover the
+// state RESYNC promised (§6.6: "Client state discarded and rebuilt") --
+// this asserts a real BOARD_LOAD_META/buffers/BOARD_LOAD_END sequence
+// actually follows, carrying the session's current (not stale) doc_version.
 func TestT8StaleDocVersionProducesResync(t *testing.T) {
 	srv := newRouterTestServer(t)
 	writer := connectClient(t, srv)
@@ -416,6 +421,15 @@ func TestT8StaleDocVersionProducesResync(t *testing.T) {
 	if resync["type"] != "RESYNC" {
 		t.Fatalf("second frame = %v, want RESYNC", resync)
 	}
+	if resync["doc_version"] != float64(0) {
+		t.Errorf("resync doc_version = %v, want 0 (the session's real current version)", resync["doc_version"])
+	}
+
+	meta := readFrame(t, writer)
+	if meta["type"] != "BOARD_LOAD_META" {
+		t.Fatalf("frame after RESYNC = %v, want BOARD_LOAD_META", meta["type"])
+	}
+	drainBoardLoad(t, writer) // consumes the binary buffers + BOARD_LOAD_END without error
 }
 
 func TestApplyThenIdempotentReplay(t *testing.T) {

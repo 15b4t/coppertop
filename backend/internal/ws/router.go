@@ -56,11 +56,6 @@ type connState struct {
 // connection's lifetime. A reconnect is a fresh Conn (fresh ID, §5.4) with
 // no memory of the old one's seq history; this project hasn't designed a
 // reconnect-spanning client identity to fix that yet.
-//
-// Also not yet wired: the RESYNC control frame this router sends on a
-// stale doc_version carries no accompanying BOARD_LOAD payload, because
-// internal/view's projection isn't built yet. The caller is expected to
-// follow up with a real BOARD_LOAD once that exists.
 type SessionRouter struct {
 	ProjectID string
 	LeaseTTL  time.Duration
@@ -257,6 +252,23 @@ func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelop
 		return
 	}
 
+	// resync, if true, means the locked section below hit a stale
+	// doc_version and already sent NACK+RESYNC; the actual BOARD_LOAD that
+	// RESYNC promises (§6.6: "Client state discarded and rebuilt") must be
+	// sent here, after r.mu is released -- sendBoardLoad takes r.mu itself
+	// (it's normally called from Attach, which isn't holding it either),
+	// so calling it from inside handleEnvelopeLocked's own locked section
+	// would deadlock on a plain sync.Mutex.
+	resync, writable := r.handleEnvelopeLocked(ctx, c, env, st)
+	if resync {
+		r.sendBoardLoad(c, writable)
+	}
+}
+
+// handleEnvelopeLocked does the actual state-checking/mutating work under
+// r.mu and returns whether the caller must follow up with sendBoardLoad
+// once the lock is released (see HandleEnvelope's doc comment).
+func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env Envelope, st *connState) (resync, writable bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -265,29 +277,30 @@ func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelop
 		// already has the resulting state from the first time this seq
 		// was processed, so there's nothing new to report.
 		r.sendAck(c, env.Seq, "", "", nil)
-		return
+		return false, false
 	}
 
 	if !st.writable {
 		r.sendNack(c, env.Seq, NackNoWriteLease, "")
-		return
+		return false, false
 	}
 	if env.DocVersion != r.sess.DocVersion {
 		r.sendNack(c, env.Seq, NackStaleVersion, "")
 		r.send(c, ResyncFrame{Type: "RESYNC", DocVersion: r.sess.DocVersion})
-		return
+		return true, st.writable
 	}
 
 	resolved, err := r.applyLocked(ctx, env)
 	if err != nil {
 		st.lastSeq = env.Seq
 		r.nackForError(c, env.Seq, err)
-		return
+		return false, false
 	}
 	st.lastSeq = env.Seq
 
 	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters)
 	r.broadcastPatchLocked(c, resolved)
+	return false, false
 }
 
 // applyLocked applies env to the session and appends it to the log before
