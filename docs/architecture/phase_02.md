@@ -175,7 +175,19 @@ question, not a decided one. Resolve before R-DAT-2's scope is finalized for thi
 
 ## Δ3. `kicad-cli` Sandbox / Batch Tooling
 
-New component, `internal/batch` (name provisional): the single boundary R-ADP-3 requires all
+**Partially implemented, 2026-08-13.** `internal/batch` (name is no longer provisional) implements
+the worker-pool/scratch-directory/timeout-with-process-group-kill design below and the
+version-capability model (`batch.KiCadBuild`), wired to one real, end-to-end-tested REST endpoint
+(`GET /api/projects/{id}/export/svg`, `cmd/server/export.go`). Verified against the real installed
+KiCad 7.0.11: `pcb_export_svg`/`pcb_export_gerbers`/`pcb_export_drill` all work end to end against
+`medium.kicad_pcb` (the corpus tier 7.0.11 can open). **Still not possible**: DRC/ERC (OQ-15 remains
+open -- no second, newer KiCad build is installed in this dev environment yet) and `sch export`
+operations (no `.kicad_sch` corpus file exists until Phase 3's format spike). Process isolation is
+process-level only in this dev environment (a private scratch directory + a `ulimit -v` memory
+bound) -- no container/VM sandboxing, since neither root nor Docker is available here; a real
+deployment should add that layer, not rely on this package's own isolation as sufficient alone.
+
+New component, `internal/batch`: the single boundary R-ADP-3 requires all
 `kicad-cli` invocation to live behind.
 
 **Critical finding, verified 2026-08-14, that changes this section's risk profile materially:
