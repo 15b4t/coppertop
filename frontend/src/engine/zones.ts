@@ -1,7 +1,7 @@
 /**
  * Chunked earcut triangulation of zone fill polygons at hydrate (§4.5).
  *
- * OQ-4 (docs/architecture_phase_01.md §11, how KiCad represents fill
+ * OQ-4 (docs/plan/phase_01.md §11, how KiCad represents fill
  * holes) is resolved: neither real corpus board ever nests a hole ring
  * inside one filled_polygon (backend/internal/view.ZoneFills's doc
  * comment), so holeIndices is always empty in practice -- the contract

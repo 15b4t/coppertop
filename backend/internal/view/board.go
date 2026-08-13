@@ -1,6 +1,6 @@
 // Package view projects the lossless AST into the flat view model streamed
 // to the frontend: the BOARD_LOAD_META JSON frame plus binary geometry
-// buffers. See docs/architecture_phase_01.md §4 and §6.1-§6.3.
+// buffers. See docs/architecture/phase_01.md §4 and §6.1-§6.3.
 package view
 
 // BufferRole is the closed set of geometry buffer roles (§6.3). Stride is

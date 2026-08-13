@@ -84,7 +84,7 @@ a direct push to `main`.
 2. **Commit as you go**, following the commit message rules above. Run `make verify` locally
    before pushing — CI will catch it either way, but don't rely on CI to find a `gofmt` diff.
 3. **Open a PR into `main`.** Describe *why*, not just what changed — link the spec section or
-   `docs/architecture_phase_01.md` OQ it resolves if relevant. State which tests you ran, per
+   the relevant phase's `docs/plan/phase_0N.md` OQ it resolves if relevant. State which tests you ran, per
    CLAUDE.md's "Definition of done" — a PR description that just says "should work" isn't enough
    for this project's own stated standard.
 4. **CI must be green.** The `verify` GitHub Actions workflow runs the same `make verify` as

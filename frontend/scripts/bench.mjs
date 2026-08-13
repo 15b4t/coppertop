@@ -15,12 +15,12 @@ if (boards.length === 0) {
     "SKIPPED: no benchmark corpus in backend/testdata/boards (see its README).",
   );
   console.log(
-    "The §4.6 performance gates cannot run until real boards are sourced and pinned.",
+    "The docs/plan/phase_01.md §10.3 performance gates cannot run until real boards are sourced and pinned.",
   );
   process.exit(0);
 }
 
-// PARTIAL, not a full §4.6 pass: the client render-path gates in that
+// PARTIAL, not a full docs/plan/phase_01.md §10.3 pass: the client render-path gates in that
 // table (time to first paint, sustained frame time, drag frame time,
 // browser heap) need a real browser with a GPU/WebGL context to measure
 // honestly. This sandboxed environment has neither, and simulating those
@@ -37,8 +37,8 @@ if (boards.length === 0) {
 console.log(`PARTIAL: corpus present (${boards.join(", ")}).`);
 console.log("Backend parse/serialize throughput: see `go test ./internal/kicad -bench=. -benchmem`.");
 console.log(
-  "Client render-path gates (§4.6 first paint / frame time / heap) are NOT measured -- " +
+  "Client render-path gates (docs/plan/phase_01.md §10.3 first paint / frame time / heap) are NOT measured -- " +
     "no browser/GPU available in this environment. Verify manually with a real browser " +
-    "before relying on this as a §4.6 pass.",
+    "before relying on this as a docs/plan/phase_01.md §10.3 pass.",
 );
 process.exit(0);

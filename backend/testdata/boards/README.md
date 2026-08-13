@@ -1,6 +1,6 @@
 # Benchmark corpus
 
-Per `docs/architecture_phase_01.md` §10.1, three real `.kicad_pcb` files belong here, pinned by
+Per `docs/plan/phase_01.md` §10.1, three real `.kicad_pcb` files belong here, pinned by
 SHA-256, one per tier:
 
 | Tier     | Target shape                                                             |

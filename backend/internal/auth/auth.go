@@ -1,11 +1,14 @@
 // Package auth is a Phase 1 stub, not a design to build on: a single fixed
 // dev user, authenticated by a shared API key, standing in for the real
 // session authentication and per-project membership that §7.3
-// (docs/architecture_phase_01.md) assumes exist but never designs. It
+// (docs/architecture/phase_01.md) assumes exist but never designs. It
 // exists so the WS-upgrade authorization step and project ownership checks
 // have something real to call, letting the lease/session/protocol work be
 // built and tested end-to-end. Replacing this with real auth is an
-// explicit, tracked follow-up, not an afterthought.
+// explicit, tracked follow-up, not an afterthought -- it is Phase 2's R-ACC
+// requirements (docs/plan/phase_02.md §5.5), not yet implemented as of this
+// comment. The interface shape here (FromRequest/FromWSRequest, Owns)
+// is what a real implementation needs to preserve.
 package auth
 
 import (

@@ -275,7 +275,7 @@ export function parseArcs(buf: DecodedBuffer): CopperArc[] {
 /** Bakes the board outline (Edge.Cuts) as plain line segments, in KiCad's
  * real Edge_Cuts color (theme.ts) -- the "graphics" buffer already carries
  * pre-flattened chords for its kind=2 records (see
- * docs/architecture_phase_01.md §6.3), so no client-side flattening is
+ * docs/architecture/phase_01.md §6.3), so no client-side flattening is
  * needed here. */
 export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_THEME.edgeCuts): Graphics {
   const g = new Graphics();

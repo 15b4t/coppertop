@@ -1,6 +1,6 @@
 // Wire contracts shared between src/engine and src/ui. Mirrors the Go
 // structs in backend/internal/ws/envelope.go and backend/internal/view/board.go.
-// See docs/architecture_phase_01.md §6. Changing any of these requires the
+// See docs/architecture/phase_01.md §6. Changing any of these requires the
 // Go encoder, this file, and a test to change together (CLAUDE.md "Protocol
 // changes").
 

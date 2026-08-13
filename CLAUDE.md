@@ -9,17 +9,30 @@ syntax tree, streams a flat view model over WebSockets, and a pure-TypeScript Pi
 it at 60fps and lets the user move, rotate and flip footprints. Edits are applied as coordinate
 patches to the tree and written to a new file revision.
 
-Authoritative spec: `docs/architecture_phase_01.md`. This file is the operating manual; the spec
-is the contract. If they disagree, the spec wins and this file needs fixing.
+Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents — `docs/architecture/phase_0N.md`
+(mechanism: data structures, protocols, algorithms) and `docs/plan/phase_0N.md` (goals, requirements,
+success criteria, open questions). These are the contract; if this file disagrees with them, they
+win and this file needs fixing.
 
-**Current phase: Phase 1.** The project's central risk is silently corrupting a user's board file.
-Correctness beats features, always.
+**Current implementation phase: Phase 1, complete.** Phase 2 (`docs/plan/phase_02.md` /
+`docs/architecture/phase_02.md`) and later phases are **planned, not implemented** — nothing past
+Phase 1's four-command scope exists in the codebase yet. Do not treat a later phase's plan document
+as already built. The project's central risk remains silently corrupting a user's board file.
+Correctness beats features, always, in every phase.
+
+**The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning
+section). KiCad feature parity is explicitly not the goal in any phase; do not add scope on that
+basis alone.
 
 ## Non-negotiables
 
 Violating any of these should fail review regardless of how well the code works.
 
-1. **No Rust, no WASM, no C++ bindings, no cgo.** Pure Go backend, pure TS/React frontend.
+1. **No Rust, no WASM, no C++ bindings, no cgo.** Pure Go backend, pure TS/React frontend. This
+   does **not** prohibit invoking `kicad-cli` as an arm's-length OS subprocess (Phase 2 onward,
+   `docs/architecture/phase_02.md` Δ3) — exec-and-wait is not a binding or a cgo link. It does
+   prohibit linking any C++ library into the Go binary, or compiling anything to WASM for either
+   side.
 2. **Never overwrite the uploaded source file.** Saving writes `rev_{n}.kicad_pcb` via
    temp-file + fsync + rename, then re-parses and verifies. Source storage is read-only.
 3. **UUID is identity. `ref` is a label.** Reference designators are not unique (`REF**`,
@@ -32,8 +45,11 @@ Violating any of these should fail review regardless of how well the code works.
 6. **Every WS message carries the envelope** (`seq`, `doc_version`). No bare command frames.
 7. **No React re-render inside the render loop.** The engine owns the canvas; React owns the DOM
    shell; they talk via the event bus at ≤10Hz.
-8. **Scope is four commands:** `MOVE_COMPONENT`, `ROTATE_COMPONENT`, `FLIP_COMPONENT`,
-   `UNDO`/`REDO`. See "Scope guard" below.
+8. **Phase 1's implemented scope is four commands:** `MOVE_COMPONENT`, `ROTATE_COMPONENT`,
+   `FLIP_COMPONENT`, `UNDO`/`REDO`. This is closed and done. Later phases add real, planned scope
+   on top of it (object creation/deletion, schematic editing, live DRC, manufacturing export —
+   `docs/ROADMAP.md`) — "scope is four commands" describes what's *built*, not a permanent ceiling
+   on what's *planned*. See "Scope guard" below for what that means for any given task.
 
 ## Layout
 
@@ -56,7 +72,9 @@ Violating any of these should fail review regardless of how well the code works.
   src/ui/                React + Tailwind shell. No PixiJS imports.
   src/shared/            protocol types shared by both
 /docs
-  architecture_phase_01.md
+  ROADMAP.md                 multi-phase index; start here
+  architecture/phase_0N.md   mechanism per phase (delta docs from phase_02 onward)
+  plan/phase_0N.md           goals/requirements/open-questions per phase (self-contained)
 /tmp/                        scratch/temporary files (gitignored). Use this for anything
                               transient during work on this project -- notes, one-off scripts,
                               downloaded artifacts -- rather than the OS temp dir or the repo root.
@@ -77,7 +95,7 @@ golangci-lint run
 # frontend
 cd frontend
 pnpm test
-pnpm bench                          # §4.6 performance gates against testdata/boards
+pnpm bench                          # docs/plan/phase_01.md §10.3 performance gates against testdata/boards
 pnpm lint && pnpm typecheck
 
 # full gate — run before claiming any task is done
@@ -141,18 +159,32 @@ the fastest way to desync the canvas from the AST.
 
 ## Scope guard
 
-The Phase 1 mutation set is closed. If a task implies creating or deleting objects, editing traces,
-zones or text, DRC, `kicad-cli` at runtime, schematics, LLM integration, or real multi-user
-collaboration — **stop and say so** rather than implementing it. Phase 1 concurrency is a
-single-writer lease with read-only observers, not CRDTs.
+The Phase 1 mutation set is closed and implemented. Object creation/deletion, `kicad-cli`/DRC,
+schematics, and live routing are now **planned** (Phase 2 onward, `docs/ROADMAP.md`) but **not yet
+implemented** — a plan document existing is not the same as a green light to start building it
+against `main`. If a task implies any of that scope:
 
-Non-goals are listed in spec §9. "It's only a small addition" is how a placement editor becomes an
-unfinished PCB editor.
+1. Check whether it's covered by an existing phase plan (`docs/plan/phase_0N.md`). If not, **stop
+   and say so** rather than improvising scope no document describes.
+2. If it is covered, check whether the phases it depends on are actually done (`docs/ROADMAP.md`'s
+   table) — e.g. don't start Phase 4 routing work before Phase 2's object lifecycle protocol and
+   tier-2 latency spike exist. If a prerequisite phase isn't done, **stop and say so.**
+3. Real multi-user collaboration (CRDTs, concurrent editing) stays out of scope through every
+   currently-planned phase (D-7, `docs/plan/phase_02.md`) — this one has no future phase that lifts
+   it, unlike the others above.
+
+Each phase's own Non-Goals section (its plan document's final numbered section) is the authoritative
+list for that phase. "It's only a small addition" is how a placement editor becomes an unfinished
+PCB editor — this applies within a phase too, not just across the Phase-1 boundary.
 
 ## Do not guess file-format facts
 
-`docs/architecture_phase_01.md` §11 lists six open questions, four of which are unresolved KiCad file-format
-details (version integers, zone fill hole representation, whitespace determinism, corpus files).
+`docs/plan/phase_01.md` §11 lists Phase 1's open questions (mostly resolved now); every later
+phase's own plan document has its own §-numbered open-questions section in the same spirit
+(e.g. `docs/plan/phase_02.md` §6). Unresolved KiCad file-format details (version integers, zone
+fill hole representation, whitespace determinism, corpus files, and now — as of Phase 2 onward —
+node-insertion order on creation and `.kicad_sch` schema facts) follow the same rule below
+regardless of which phase's document they live in.
 
 **Do not write a plausible-looking value into the code or spec for any of these.** Verify against a
 real file in `testdata/boards/`, cite what you checked, or leave a `// OQ-N:` marker and raise it.
@@ -178,6 +210,8 @@ These were all in v1.0.0 of the spec. Don't reintroduce them.
 ## Definition of done
 
 A task is not done until: `make verify` passes; blocking tests T-1..T-3 and T-5..T-13 pass; the
-§4.6 performance gates hold on the `large` board if the change touches the render path; and any new
-protocol surface is documented on both sides. State which tests you ran. Do not report success on
-the basis of code reading alone.
+performance gates (`docs/plan/phase_01.md` §10.3) hold on the `large` board if the change touches
+the render path; and any new protocol surface is documented on both sides. State which tests you
+ran. Do not report success on the basis of code reading alone. This applies to every phase, not
+just Phase 1 — each phase's plan document's own success criteria and exit gate are the equivalent
+bar for that phase's work.

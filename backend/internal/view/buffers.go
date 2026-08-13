@@ -135,7 +135,7 @@ func Arcs(root *kicad.Node) []float32 {
 // record. The "arcs" buffer (Arcs, above) is reserved for copper trace
 // arcs, which the client genuinely does need full curvature for (re-baking
 // after a drag, live re-triangulation) -- Edge.Cuts never moves, so
-// pre-flattening it costs nothing. docs/architecture_phase_01.md should be
+// pre-flattening it costs nothing. docs/architecture/phase_01.md should be
 // updated to state this explicitly; tracked as a doc-only follow-up.
 //
 // Verified against real corpus content: both small.kicad_pcb and

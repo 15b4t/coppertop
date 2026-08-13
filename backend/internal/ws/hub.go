@@ -1,6 +1,6 @@
 // Package ws implements the WebSocket session hub: one write-pump goroutine
 // per connection, the read-pump, and the envelope codec. See
-// docs/architecture_phase_01.md §5.7 and §6 for the wire contract.
+// docs/architecture/phase_01.md §5.7 and §6 for the wire contract.
 package ws
 
 import (

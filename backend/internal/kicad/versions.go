@@ -1,7 +1,7 @@
 package kicad
 
 // SupportedVersions is the explicit allowlist of (version ...) integers this
-// backend accepts for write access. Per OQ-2 (docs/architecture_phase_01.md
+// backend accepts for write access. Per OQ-2 (docs/plan/phase_01.md
 // §11), every entry here must be confirmed against a real exported file,
 // never recalled from memory:
 //

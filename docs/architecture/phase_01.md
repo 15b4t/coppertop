@@ -1,47 +1,31 @@
-# Phase 1 Architecture Specification
+# Phase 1 Architecture — Ingestion & Placement Editing MVP
 
 **Project:** AI-Native PCB Engineering Platform
 
-**Document:** Phase 1 Architecture Specification — Ingestion & Placement Editing MVP
+**Document:** Phase 1 Architecture (the *how*) — split from the original combined spec
 
-**Version:** v0.2.0 (draft)
+**Version:** v0.3.0
 
-**Status:** Draft for Review — supersedes v1.0.0
+**Status:** Implemented. This document now describes the system as built, not a proposal.
 
-**Changelog vs v1.0.0:** identity switched from `ref` to UUID; full protocol envelope added (seq / doc_version / ACK / NACK / RESYNC / undo); single-writer lease and command log added; rendering batching contradiction resolved; numeric acceptance gates added; AST node struct redefined for byte-exact round-trip; geometry contract extended (board outline, arcs, text, drills, layer sets, back-side mirroring, pad numbers); binary transport for bulk geometry; ingest hardening; non-destructive versioned save; scope renamed from "Editing" to "Placement Editing".
+**Split note (v0.3.0):** This document was originally `docs/architecture_phase_01.md`, which mixed
+architecture (how the system is built) with plan (what it must achieve and why). It has been split
+in two:
 
----
+* **This file** — mechanism only: data structures, protocols, algorithms, component boundaries.
+* [`docs/plan/phase_01.md`](../plan/phase_01.md) — goals, scope, requirements, non-goals, the
+  verification plan and test matrix, performance gates, and open questions.
 
-## 1. Executive Summary & Core Principles
+**Section numbers are preserved from the original combined document** (§2 through §8) specifically
+so that every existing code comment citing e.g. `docs/architecture_phase_01.md §5.2` remains valid
+with only the path changed, not the section number. §1, §9, §10, §11 and the roadmap appendix moved
+to the plan document under the same numbers; §4.6 (Performance Acceptance Gates) moved there too,
+folded into §10 as §10.3, since gate *numbers* are a plan/verification concern even though the
+mechanisms that must satisfy them live here. §6.4 (Round-Trip Guarantee) was removed as pure
+duplication of the plan document's §10.2 test matrix — nothing in the codebase cited it directly by
+section number, so nothing breaks.
 
-Phase 1 establishes the rendering, state synchronization, and interaction engine required to run a PCB **placement editor** in a browser. Before introducing AI agents, headless execution workers, or multi-EDA graph models, the system must reliably parse, render, and modify physical board layouts in real time — and prove, by test, that it never corrupts a file.
-
-### 1.1 The Objective
-
-Upload a `.kicad_pcb` file, parse its geometry on a Go backend, stream a lightweight view payload over WebSockets, render the layout at 60fps using WebGL in the browser, allow component selection / translation / rotation / flip with undo, and write the updated layout to a **new** valid `.kicad_pcb` revision with zero data loss.
-
-### 1.2 Scope Naming (explicit)
-
-Phase 1 is a **placement editor**, not a general PCB editor. The complete Phase 1 mutation set is:
-
-* `MOVE_COMPONENT`
-* `ROTATE_COMPONENT`
-* `FLIP_COMPONENT`
-* `UNDO` / `REDO`
-
-Trace editing, adding or deleting objects, zone editing, and text editing are out of scope (§9). Any request framed as "the editor should be able to…" outside this list is Phase 2+ scope, by definition of this section.
-
-### 1.3 Non-Negotiable Engineering Constraints
-
-1. **Zero High-Complexity Tooling:** No Rust, no WebAssembly (WASM), and no C++ bindings.
-2. **Strict Stack Isolation:**
-   * **Backend:** Pure Go (parsing, WebSockets, state holding).
-   * **Frontend UI:** React + Tailwind CSS (toolbars, layer controls, property sidebars).
-   * **Frontend Canvas:** Pure TypeScript + PixiJS (direct WebGL loop; zero React reconciliation inside the render loop).
-3. **No Heavy Worker Infrastructure in Phase 1:** No Docker job runners, no `kicad-cli` execution, no Redis queues.
-4. **AST Patch Method:** Parse the file into a lossless syntax tree, project a flat view model to the frontend, and apply coordinate patches to the tree on save.
-5. **Non-Destructive Persistence:** The uploaded source file is immutable. Saving always writes a new revision (§7.4).
-6. **Correctness Over Features:** A failed byte-exact round-trip test (§6.4) blocks release. Missing features do not.
+For the overall multi-phase roadmap, start at [`docs/ROADMAP.md`](../ROADMAP.md).
 
 ---
 
@@ -108,9 +92,13 @@ Trace editing, adding or deleting objects, zone editing, and text editing are ou
 
 ### 4.1 React / PixiJS Lifecycle Isolation
 
-React owns the DOM shell. The engine owns the canvas. They communicate through an event bus, never through render-loop-coupled props.
+React owns the DOM shell. The engine owns the canvas. They communicate through an event bus, never
+through render-loop-coupled props.
 
-Two failure modes the v1.0.0 snippet contained, now fixed: (a) mutating a ref does not trigger a re-render, so passing `engineRef.current` as a prop delivered `null` forever and every sidebar control was dead; (b) cleanup did not null the ref, so React 18 StrictMode's mount→unmount→mount cycle left the app holding a destroyed engine.
+Two failure modes an earlier draft's code snippet contained, now fixed: (a) mutating a ref does not
+trigger a re-render, so passing `engineRef.current` as a prop delivered `null` forever and every
+sidebar control was dead; (b) cleanup did not null the ref, so React 18 StrictMode's
+mount→unmount→mount cycle left the app holding a destroyed engine.
 
 ```tsx
 export const PCBEditor: React.FC<{ projectId: string }> = ({ projectId }) => {
@@ -151,11 +139,9 @@ export const PCBEditor: React.FC<{ projectId: string }> = ({ projectId }) => {
 
 ### 4.2 Rendering Strategy — Static Bake + Drag Lift
 
-v1.0.0 specified both "one `Graphics` per layer to minimize draw calls" and "every footprint is a `Container`". These are mutually exclusive, because pads are simultaneously layer content and footprint content; the second strategy would produce 2000+ non-batchable containers on a large board and eliminate the batching benefit entirely. Resolution:
-
 **Steady state (bake):**
 
-* One `PixiJS.Graphics` per layer (`F.Cu`, `B.Cu`, `F.SilkS`, `Edge.Cuts`, …) containing **all** traces, vias, pads and silk geometry for that layer, in **world coordinates**, pre-transformed server-side-adjacent at hydrate.
+* One `PixiJS.Graphics` per layer (`F.Cu`, `B.Cu`, `F.SilkS`, `Edge.Cuts`, …) containing **all** traces, vias, pads and silk geometry for that layer, in **world coordinates**, pre-transformed at hydrate.
 * Zones are separate `PixiJS.Mesh` objects per layer (§4.5).
 * No per-footprint display object exists in steady state.
 
@@ -163,7 +149,7 @@ v1.0.0 specified both "one `Graphics` per layer to minimize draw calls" and "eve
 
 1. On `pointerdown` over a footprint, the engine **lifts** it: its geometry is removed from the baked layer buffers (indices are known from the hydrate-time index map) and re-emitted into a temporary `HotContainer` in local coordinates.
 2. `pointermove` updates only `hot.position` / `hot.rotation`. No geometry is recomputed.
-3. On `pointerup`, the engine snaps (§4.4), sends the mutation (§6.3), and on `ACK` **re-bakes** the footprint into its layer buffers and clears the `HotContainer`.
+3. On `pointerup`, the engine snaps (§4.4), sends the mutation (§6.5), and on `ACK` **re-bakes** the footprint into its layer buffers and clears the `HotContainer`.
 
 Only the selected footprint is ever a container. Multi-select drag lifts all selected footprints into one `HotContainer`.
 
@@ -173,7 +159,7 @@ Only the selected footprint is ever a container. Multi-select drag lifts all sel
 
 PixiJS interaction is disabled on all children (`eventMode = 'none'`). The engine performs its own hit testing:
 
-* At hydrate, build a uniform spatial grid (bucket size ≈ 5mm, tuned against the benchmark corpus) over footprint bounding boxes. Bounding box = courtyard if present, else pad + silk extents.
+* At hydrate, build a uniform spatial grid (bucket size ≈ 5mm, tuned against the benchmark corpus) over footprint bounding boxes. Bounding box = courtyard if present, else pad + silk extents, **recomputed from live geometry on every rebake**, not cached from `BOARD_LOAD` time — a footprint's hit box must track wherever it actually is after a move.
 * `pointerdown` → grid bucket lookup → candidate list → precise test against pad rects only.
 * Ties (overlapping bboxes) resolve to the smallest-area candidate, then to the top-most layer.
 * Target: hit test ≤ 1ms at p99 on the large benchmark board.
@@ -188,27 +174,9 @@ PixiJS interaction is disabled on all children (`eventMode = 'none'`). The engin
 ### 4.5 Zone Triangulation
 
 * The server sends zone **fill** geometry (KiCad's `filled_polygon`), not zone outlines — thermal reliefs and clearances are already resolved in the fill, so the client never computes clearance.
-* Polygons arrive as a flat vertex buffer plus a `hole_indices` array in exactly the form `earcut` requires (`earcut(vertices, holeIndices, 2)`) — concatenated rings with hole ring start-indices, **not** a parallel `holes` list as in v1.0.0.
-* Triangulation runs once at hydrate on the client, chunked across frames (≤4ms per chunk) so the first paint is not blocked.
-* Zone fills render as `PixiJS.Mesh` with a flat tint per net.
-
-### 4.6 Performance Acceptance Gates
-
-Measured on the benchmark corpus (§10.1), reference hardware: Apple M-series laptop and a mid-range x86 laptop with integrated graphics, Chrome stable, 1080p viewport.
-
-| Metric | Small board | Large board |
-| --- | --- | --- |
-| Footprints | ~50 | ~2,000 |
-| Trace segments | ~2k | ≤ 200k |
-| Zone triangles | ~10k | ≤ 400k |
-| Payload size (compressed) | — | ≤ 8 MB |
-| Time to first paint | ≤ 300ms | ≤ 1.5s |
-| Time to interactive (post-triangulation) | ≤ 500ms | ≤ 3.0s |
-| Sustained pan/zoom frame time | ≤ 8ms | ≤ 16ms |
-| Drag frame time | ≤ 8ms | ≤ 8ms |
-| Browser heap after hydrate | — | ≤ 400 MB |
-
-"60fps" without a stated board size is not a testable claim. These numbers are the gate; if the large board misses, the fix is scoped in Phase 1, not deferred.
+* Polygons arrive as a flat vertex buffer plus a `hole_indices` array in exactly the form `earcut` requires (`earcut(vertices, holeIndices, 2)`) — concatenated rings with hole ring start-indices.
+* Triangulation runs once at hydrate on the client, chunked across frames (target ≤4ms per chunk) so the first paint is not blocked, rendering as `PixiJS.Mesh` (one draw call per layer) rather than per-triangle `Graphics` draws. **Implementation note (added post-hydrate, 2026-08-12):** the chunked scheduler (`zones.ts`'s `runChunked`) existed and was tested well before it was actually wired into the render path (`engine.ts`'s `rebake()`) — it had no board large enough to expose the gap until the `large` benchmark tier was sourced. `bakeZoneFillsChunked` is fire-and-forget from `rebake()`: it does not block the synchronous portion of the bake (traces/vias/pads/silk/outline), so first paint of the board's structure can complete before zone fills finish streaming in.
+* Zone fills render with a flat tint per net.
 
 ---
 
@@ -232,7 +200,7 @@ type Session struct {
 
 ### 5.2 Lossless Syntax Tree
 
-v1.0.0's `{Type, Value, Children}` cannot represent an S-expression faithfully: it conflates atoms with lists (there is nowhere for the three atoms of `(at 10 20 90)` to live), discards whether a string was quoted, discards KiCad's escaping, and — because coordinates round-trip through `float64` — reformats every number in the file. The last point does not break KiCad's parser but produces a whole-file diff on every save, which is the single most common complaint about third-party KiCad tooling.
+A naive `{Type, Value, Children}` tree cannot represent an S-expression faithfully: it conflates atoms with lists (there is nowhere for the three atoms of `(at 10 20 90)` to live), discards whether a string was quoted, discards KiCad's escaping, and — if coordinates round-trip through `float64` unconditionally — reformats every number in the file. That last point does not break KiCad's parser but produces a whole-file diff on every save, which is the single most common complaint about third-party KiCad tooling.
 
 ```go
 type Kind uint8
@@ -246,6 +214,8 @@ type Node struct {
     Kind     Kind
     Raw      string  // KindAtom only: EXACT source text, including quotes and escapes
     Children []*Node // KindList only
+    Leading  string  // raw bytes immediately before this node (whitespace)
+    Trailing string  // KindList only: raw bytes between last child and ")"
 }
 
 // Head returns the first child's raw text for a list, e.g. "footprint", "at", "pad".
@@ -256,29 +226,29 @@ func (n *Node) Head() string { /* ... */ }
 
 * Atoms are stored as raw source strings. Numbers are parsed to `float64` **only** for nodes the system mutates, and re-serialized with KiCad's own formatting rules (§5.5).
 * Unrecognized nodes are preserved verbatim, including child order.
-* Comments and whitespace: KiCad's writer output is deterministic, so the serializer reproduces its formatting rules rather than storing original whitespace. **Verification is by test (§6.4), not by assumption** — if byte-exactness fails on the corpus, the parser retains original inter-token whitespace as a fallback. This is tracked as OQ-1 (§11).
+* Whitespace: every byte of whitespace in the original file is captured on some node's `Leading` (or a list's `Trailing`), so serializing an untouched subtree plays those bytes back verbatim — this is what makes byte-exact round-trip achievable without reconstructing KiCad's pretty-printing rules from scratch. (Resolves OQ-1 from the plan document: original whitespace is retained, not reformatted from rules.)
 
 ### 5.3 Identity: UUID, Not Ref
 
-Reference designators are **not** unique in a `.kicad_pcb`: unannotated footprints are `REF**`, and duplicates are legal. v1.0.0 keyed both the payload dictionary and mutation targeting on `ref`, which silently drops colliding footprints and makes `MOVE_COMPONENT REF**` target whichever node the tree walk finds first.
+Reference designators are **not** unique in a `.kicad_pcb`: unannotated footprints are `REF**`, and duplicates are legal. Keying the payload dictionary or mutation targeting on `ref` silently drops colliding footprints and makes `MOVE_COMPONENT REF**` target whichever node a tree walk finds first.
 
-* Every footprint's `(uuid …)` is the wire identity across the entire system: payload keys, mutation `target_uuid`, command log, selection state.
+* Every footprint's `(uuid …)` (or, on KiCad-7-era files, `(tstamp …)` — no `(uuid …)` node exists at all on those; both are handled, verified against real corpus files, not assumed) is the wire identity across the entire system: payload keys, mutation `target_uuid`, command log, selection state.
 * `ref` is carried as a display label only. Duplicate refs are surfaced in the UI as a warning, not an error.
-* Footprints missing a UUID (hand-edited or ancient files) are assigned one at ingest; this counts as a mutation and is recorded in the command log.
-* `Index` is built during the ingest tree walk, making mutation lookup O(1) instead of the O(n) walk implied by v1.0.0.
+* Footprints missing any identity node are assigned a UUID at ingest; this counts as a mutation and is recorded in the command log.
+* `Index` is built during the ingest tree walk, making mutation lookup O(1) instead of a tree walk per command.
 
 ### 5.4 Concurrency: Write Lease
 
-v1.0.0 deferred "collaborative multi-user editing locks" to a later phase, but the architecture makes concurrent sessions the *default* case rather than an advanced feature: two browser tabs, or a single reconnect after a dropped connection, yields two divergent in-memory ASTs over one project, and last-save-wins silently destroys work.
+Two browser tabs, or a single reconnect after a dropped connection, yields two divergent in-memory ASTs over one project if nothing arbitrates — last-save-wins would silently destroy work. Concurrent sessions are the *default* accident, not an advanced feature to defer.
 
 * One **write lease** per project, held by the first connecting session.
 * Additional sessions connect **read-only**: they render and select, mutations are rejected with `NACK{reason: "no_write_lease"}`, and the UI displays a read-only banner.
 * The lease requires a heartbeat every 10s and expires 30s after the last heartbeat. An expired lease may be taken over by any waiting session.
-* Lease state lives in Postgres (`projects.write_lease_session_id`, `write_lease_expires_at`) so it survives a single-process restart and is correct across replicas.
+* Lease state lives in Postgres (`projects.write_lease_session_id`, `write_lease_expires_at`) so it survives a single-process restart and is correct across replicas — the lock is a conditional `UPDATE`, not in-memory state, so a heartbeat is just calling `Acquire` again.
 
 ### 5.5 Mutation Application
 
-1. Client sends an enveloped command (§6.3) carrying its observed `doc_version`.
+1. Client sends an enveloped command (§6.5) carrying its observed `doc_version`.
 2. Server validates: lease held, `target_uuid` present in `Index`, target not locked (KiCad's own `(locked)` attribute, checked against the footprint node — `NACK{reason: "locked"}` if set), `doc_version` current, parameters in range.
 3. Server captures the **inverse** command (e.g. prior `(at …)` values), applies the patch to the tree, increments `DocVersion`, pushes the inverse onto `Undo`, clears `Redo`.
 4. Server appends the command to `session_commands` in Postgres **before** replying `ACK`.
@@ -292,24 +262,25 @@ Number formatting on patch: coordinates are written with KiCad's convention (mil
 * Every pad's local `y → -y` and local angle `→ -angle` (a plain negation — verified distinct from text's `180 - angle`); each side-specific entry in `(layers …)` swaps `F.* ↔ B.*`.
 * Every `fp_line`/`fp_circle`/`fp_poly` (silk/courtyard/fab graphics, which have no rotation field of their own): local `y → -y`; layer swapped the same way.
 * Every `fp_text`/`property` (reference/value/user/other fields): local `y → -y`, angle `→ 180 - angle` (same convention as the footprint itself), layer swapped.
+* The undo/redo mechanism for a flip is a small closure-based type (`AtomEdit{ undo func() AtomEdit }`): calling `.Undo()` reverts the edit and hands back a new `AtomEdit` that would redo it — one mechanism covering however many atoms a flip touches, instead of one bespoke inverse type per field.
 
 Two narrow, explicitly-tracked gaps rather than guesses: the text mirror/justify rendering hint is not toggled, and `fp_arc` is not transformed — neither corpus file has an `fp_arc` on a side-specific layer Phase 1 renders (both real occurrences are on `F.Fab`/`B.Fab`).
 
 ### 5.6 Durability and Recovery
 
-The in-memory AST *is* the state in v1.0.0, so a crash or a deploy between load and save loses all work.
+The in-memory AST alone is not durable — a crash or a deploy between load and save must not lose work.
 
 * `session_commands (project_id, seq, action, target_uuid, params_json, applied_at)` is an append-only log, written before ACK.
 * Recovery = re-parse the immutable source (or latest saved revision) and replay the log to the recorded `doc_version`. Because every command is a deterministic coordinate patch, replay is exact.
-* On reconnect, the client sends its last known `doc_version`; the server replies `RESYNC` with a fresh `BOARD_LOAD` if it cannot cheaply bring the client forward.
-* The same log provides undo across reconnects, which is otherwise absent from Phase 1.
+* On reconnect, the client sends its last known `doc_version`; if the server cannot cheaply bring the client forward, it replies `RESYNC` **followed by a fresh `BOARD_LOAD`** (an earlier implementation sent `RESYNC` alone with no follow-up payload — fixed; `sendBoardLoad` is now called from both the initial-attach and the resync path).
+* The same log provides undo across reconnects, which would otherwise be absent.
 
 ### 5.7 WebSocket Write Discipline
 
 `gorilla/websocket` panics on concurrent writes to one connection. Per connection:
 
 * Exactly one **write-pump** goroutine owns the socket; all senders push to a buffered outbound channel (capacity 64).
-* Overflow closes the connection with `1013 Try Again Later` rather than blocking a mutation handler.
+* Overflow closes the connection with `1013 Try Again Later` rather than blocking a mutation handler — **except** the bulk `BOARD_LOAD` transfer (meta + N binary buffers + end), which uses a blocking send specifically because it can legitimately exceed 64 frames on a board with many zone-fill polygons; racing it against the overflow-close path was a real bug (a board with 89 zone buffers failed to fully load more often than not) before this distinction was made.
 * One read-pump goroutine, with `SetReadLimit` (1 MB), read deadline (60s) and pong handler.
 
 ---
@@ -318,7 +289,7 @@ The in-memory AST *is* the state in v1.0.0, so a crash or a deploy between load 
 
 ### 6.1 Transport Framing
 
-v1.0.0 chose flat float arrays for parse performance and then wrapped them in JSON, which for the large board is tens of megabytes and blocks the main thread for seconds. `encoding/binary` → `Float32Array` requires no WASM, violates no stated constraint, and is both simpler and materially faster.
+Bulk geometry is binary (`encoding/binary` → `Float32Array`), not JSON-wrapped float arrays — for the large board, JSON floats are tens of megabytes and block the main thread for seconds; binary requires no WASM and is both simpler and materially faster.
 
 `BOARD_LOAD` is delivered as one JSON metadata frame followed by N binary geometry frames:
 
@@ -328,10 +299,11 @@ v1.0.0 chose flat float arrays for parse performance and then wrapped them in JS
 | 2..N | Binary | Little-endian `float32` / `int32` buffers, one per manifest entry |
 | N+1 | JSON (text) | `BOARD_LOAD_END{doc_version}` |
 
-* `permessage-deflate` is enabled; text and geometry both compress well.
+* `permessage-deflate` is **not currently enabled** on the server's `websocket.Upgrader` — this is a known gap against the plan document's payload-size gate (§10.3), not a design decision; see that document's re-measurement notes.
 * Every binary frame is prefixed with a 12-byte header: `uint32 buffer_id`, `uint32 element_count`, `uint32 stride`.
 * A `?transport=json` debug flag serves the whole payload as JSON for development and test fixtures. Binary is the production path.
 * **Geometry buffers are float32 (display precision only).** Mutations are always JSON float64 sourced from the authoritative server state, never from a rendered float32 value (§6.5).
+* The full zone-fill manifest (buffer IDs 7+) is built and included in `BOARD_LOAD_META` *before* that frame is sent, not appended afterward — an earlier ordering bug meant the client never saw zone data even though the binary frames themselves were sent correctly.
 
 ### 6.2 `BOARD_LOAD_META` (Go → TS)
 
@@ -396,6 +368,14 @@ v1.0.0 chose flat float arrays for parse performance and then wrapped them in JS
 }
 ```
 
+Every array field (`footprints`, `texts`, `pad_numbers`, `warnings`, `board_texts`, `layers`,
+`zones`, …) is normalized to `[]` server-side before marshaling, never left as Go's nil-slice
+`null`. This is a real, previously-shipped bug, not defensive boilerplate: TypeScript declares these
+fields as always-present, non-optional arrays, so a `null` crashes the first `.find()`/`.map()` call
+against it — which happened in production the first time a real board with an all-hidden-text
+footprint (a `MountingHole`) was opened. Any *new* slice field added to this payload needs the same
+normalization, and nothing enforces that automatically.
+
 ### 6.3 Buffer Stride Schemas
 
 All coordinates are board-global millimetres unless the role says local. Y is down, matching the KiCad file format; the engine applies no axis flip so that on-screen coordinates match KiCad's own readouts.
@@ -410,28 +390,19 @@ All coordinates are board-global millimetres unless the role says local. Y is do
 | `silk` | 5 | `[local_x1, local_y1, local_x2, local_y2, width]` |
 | `zone_fill` | 2 | `[x, y]` — concatenated rings, split by `hole_indices` |
 
-**`shape` enum:** `1` = rect, `2` = circle, `3` = oval, `4` = roundrect, `5` = trapezoid, `6` = custom *(Phase 1 approximates custom pads by their bounding box and emits a `CUSTOM_PAD_APPROXIMATED` warning)*.
+**`shape` enum:** `1` = rect, `2` = circle, `3` = oval, `4` = roundrect, `5` = trapezoid, `6` = custom *(roundrect/trapezoid/custom are all rendered client-side as a plain rotated rectangle — the buffer carries no corner-radius or trapezoid-delta parameter to render them exactly; a `CUSTOM_PAD_APPROXIMATED` warning is emitted for the custom case)*.
 
 **`layer_mask` bits:** `0` = F.Cu, `1` = B.Cu, `2` = inner copper, `3` = all copper (through-hole). A pad with `drill_d > 0` and the THT bit set renders on both copper layers — without this, every through-hole part on the board is drawn incorrectly.
 
-**Arcs and curved outlines:** copper trace arcs (the `arcs` buffer) carry full start/mid/end curvature and are flattened client-side to polylines with a maximum chord error of 0.01mm, recomputed on zoom change beyond 4× — this buffer moves during a drag, so the client needs the real curve, not a fixed-resolution chord list.
+**Arcs and curved outlines:** copper trace arcs (the `arcs` buffer) carry full start/mid/end curvature and are flattened client-side to polylines with a maximum chord error of 0.01mm, recomputed on zoom change beyond 4× — this buffer can move during a drag, so the client needs the real curve, not a fixed-resolution chord list. **Caveat, not yet resolved by real data:** neither corpus board contains a real copper trace arc, so this path is implemented against the file-format contract but unverified end-to-end; the client currently renders a straight start→end chord as an honest fallback rather than guessing a flattening implementation with zero real test coverage.
 
-Edge.Cuts arcs (`gr_arc`) are different: the `graphics` buffer's stride (`[x1, y1, x2, y2, width, kind]`) has no room for a midpoint, so these are flattened once, server-side, at ingest, to the same 0.01mm chord tolerance, and shipped as ordinary `kind: 2` segment records (see `internal/view.Graphics`). This is deliberate, not an oversight: Edge.Cuts never moves, so pre-flattening it server-side costs nothing and lets the `graphics` buffer stay a flat stride-6 layout. `gr_circle`/`gr_rect` on Edge.Cuts are unimplemented — verified absent from both corpus boards, not guessed into existence.
+Edge.Cuts arcs (`gr_arc`) are different: the `graphics` buffer's stride (`[x1, y1, x2, y2, width, kind]`) has no room for a midpoint, so these are flattened once, server-side, at ingest, to the same 0.01mm chord tolerance, and shipped as ordinary `kind: 2` segment records. This is deliberate: Edge.Cuts never moves, so pre-flattening it server-side costs nothing and lets the `graphics` buffer stay a flat stride-6 layout. `gr_circle`/`gr_rect` on Edge.Cuts are unimplemented — verified absent from both corpus boards, not guessed into non-existence.
 
-**Text:** Phase 1 does not edit text, so text is rendered with a cached PixiJS bitmap font rather than KiCad's stroke font. Glyph shapes will not match KiCad exactly; extents are approximated from `height`/`thickness`. This is an accepted fidelity tradeoff, recorded as OQ-3 (§11). Rendering *no* text — as v1.0.0 specified — makes the one interaction Phase 1 promises unusable, because the user cannot tell which footprint is `U1`.
+**Text:** rendered with a cached PixiJS bitmap font rather than KiCad's stroke font. Glyph shapes will not match KiCad exactly; extents are approximated from `height`/`thickness`. Accepted fidelity tradeoff (plan document, OQ-3).
 
-### 6.4 Round-Trip Guarantee (Testable)
+### 6.4 Mutation Commands (TS → Go)
 
-"100% data preservation" is a test, not a claim.
-
-* **T-1 (blocking):** for every file in the corpus, `parse → serialize` is **byte-identical** to the input. Runs in CI on every commit touching the parser.
-* **T-2 (blocking):** `parse → apply N random moves/rotations → serialize` differs from the input **only** on the `(at …)` lines of the mutated footprints, verified by structural diff.
-* **T-3 (blocking):** every saved revision is re-parsed and structurally compared against the in-memory AST; a mismatch aborts the save and surfaces an error (§7.4).
-* **T-4:** `kicad-cli` (developer machines only — not a runtime dependency) opens every saved revision without error. Advisory in Phase 1, promoted to blocking in Phase 2.
-
-### 6.5 Mutation Commands (TS → Go)
-
-Every client→server frame carries an envelope. v1.0.0 defined no ACK, no error type, no sequence number and no document version, which means an optimistically-dragged component and the server AST can silently disagree — a failure the user discovers only at save time.
+Every client→server frame carries an envelope — no bare command frame ever exists. Without `seq`/`doc_version`, an optimistically-dragged component and the server AST could silently disagree, a failure the user would discover only at save time.
 
 ```json
 {
@@ -444,42 +415,33 @@ Every client→server frame carries an envelope. v1.0.0 defined no ACK, no error
 ```
 
 ```json
-{
-  "seq": 42,
-  "doc_version": 18,
-  "action": "ROTATE_COMPONENT",
-  "target_uuid": "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001",
-  "parameters": { "angle": 180.0 }
-}
-```
-
-```json
-{ "seq": 43, "doc_version": 19, "action": "FLIP_COMPONENT",
-  "target_uuid": "8f14e45f-…", "parameters": {} }
-```
-
-```json
 { "seq": 44, "doc_version": 20, "action": "UNDO", "parameters": {} }
 ```
 
 **Rules:**
 
-* `seq` is a per-connection monotonic counter. The server ignores duplicates (idempotent replay after reconnect).
+* `seq` is a per-connection monotonic counter. The server ignores duplicates (idempotent replay after reconnect — a `seq` at or below the last-seen value re-`ACK`s without re-applying).
 * `doc_version` must equal the server's current version. If it does not, the server replies `NACK{reason:"stale_version"}` and the client requests `RESYNC`.
 * Coordinates are float64 in millimetres. Clients must send snapped values derived from authoritative state, never from float32 render buffers.
 * **Granularity: one mutation per gesture.** Commands are emitted on `pointerup`, not per `pointermove`. Per-frame mutations at 60Hz would take a write lock on a large tree 60 times a second and flood the command log.
+* `UNDO`/`REDO` carry no `target_uuid` and no parameters, because the client doesn't know what it's about to undo — only the server does; see §6.5's `ACK` shape for how the client learns the result.
 
-### 6.6 Server → Client Control Frames
+### 6.5 Server → Client Control Frames
 
 | Type | Payload | Meaning |
 | --- | --- | --- |
 | `ACK` | `{seq, doc_version, action?, target_uuid?, parameters?}` | Command applied. The optional fields report what actually changed, in the same shape a `PATCH` would report it to an observer — required for `UNDO`/`REDO`, whose own sender never applied anything optimistically and has no other way to learn the restored `x`/`y`/`angle`; omitted for `MOVE_COMPONENT`/`ROTATE_COMPONENT`/`FLIP_COMPONENT`, whose sender already applied its own result, and for the idempotent-replay-of-an-already-applied-`seq` case, which has nothing new to report. |
 | `NACK` | `{seq, reason, detail}` | Rejected; client rolls back to pre-drag transform. `reason` ∈ `no_write_lease`, `stale_version`, `unknown_target`, `invalid_params`, `rate_limited`, `locked` |
 | `PATCH` | `{doc_version, action, target_uuid, parameters}` | Another session mutated the board (read-only viewers) |
-| `RESYNC` | `{doc_version}` + full `BOARD_LOAD` | Client state discarded and rebuilt |
+| `RESYNC` | `{doc_version}` followed by a full `BOARD_LOAD` | Client state discarded and rebuilt |
 | `ERROR` | `{code, detail, fatal}` | Session-level failure (parse error, lease lost, internal) |
 | `LEASE` | `{write_access, holder, expires_at}` | Lease acquired, lost, or available for takeover |
 | `SAVED` | `{revision, uri, doc_version}` | Revision written and verified |
+
+A footprint's `locked` field (§6.2) mirrors the same check §5.5 enforces server-side before
+`MOVE`/`ROTATE`/`FLIP` — sent so the client can show a footprint is locked up front (selectable, a
+visible ring indicator, never lifted for drag) instead of the only evidence being a `NACK` after a
+round trip that was always going to fail.
 
 ---
 
@@ -497,10 +459,10 @@ Untrusted files reach a hand-written recursive-descent parser, so limits are man
 
 ### 7.2 Format Version Policy
 
-`.kicad_pcb` changes shape across KiCad major versions, and v1.0.0 stated no policy.
+`.kicad_pcb` changes shape across KiCad major versions.
 
 * The `(version …)` and `(generator …)` nodes are read and **preserved verbatim**; the platform never rewrites them to claim it is KiCad.
-* Accepted versions are an explicit allowlist pinned in `internal/kicad/versions.go`, populated by testing real files exported from each KiCad major release. Exact integers are **not** hardcoded from memory — see OQ-2 (§11).
+* Accepted versions are an explicit allowlist pinned in `internal/kicad/versions.go`, populated by testing real files exported from each KiCad major release. Exact integers are verified against real corpus files, never hardcoded from memory (see the plan document's corpus-sourcing notes).
 * An unknown version loads in **read-only** mode with a `UNKNOWN_FORMAT_VERSION` warning: render, do not risk a corrupting write.
 
 ### 7.3 WebSocket Authorization
@@ -512,15 +474,15 @@ Untrusted files reach a hand-written recursive-descent parser, so limits are man
 
 ### 7.4 Save Path (Non-Destructive)
 
-For a tool whose central risk is "did you mangle my board", overwriting the source file — as v1.0.0's lifecycle did — is not acceptable.
+For a tool whose central risk is "did you mangle my board", overwriting the source file is not acceptable under any circumstance.
 
 1. Serialize the in-memory AST to a temp file in the same directory/bucket prefix.
 2. `fsync`, then atomic `rename` to `rev_{n}.kicad_pcb`. The uploaded source is never written to.
-3. **Re-parse the written file** and structurally diff it against the in-memory AST (T-3). On mismatch: delete the revision, reply `ERROR{code:"SAVE_VERIFY_FAILED", fatal:false}`, retain the session so no work is lost.
+3. **Re-parse the written file** and structurally diff it against the in-memory AST. On mismatch: delete the revision, reply `ERROR{code:"SAVE_VERIFY_FAILED", fatal:false}`, retain the session so no work is lost.
 4. Insert a `revisions` row `(project_id, n, uri, doc_version, bytes, sha256, created_at)`.
 5. Reply `SAVED`.
 
-**Download:** `GET /api/projects/{id}/revisions/{n}/download` streams the exact stored bytes with `Content-Disposition`. v1.0.0 had no path for the user to retrieve their own file.
+**Download:** `GET /api/projects/{id}/revisions/{n}/download` streams the exact stored bytes with `Content-Disposition`.
 
 ---
 
@@ -548,13 +510,13 @@ For a tool whose central risk is "did you mangle my board", overwriting the sour
 [ Client ] ──> Bake layer batches, chunked earcut, build hit-test grid (§4.2, §4.3, §4.5)
                   │
                   ▼
-[ Render ] ──> 60fps against §4.6 gates
+[ Render ] ──> against the plan document's performance gates (§10.3)
                   │
                   ▼
 [ Drag ] ────> Lift U1 into HotContainer; transform only; snap on pointerup (§4.2, §4.4)
                   │
                   ▼
-[ Commit ] ──> One enveloped MOVE_COMPONENT {seq, doc_version} (§6.5)
+[ Commit ] ──> One enveloped MOVE_COMPONENT {seq, doc_version} (§6.4)
                   │
                   ├── NACK ──> roll back transform, RESYNC if stale
                   ▼
@@ -570,86 +532,3 @@ For a tool whose central risk is "did you mangle my board", overwriting the sour
                   ▼
 [ Download ] ─> GET /revisions/{n}/download
 ```
-
----
-
-## 9. Explicit Non-Goals for Phase 1
-
-Deferred, unchanged from v1.0.0:
-
-* ❌ No Design Rule Checking (DRC) or Electrical Rules Checking (ERC)
-* ❌ No `kicad-cli` worker integration or container execution *(dev-machine test usage only, §6.4 T-4)*
-* ❌ No schematic editing or `.kicad_sch` parsing
-* ❌ No multi-EDA abstraction schema or relational CAD database layer
-* ❌ No AI tool gateway, LLM integration, or automated routing
-
-Deferred, newly stated to prevent scope ambiguity:
-
-* ❌ No **concurrent multi-user editing.** A single-writer lease with read-only observers is the Phase 1 answer (§5.4), not full collaboration or CRDTs.
-* ❌ No creation or deletion of any object; no trace, via, zone or text editing.
-* ❌ No KiCad stroke-font fidelity; text is display-only (§6.3).
-* ❌ No custom pad shape fidelity; approximated by bounding box (§6.3).
-* ❌ No net highlight or ratsnest. *`nets` is shipped in the payload for label display and zone tinting; if it earns no consumer by the end of the phase, cut it from the contract.*
-* ❌ No inner-copper-layer visualization beyond a flat aggregate `In.Cu` toggle.
-
----
-
-## 10. Verification Plan
-
-### 10.1 Benchmark Corpus
-
-Three real boards are checked into `testdata/boards/` and pinned by SHA-256. Every performance gate (§4.6) and round-trip test (§6.4) runs against all three:
-
-| Tier | Target shape | Purpose |
-| --- | --- | --- |
-| `small` | 2-layer, ~50 footprints, no zones | Fast CI signal |
-| `medium` | 4-layer, ~400 footprints, filled zones, THT + SMD mix | Realistic case |
-| `large` | 4+ layer, ~2,000 footprints, dense zones, arcs, both sides populated | Gate for §4.6 |
-
-Selection criterion: permissively-licensed open-source hardware exported from a supported KiCad release. **Specific projects must be chosen and verified by the team before implementation begins** — file-format details vary by KiCad version and no board should be assumed to have a given shape without opening it (see OQ-2).
-
-### 10.2 Test Matrix
-
-| ID | Test | Blocking |
-| --- | --- | --- |
-| T-1 | Byte-identical parse→serialize on corpus | Yes |
-| T-2 | Mutation diff touches only mutated `(at …)` lines | Yes |
-| T-3 | Saved revision re-parses and matches in-memory AST | Yes |
-| T-4 | `kicad-cli` opens saved revisions (dev machines) | Advisory |
-| T-5 | Duplicate-ref and `REF**` boards load with all footprints intact | Yes |
-| T-6 | Kill server mid-session; replay log restores exact `doc_version` | Yes |
-| T-7 | Two sessions: second is read-only, receives `PATCH`, cannot mutate | Yes |
-| T-8 | Reconnect with stale `doc_version` produces `RESYNC`, not divergence | Yes |
-| T-9 | Fuzz the parser (`go-fuzz`) — no panic, no OOM, no stack overflow | Yes |
-| T-10 | Back-side footprints render mirrored; flip round-trips through KiCad | Yes |
-| T-11 | THT pads appear on both copper layers | Yes |
-| T-12 | Performance gates in §4.6 on `large` | Yes |
-| T-13 | 1000 scripted drags → no drift between canvas and server state | Yes |
-
----
-
-## 11. Open Questions (resolve before implementation)
-
-| ID | Question | Owner | Impact if wrong |
-| --- | --- | --- | --- |
-| OQ-1 | Is KiCad's writer output deterministic enough that a formatting-rule serializer achieves byte-exactness, or must original whitespace be retained? | Backend | Parser data structure (§5.2) |
-| OQ-2 | Exact `(version …)` integers per supported KiCad major release, confirmed against real exported files rather than recalled from memory. | Backend | Version allowlist (§7.2), corpus (§10.1) |
-| OQ-3 | Is bitmap-font text acceptable for placement work, or is a stroke-font renderer required in Phase 1? | Product + Frontend | §6.3, ~3–5 days |
-| OQ-4 | **Resolved**, for the two KiCad major versions in the corpus (7 and 9): a zone's fill is one or more `filled_polygon` entries, each a single simple ring — verified against every `filled_polygon` in both `small.kicad_pcb` (6) and `medium.kicad_pcb` (89). None nest a hole ring inside one `filled_polygon`; a pour excluding a pad clearance routes its outer boundary around the exclusion instead. `island` marks an electrically-isolated fill region (still real geometry to render), not a hole. `hole_indices` is therefore always empty in Phase 1's payload; see `internal/view.ZoneFills`. | Backend | Zone rendering correctness |
-| OQ-5 | Do inner copper layers need individual visibility in Phase 1, or is one aggregate toggle sufficient? | Product | Layer model, payload size |
-| OQ-6 | Is a 30s lease expiry acceptable UX for a user who closes and reopens a tab? | Product | §5.4 |
-
-Items marked "verify against real files" are deliberately unresolved: guessing a file-format detail into a spec is how a data-preservation guarantee gets broken.
-
----
-
-## Appendix: Overall Project Roadmap
-
-* **Phase 1: Ingestion & Placement Editing MVP** *(current phase)*
-  * S-expression parsing with byte-exact round-trip, PixiJS WebGL renderer, AST patching with UUID identity, versioned protocol over WebSockets, single-writer lease, command log, non-destructive versioned save.
-* **Phase 2: Headless EDA Execution Engine**
-  * Isolated Docker workers running `kicad-cli` for backend DRC, Gerber generation, and automated validation reports. T-4 becomes blocking.
-* **Phase 3: The Canonical Engineering Graph**
-  * Migration from AST patching to a database-backed, platform-owned engineering schema with an immutable revision log and requirement traceability. The Phase 1 UUID identity and command log are the migration seam.
-* **Phase 4: AI Control Plane & Orchestration Layer**
-  * LLM agents acting via typed engineering commands, context-constrained retrieval, candidate state exploration, and automated design proposal verification. The Phase 1 mutation envelope is the prototype for the typed command surface.

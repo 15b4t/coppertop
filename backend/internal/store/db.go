@@ -1,6 +1,6 @@
 // Package store implements Postgres access (projects, revisions,
 // session_commands) and immutable object storage for source uploads and
-// saved revisions. See docs/architecture_phase_01.md §3, §5.4, §5.6, §7.4.
+// saved revisions. See docs/architecture/phase_01.md §3, §5.4, §5.6, §7.4.
 package store
 
 import (

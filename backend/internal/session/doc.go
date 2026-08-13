@@ -1,6 +1,6 @@
 // Package session holds per-project session state: the AST, the UUID->node
 // index, doc_version, and the undo/redo stacks. Mutation application
-// follows the fixed order in docs/architecture_phase_01.md §5.1, §5.4,
+// follows the fixed order in docs/architecture/phase_01.md §5.1, §5.4,
 // §5.5: validate -> capture inverse -> patch -> doc_version++ -> append to
 // session_commands -> ACK. The append-to-log and ACK steps are the caller's
 // responsibility (internal/ws, internal/store), not Session.Apply's --
