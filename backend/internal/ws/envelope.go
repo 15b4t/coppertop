@@ -22,6 +22,7 @@ const (
 	ActionCreateTrace  Action = "CREATE_TRACE"
 	ActionCreateVia    Action = "CREATE_VIA"
 	ActionDeleteObject Action = "DELETE_OBJECT"
+	ActionEditObject   Action = "EDIT_OBJECT"
 )
 
 // Envelope is every client -> server command frame (§6.5). Every mutation
@@ -72,6 +73,15 @@ type CreateViaParams struct {
 	Layer1 string  `json:"layer1"`
 	Layer2 string  `json:"layer2"`
 	Net    int     `json:"net"`
+}
+
+// EditObjectParams is Envelope.Parameters for ActionEditObject. Mirrors
+// session.EditObjectParams's field shape/JSON tags exactly (see
+// CreateTraceParams's doc comment for why this package keeps its own copy).
+type EditObjectParams struct {
+	Width *float64 `json:"width,omitempty"`
+	Size  *float64 `json:"size,omitempty"`
+	Drill *float64 `json:"drill,omitempty"`
 }
 
 // NackReason is the closed set of NACK reasons (§6.6). Every value must have

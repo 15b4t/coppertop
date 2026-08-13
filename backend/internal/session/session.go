@@ -183,6 +183,8 @@ func resultParams(action string, footprint *kicad.Node) (json.RawMessage, error)
 			return nil, err
 		}
 		return json.Marshal(map[string]float64{"angle": angle})
+	case ActionEditObject:
+		return editObjectResultParams(footprint)
 	default: // ActionFlipComponent carries no parameters (§6.5)
 		return json.RawMessage("{}"), nil
 	}

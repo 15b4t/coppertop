@@ -63,6 +63,12 @@ func replayOne(s *Session, e ReplayEntry) error {
 		return s.CreateVia(e.TargetUUID, p)
 	case ActionDeleteObject:
 		return s.DeleteObject(e.TargetUUID)
+	case ActionEditObject:
+		var p EditObjectParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.EditObject(e.TargetUUID, p)
 	case ActionUndo:
 		_, _, _, err := s.Undo()
 		return err

@@ -19,16 +19,20 @@ a real invocation or a real file does not get guessed into a spec.
 
 ## Δ1. Object Lifecycle Protocol
 
-**Partially implemented, 2026-08-13.** `CREATE_TRACE`, `CREATE_VIA`, and `DELETE_OBJECT` are built,
-tested, and wired end to end (`internal/kicad/create.go`+`delete.go`+`read.go`,
-`internal/session/structural.go`, `internal/ws/router.go`), including undo/redo across creation and
-crash-recovery replay reconstructing the exact server-assigned UUID
+**Partially implemented, 2026-08-13.** `CREATE_TRACE`, `CREATE_VIA`, `DELETE_OBJECT`, and
+`EDIT_OBJECT` (segment width; via size/drill) are built, tested, and wired end to end
+(`internal/kicad/create.go`+`delete.go`+`read.go`+`mutate.go`'s `SetSingleValue`,
+`internal/session/structural.go`+`edit.go`, `internal/ws/router.go`), including undo/redo across
+creation and field edits, and crash-recovery replay reconstructing the exact server-assigned UUID
 (`TestT6RecoveryReplayRestoresCreateAndDelete`). **Not yet built**: `CREATE_FOOTPRINT` (needs the
 hosted footprint library, R-LIB-1, not built yet), `CREATE_ZONE` (needs the in-house fill algorithm,
-OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, and `EDIT_OBJECT` (deferred to whichever phase-2 PCB-editing
-work first needs a concrete field to edit, e.g. tier-1 trace/via editing — matching this section's
-own framing that EDIT_OBJECT "doesn't need per-type parameter shapes" once there's something real to
-edit). One real finding that changed this section's own insertion-order proposal: real corpus data
+OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, and `EDIT_OBJECT` for any type beyond segment/via. One real
+finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
+JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
+files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the
+project-directory model (a project having an associated `.kicad_pro`) that Phase 2's project
+management work (§4.1) deliberately deferred (`docs/plan/phase_02.md`'s task-5-equivalent scope
+note), not just on nothing having built it yet. One real finding that changed this section's own insertion-order proposal: real corpus data
 (medium.kicad_pcb) shows segment/via nodes are **not** grouped into one contiguous run each — they're
 interleaved throughout the file (by net/history, not by type). "Append to the end of that object
 type's contiguous run" doesn't apply cleanly when no such single run exists, so the actual rule

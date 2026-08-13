@@ -20,6 +20,32 @@ func formatNumber(f float64) string {
 	return s
 }
 
+// SetSingleValue sets the one-value child list named head (e.g. (width W),
+// (size S), (drill D)) on node to f, formatted KiCad's own way, returning
+// the previous raw text so an inverse can restore it exactly rather than
+// through a reformatted float (architecture Δ1's EDIT_OBJECT, mirroring
+// SetPosition's discipline for footprints).
+func SetSingleValue(node *Node, head string, f float64) (prevRaw string, err error) {
+	child := node.Child(head)
+	if child == nil || len(child.Children) < 2 {
+		return "", fmt.Errorf("kicad: %s has no (%s ...) node", node.Head(), head)
+	}
+	prevRaw = child.Children[1].Raw
+	child.Children[1].Raw = formatNumber(f)
+	return prevRaw, nil
+}
+
+// RestoreSingleValue sets head's value atom back to prevRaw exactly (used
+// by undo), rather than reformatting through float64.
+func RestoreSingleValue(node *Node, head, prevRaw string) error {
+	child := node.Child(head)
+	if child == nil || len(child.Children) < 2 {
+		return fmt.Errorf("kicad: %s has no (%s ...) node", node.Head(), head)
+	}
+	child.Children[1].Raw = prevRaw
+	return nil
+}
+
 // AtPosition reads a footprint's (at x y [angle]) node. angle is 0 when the
 // third argument is omitted, matching KiCad's own convention of eliding a
 // zero angle.

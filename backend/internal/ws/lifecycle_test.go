@@ -139,6 +139,42 @@ func TestDeleteObjectEndToEnd(t *testing.T) {
 	}
 }
 
+// TestEditObjectEndToEnd creates a trace, then edits its width over the
+// wire, confirming the ACK reports the new width and an observer sees a
+// matching PATCH.
+func TestEditObjectEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+	writer := connectClient(t, srv)
+	readFrame(t, writer)
+	drainBoardLoad(t, writer)
+
+	reader := connectClient(t, srv)
+	readFrame(t, reader)
+	drainBoardLoad(t, reader)
+
+	sendEnvelope(t, writer, createTraceEnvelope(1, 0))
+	createAck := readFrame(t, writer)
+	newUUID, _ := createAck["target_uuid"].(string)
+	if newUUID == "" {
+		t.Fatal("create ACK missing target_uuid")
+	}
+	readFrame(t, reader) // drain the CREATE_TRACE patch
+
+	sendEnvelope(t, writer, map[string]any{
+		"seq": 2, "doc_version": 1, "action": "EDIT_OBJECT",
+		"target_uuid": newUUID, "parameters": map[string]any{"width": 0.5},
+	})
+	editAck := readFrame(t, writer)
+	if editAck["type"] != "ACK" || editAck["action"] != "EDIT_OBJECT" {
+		t.Fatalf("edit ack = %v, want type ACK action EDIT_OBJECT", editAck)
+	}
+
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" || patch["action"] != "EDIT_OBJECT" || patch["target_uuid"] != newUUID {
+		t.Fatalf("patch = %v, want type PATCH action EDIT_OBJECT target_uuid %s", patch, newUUID)
+	}
+}
+
 func TestDeleteObjectUnknownTargetNacks(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)

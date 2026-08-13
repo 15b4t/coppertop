@@ -18,6 +18,7 @@ const (
 	ActionCreateTrace  = "CREATE_TRACE"
 	ActionCreateVia    = "CREATE_VIA"
 	ActionDeleteObject = "DELETE_OBJECT"
+	ActionEditObject   = "EDIT_OBJECT"
 )
 
 // Command is an applied mutation with a well-defined inverse (§5.5). Apply
