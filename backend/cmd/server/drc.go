@@ -19,11 +19,9 @@ import (
 // and, critically, a real uuid matching this platform's own UUID-is-identity
 // convention (architecture/phase_01.md §5.3).
 type drcViolationItem struct {
-	Description string  `json:"description"`
-	UUID        string  `json:"uuid"`
-	OnCanvas    bool    `json:"on_canvas"`
-	X           float64 `json:"-"`
-	Y           float64 `json:"-"`
+	Description string `json:"description"`
+	UUID        string `json:"uuid"`
+	OnCanvas    bool   `json:"on_canvas"`
 	Pos         struct {
 		X float64 `json:"x"`
 		Y float64 `json:"y"`
@@ -32,8 +30,8 @@ type drcViolationItem struct {
 
 type drcViolation struct {
 	Description string             `json:"description"`
-	Severity    string              `json:"severity"`
-	Type        string              `json:"type"`
+	Severity    string             `json:"severity"`
+	Type        string             `json:"type"`
 	Items       []drcViolationItem `json:"items"`
 }
 
