@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
 	"github.com/15b4t/pcb_design_ai/backend/internal/mail"
@@ -33,6 +35,17 @@ func newTestServer(t *testing.T) *httptest.Server {
 // for tests that need to sign up more than one account (tenant-isolation
 // tests) rather than just the one authedRequest already provisions.
 func newTestServerWithAuth(t *testing.T) (*httptest.Server, *auth.Service) {
+	t.Helper()
+	srv, authSvc, _ := newTestServerWithPool(t)
+	return srv, authSvc
+}
+
+// newTestServerWithPool is newTestServerWithAuth plus the raw pool, for
+// tests that need to directly manipulate an account's quota/rate-limit
+// columns (there is no HTTP endpoint for that yet -- account self-service
+// quota changes aren't in this phase's scope) to exercise S2-7 against a
+// real over-quota attempt rather than just reading the enforcement code.
+func newTestServerWithPool(t *testing.T) (*httptest.Server, *auth.Service, *pgxpool.Pool) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -53,7 +66,7 @@ func newTestServerWithAuth(t *testing.T) (*httptest.Server, *auth.Service) {
 	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, authSvc
+	return srv, authSvc, pool
 }
 
 // signupAndLogin creates a fresh account against authSvc (bypassing HTTP,
@@ -184,6 +197,164 @@ func TestUploadRejectsGarbage(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func accountIDForToken(t *testing.T, pool *pgxpool.Pool, token string) string {
+	t.Helper()
+	sum := sha256.Sum256([]byte(token))
+	var id string
+	err := pool.QueryRow(context.Background(),
+		`SELECT account_id FROM sessions WHERE token_hash = $1`, hex.EncodeToString(sum[:]),
+	).Scan(&id)
+	if err != nil {
+		t.Fatalf("looking up account for token: %v", err)
+	}
+	return id
+}
+
+func setAccountLimits(t *testing.T, pool *pgxpool.Pool, accountID string, storageQuotaBytes int64, projectCountLimit int) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `
+		UPDATE accounts SET storage_quota_bytes = $2, project_count_limit = $3 WHERE id = $1
+	`, accountID, storageQuotaBytes, projectCountLimit)
+	if err != nil {
+		t.Fatalf("setAccountLimits: %v", err)
+	}
+}
+
+// TestUploadStorageQuotaExceeded is S2-7: an upload that would exceed an
+// account's storage quota is rejected before any bytes are written and
+// before any project row is created -- verified against a real over-quota
+// attempt, not just by reading ReserveStorage's implementation.
+func TestUploadStorageQuotaExceeded(t *testing.T) {
+	srv, authSvc, pool := newTestServerWithPool(t)
+	token := signupAndLogin(t, authSvc)
+	accountID := accountIDForToken(t, pool, token)
+	setAccountLimits(t, pool, accountID, int64(len(testBoard))-1, 50)
+
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 413; body = %s", resp.StatusCode, body)
+	}
+
+	usage, err := store.NewQuotaStore(pool).GetUsage(context.Background(), accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.StorageBytesUsed != 0 {
+		t.Errorf("StorageBytesUsed = %d, want 0 (rejected upload must not increment)", usage.StorageBytesUsed)
+	}
+	if usage.ProjectCount != 0 {
+		t.Errorf("ProjectCount = %d, want 0 (rejected upload must not create a project)", usage.ProjectCount)
+	}
+
+	var projectRows int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM projects WHERE account_id = $1`, accountID,
+	).Scan(&projectRows); err != nil {
+		t.Fatal(err)
+	}
+	if projectRows != 0 {
+		t.Errorf("projects rows for account = %d, want 0", projectRows)
+	}
+}
+
+// TestUploadProjectCountLimitExceeded is S2-7's project-count counterpart.
+func TestUploadProjectCountLimitExceeded(t *testing.T) {
+	srv, authSvc, pool := newTestServerWithPool(t)
+	token := signupAndLogin(t, authSvc)
+	accountID := accountIDForToken(t, pool, token)
+	setAccountLimits(t, pool, accountID, 1_000_000, 0)
+
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusForbidden {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 403; body = %s", resp.StatusCode, body)
+	}
+}
+
+// TestSaveStorageQuotaExceeded confirms S2-7 also holds on the save path,
+// not just upload: a save that would push an account over quota is
+// rejected before the revision is written, and the quota reservation from
+// the earlier successful upload is left exactly as it was.
+func TestSaveStorageQuotaExceeded(t *testing.T) {
+	srv, authSvc, pool := newTestServerWithPool(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = uploadResp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	accountID := accountIDForToken(t, pool, token)
+	usageBefore, err := store.NewQuotaStore(pool).GetUsage(context.Background(), accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leave no headroom for the save's own (re-serialized, similarly sized) write.
+	setAccountLimits(t, pool, accountID, usageBefore.StorageBytesUsed, 50)
+
+	saveReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+	saveResp, err := http.DefaultClient.Do(saveReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = saveResp.Body.Close() }()
+	if saveResp.StatusCode != http.StatusRequestEntityTooLarge {
+		body, _ := io.ReadAll(saveResp.Body)
+		t.Fatalf("save status = %d, want 413; body = %s", saveResp.StatusCode, body)
+	}
+
+	usageAfter, err := store.NewQuotaStore(pool).GetUsage(context.Background(), accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usageAfter.StorageBytesUsed != usageBefore.StorageBytesUsed {
+		t.Errorf("StorageBytesUsed changed from %d to %d after a rejected save",
+			usageBefore.StorageBytesUsed, usageAfter.StorageBytesUsed)
+	}
+}
+
+// TestUploadRateLimited is R-ACC-8's per-account tier: exceeding
+// uploadLimitPerMinute in a minute gets a distinguishable 429, not a
+// generic failure or a silent queue.
+func TestUploadRateLimited(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	var lastStatus int
+	for i := 0; i < uploadLimitPerMinute+1; i++ {
+		req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lastStatus = resp.StatusCode
+		_ = resp.Body.Close()
+		if i < uploadLimitPerMinute && lastStatus != http.StatusCreated {
+			t.Fatalf("upload %d status = %d, want 201 (within limit)", i, lastStatus)
+		}
+	}
+	if lastStatus != http.StatusTooManyRequests {
+		t.Errorf("final upload status = %d, want 429", lastStatus)
 	}
 }
 

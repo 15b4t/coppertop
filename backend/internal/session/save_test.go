@@ -23,7 +23,7 @@ func TestT3SaveWriteVerifySucceeds(t *testing.T) {
 	dir := t.TempDir()
 	objStore := &store.LocalDiskStore{Root: dir}
 
-	result, err := s.Save(context.Background(), objStore, "rev_1.kicad_pcb")
+	result, err := s.Save(context.Background(), objStore, "rev_1.kicad_pcb", nil)
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestSaveVerifyFailureDeletesRevisionAndKeepsSession(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeCorruptingStore{LocalDiskStore: store.LocalDiskStore{Root: dir}}
 
-	_, err := s.Save(context.Background(), fake, "rev_1.kicad_pcb")
+	_, err := s.Save(context.Background(), fake, "rev_1.kicad_pcb", nil)
 	if err != ErrSaveVerifyFailed {
 		t.Fatalf("Save err = %v, want ErrSaveVerifyFailed", err)
 	}

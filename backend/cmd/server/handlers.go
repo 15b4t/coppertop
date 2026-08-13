@@ -31,11 +31,22 @@ type uploadResponse struct {
 // guards via kicad.Parse, then an explicit version-allowlist check that
 // only affects write_access, never rejects the upload outright -- an
 // unsupported version still loads, read-only (§7.2).
-func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service) http.HandlerFunc {
+//
+// Quota/rate-limit ordering (S2-7): the rate limit is checked first (cheap,
+// no DB round trip), then both the project-count and storage-quota
+// reservations happen *before* the project row is inserted or anything is
+// written to the object store -- a rejection at either point leaves nothing
+// behind to clean up. Once both reservations succeed, any later failure in
+// this handler releases them via the deferred rollback below.
+func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !limits.allowUpload(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
 			return
 		}
 
@@ -56,6 +67,32 @@ func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.
 
 		kicadVersion, generator := sourceMeta(doc)
 
+		if err := limits.Quota.ReserveProjectSlot(r.Context(), accountID); err != nil {
+			if errors.Is(err, store.ErrProjectCountExceeded) {
+				writeError(w, http.StatusForbidden, "PROJECT_COUNT_LIMIT_EXCEEDED")
+				return
+			}
+			log.Printf("reserve project slot: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseProjectSlot := func() { _ = limits.Quota.ReleaseProjectSlot(context.Background(), accountID) }
+
+		if err := limits.Quota.ReserveStorage(r.Context(), accountID, int64(len(body))); err != nil {
+			releaseProjectSlot()
+			if errors.Is(err, store.ErrStorageQuotaExceeded) {
+				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
+				return
+			}
+			log.Printf("reserve storage: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseReservations := func() {
+			releaseProjectSlot()
+			_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(body)))
+		}
+
 		var projectID string
 		err = pool.QueryRow(r.Context(), `
 			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id)
@@ -63,6 +100,7 @@ func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.
 			RETURNING id
 		`, "uploaded-board", kicadVersion, generator, accountID).Scan(&projectID)
 		if err != nil {
+			releaseReservations()
 			log.Printf("insert project: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -70,11 +108,13 @@ func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.
 
 		key := sourceKey(projectID)
 		if _, err := objStore.Put(r.Context(), key, bytes.NewReader(body)); err != nil {
+			releaseReservations()
 			log.Printf("store source: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 		if _, err := pool.Exec(r.Context(), `UPDATE projects SET source_uri = $1 WHERE id = $2`, key, projectID); err != nil {
+			releaseReservations()
 			log.Printf("update source_uri: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -109,7 +149,7 @@ func revisionKey(projectID string, n int) string {
 
 // handleSave triggers the non-destructive save path (§7.4) for a project's
 // live in-memory session and records the revisions row on success.
-func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegistry, authSvc *auth.Service) http.HandlerFunc {
+func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
@@ -119,6 +159,10 @@ func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegi
 		projectID := r.PathValue("id")
 		if !authSvc.Owns(r.Context(), accountID, projectID) {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if !limits.allowSave(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
 			return
 		}
 
@@ -139,9 +183,31 @@ func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegi
 		}
 		key := revisionKey(projectID, n)
 
-		result, err := sess.Save(r.Context(), objStore, key)
+		// reserveSaveQuota is Save's pre-write hook (S2-7): called with the
+		// serialized size in bytes strictly before any write happens.
+		// reservedBytes is captured so a later verify failure (which
+		// returns a zero-value SaveResult, not the size actually reserved)
+		// can still release the right amount.
+		var reservedBytes int64
+		reserveSaveQuota := func(ctx context.Context, n int) error {
+			if err := limits.Quota.ReserveStorage(ctx, accountID, int64(n)); err != nil {
+				return err
+			}
+			reservedBytes = int64(n)
+			return nil
+		}
+
+		result, err := sess.Save(r.Context(), objStore, key, reserveSaveQuota)
 		if err != nil {
+			if errors.Is(err, store.ErrStorageQuotaExceeded) {
+				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
+				return
+			}
 			if errors.Is(err, session.ErrSaveVerifyFailed) {
+				// The reservation already succeeded (it runs before the
+				// write that just failed verification) -- give it back,
+				// since no bytes actually ended up durably stored.
+				_ = limits.Quota.ReleaseStorage(context.Background(), accountID, reservedBytes)
 				writeJSON(w, http.StatusConflict, map[string]any{
 					"type": "ERROR", "code": "SAVE_VERIFY_FAILED", "fatal": false,
 				})

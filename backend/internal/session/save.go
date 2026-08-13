@@ -32,14 +32,27 @@ type SaveResult struct {
 // exactly what was written and verify it byte-for-byte against what was
 // meant to be written, and confirm it re-parses cleanly.
 //
+// reserve, if non-nil, is called with the serialized size in bytes after
+// serialization but strictly before any write -- Phase 2's per-account
+// storage-quota reservation (docs/plan/phase_02.md S2-7) hooks in here so a
+// quota-exceeding save is rejected before any bytes are written, not after.
+// A nil reserve skips the check entirely (Phase 1 callers, and tests that
+// don't care about accounts).
+//
 // On verify failure, the written key is deleted and ErrSaveVerifyFailed is
 // returned; the session itself is never touched by Save, so no work is
 // lost either way (§7.4: "retain the session so no work is lost").
-func (s *Session) Save(ctx context.Context, objStore store.ObjectStore, key string) (SaveResult, error) {
+func (s *Session) Save(ctx context.Context, objStore store.ObjectStore, key string, reserve func(ctx context.Context, bytes int) error) (SaveResult, error) {
 	s.mu.RLock()
 	serialized := kicad.Serialize(s.Doc)
 	docVersion := s.DocVersion
 	s.mu.RUnlock()
+
+	if reserve != nil {
+		if err := reserve(ctx, len(serialized)); err != nil {
+			return SaveResult{}, err
+		}
+	}
 
 	uri, err := objStore.Put(ctx, key, strings.NewReader(serialized))
 	if err != nil {
