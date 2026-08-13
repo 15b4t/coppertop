@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -36,6 +37,28 @@ func NewBlobStore(objStore ObjectStore, pool *pgxpool.Pool) *BlobStore {
 // the key.
 func BlobKey(sha256Hex string) string {
 	return "blobs/" + sha256Hex
+}
+
+// blobKeyPrefix is BlobKey's own prefix, factored out so ParseBlobKey can't
+// drift out of sync with it.
+const blobKeyPrefix = "blobs/"
+
+// ParseBlobKey extracts the sha256 hex digest from a key produced by
+// BlobKey, or reports ok=false for anything else -- notably, a legacy
+// Phase-1-shaped literal key (e.g. "projects/{id}/source.kicad_pcb") from a
+// project uploaded before this content-addressed scheme existed. Callers
+// use this to decide whether a stored "uri" is safe to Release (has a
+// blob_refs row to decrement) versus a legacy key that was never
+// reference-counted and should simply be left alone.
+func ParseBlobKey(key string) (sha256Hex string, ok bool) {
+	if !strings.HasPrefix(key, blobKeyPrefix) {
+		return "", false
+	}
+	hash := strings.TrimPrefix(key, blobKeyPrefix)
+	if len(hash) != sha256.Size*2 {
+		return "", false
+	}
+	return hash, true
 }
 
 // Put stores data content-addressed and increments its reference count,

@@ -105,6 +105,14 @@ func (reg *ProjectRegistry) cachedRouter(projectID string) *ws.SessionRouter {
 	return reg.routers[projectID]
 }
 
+// evict drops a cached router, if any, so a deleted project's in-memory
+// session doesn't linger reachable after its DB row and blobs are gone.
+func (reg *ProjectRegistry) evict(projectID string) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	delete(reg.routers, projectID)
+}
+
 // HandleConnect implements ws.Handler.
 func (reg *ProjectRegistry) HandleConnect(c *ws.Conn) {
 	router, err := reg.routerFor(context.Background(), c.ProjectID)

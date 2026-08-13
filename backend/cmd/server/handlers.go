@@ -99,10 +99,10 @@ func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.
 
 		var projectID string
 		err = pool.QueryRow(r.Context(), `
-			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id)
-			VALUES ($1, '', $2, $3, $4)
+			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id, source_bytes)
+			VALUES ($1, '', $2, $3, $4, $5)
 			RETURNING id
-		`, "uploaded-board", kicadVersion, generator, accountID).Scan(&projectID)
+		`, "uploaded-board", kicadVersion, generator, accountID, len(body)).Scan(&projectID)
 		if err != nil {
 			releaseReservations()
 			log.Printf("insert project: %v", err)
