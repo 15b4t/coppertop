@@ -14,10 +14,19 @@ Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents �
 success criteria, open questions). These are the contract; if this file disagrees with them, they
 win and this file needs fixing.
 
-**Current implementation phase: Phase 1, complete.** Phase 2 (`docs/plan/phase_02.md` /
-`docs/architecture/phase_02.md`) and later phases are **planned, not implemented** — nothing past
-Phase 1's four-command scope exists in the codebase yet. Do not treat a later phase's plan document
-as already built. The project's central risk remains silently corrupting a user's board file.
+**Current implementation phase: Phase 1 complete; Phase 2 in progress.** Phase 2's Platform
+Foundations sub-scope (`docs/plan/phase_02.md` §4.1) is now built and tested: real accounts/sessions/
+password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account storage quotas and
+two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed
+storage with event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2),
+project CRUD (list/rename/archive/delete/duplicate), and a lossless `.kicad_pro` JSON reader/writer
+(`internal/kicadpro`, resolving OQ-11 — verified byte-exact against 34 real KiCad-shipped project
+files, see `internal/kicadpro/testdata/SOURCES.md`). **Not yet built**: the `kicad-cli` batch-tooling
+sandbox (Δ3), the object lifecycle protocol (Δ1 — create/delete/edit beyond Phase 1's three fixed
+mutations), the PCB editor scope built on top of it (tier-1 routing, zones, board outline, net
+classes), the footprint library, and both end-of-phase spikes (`.kicad_sch` render, tier-2 latency).
+Phase 3 onward remain **planned, not implemented**. Do not treat a later phase's plan document as
+already built. The project's central risk remains silently corrupting a user's board file.
 Correctness beats features, always, in every phase.
 
 **The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning

@@ -8,9 +8,12 @@ what's new or changed.
 
 **Version:** v0.1.0 (draft)
 
-**Status:** Planned. Several sections below are marked **OPEN** rather than decided — per this
-project's standing rule (`docs/plan/phase_01.md` §11), a file-format or architecture fact that
-hasn't been verified against a real invocation or a real file does not get guessed into a spec.
+**Status:** Δ2 (storage model) and Δ5 (accounts/quotas/rate limiting) are **implemented** as of
+2026-08-13 — see each section's own status note for what's built and where. Δ1 (object lifecycle
+protocol), Δ3 (`kicad-cli` sandbox), and Δ4 (ratsnest) remain planned. Several sections below are
+still marked **OPEN** rather than decided — per this project's standing rule
+(`docs/plan/phase_01.md` §11), a file-format or architecture fact that hasn't been verified against
+a real invocation or a real file does not get guessed into a spec.
 
 ---
 
@@ -77,6 +80,19 @@ KiCad version can actually open — see the version-mismatch finding below). Two
   was over-engineering.
 
 ## Δ2. Project-Directory Storage Model
+
+**Implemented, 2026-08-13.** `internal/store.BlobStore` (content-addressed, ref-counted via a new
+`blob_refs` table) plus event-sourced revisions (`revisions.uri` nullable — non-null only for the
+current checkpoint; `session_commands` gained an explicit `doc_version` column, migration
+`0003_content_addressed_storage.sql`, so replay-to-a-revision is a precise query instead of relying
+on `seq` ordering). `internal/session.Reconstruct` replays from source to rebuild a superseded
+revision on demand; `cmd/server`'s `handleSave`/`handleDownload` wire the checkpoint-supersession and
+reconstruction-on-download paths, both covered by real end-to-end tests (`TestSecondSaveSupersedes...`
+in `cmd/server/main_test.go`). The multi-file `project_revisions` manifest and `.kicad_sch`/local-lib
+file roles described below are **not yet built** — deferred until Phase 3 actually introduces a
+second file per project; `file_role` exists as a column (always `'pcb'` today) so that lands as a
+data migration, not a schema redesign, when it's needed. `.kicad_pro` preservation (this section's own
+OQ-11) is implemented separately, as `internal/kicadpro` — see `docs/plan/phase_02.md`'s OQ-11 entry.
 
 Phase 1 stores one file per project (`source.kicad_pcb`, `rev_{n}.kicad_pcb`), and — this is the
 part worth being honest about rather than carrying forward quietly — it does so **inefficiently**
@@ -280,6 +296,20 @@ already recomputes from (Phase 1 architecture §4.3). This is a rendering-only a
 protocol is needed.
 
 ## Δ5. Accounts, Storage Quotas, and Rate Limiting
+
+**Implemented, 2026-08-13.** `internal/auth.Service` (bcrypt password hashing, hashed session/
+verification/reset tokens, `internal/mail.DevSender` as the accepted dev-transport stub), CSRF is
+not yet added (tracked below, still open), `internal/store.QuotaStore` (atomic conditional-UPDATE
+reservations for storage bytes and project count — S2-7 verified against real over-quota/over-limit
+HTTP requests in `cmd/server/main_test.go` and `projects_test.go`, not just code review), and
+`internal/ratelimit.Limiter` (per-account fixed-window limiter, wired to upload/save; the
+batch-tooling tier is defined in `cmd/server/limits.go` but has no endpoint to guard yet, pending
+Δ3). Tenant isolation (R-ACC-4, S2-6) is enforced in every REST handler and the WS upgrade path via
+`auth.Service.Owns`, verified with a real cross-account access attempt
+(`TestCrossAccountAccessDenied`). **Not yet built**: CSRF protection and secure session-cookie
+delivery (session tokens are bearer-only today, matching Phase 1's `Authorization: Bearer` /
+query-param convention — no cookie-based flow exists yet to make CSRF a live concern, but it should
+be revisited before this ships a browser UI that stores the token in a cookie).
 
 Replaces `internal/auth`'s explicit Phase 1 dev-stub (single fixed user, shared API key) with real
 signup/session management. Standard, well-understood web-app mechanics (password hashing, session
