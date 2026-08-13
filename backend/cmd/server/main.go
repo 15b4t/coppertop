@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -40,7 +41,11 @@ func main() {
 	// instead of sending real email. Swapping in a real provider later
 	// means constructing a different mail.Sender here, nothing else.
 	authSvc := auth.New(pool, mail.NewDevSender())
-	mux := newMux(pool, objStore, allowedOrigins(), authSvc)
+	batchWorkDir := envOr("BATCH_WORK_DIR", filepath.Join(os.TempDir(), "kicad-batch"))
+	if err := os.MkdirAll(batchWorkDir, 0o700); err != nil {
+		log.Fatalf("creating batch work dir: %v", err)
+	}
+	mux := newMux(pool, objStore, allowedOrigins(), authSvc, batchWorkDir)
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -67,11 +72,12 @@ func main() {
 
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
-func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service) http.Handler {
+func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string) http.Handler {
 	registry := newProjectRegistry(pool, objStore)
 	hub := ws.NewHub(origins, registry, authSvc)
 	limits := newLimits(pool)
 	blobStore := store.NewBlobStore(objStore, pool)
+	sandbox := newBatchSandbox(batchWorkDir)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
@@ -92,6 +98,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/projects/{id}/duplicate", handleDuplicateProject(pool, blobStore, limits, authSvc, registry))
 	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, blobStore, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
+	mux.HandleFunc("GET /api/projects/{id}/export/svg", handleExportSVG(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})

@@ -119,3 +119,53 @@ func TestBlobStoreReleaseDecrementsWithoutDeletingWhileStillReferenced(t *testin
 		t.Errorf("Get failed while still referenced: %v", err)
 	}
 }
+
+// TestPutSelfHealsWhenBlobRefsRowExistsButObjectIsMissing is the real
+// scenario this project's own test suite hit: a persistent blob_refs row
+// (in a long-lived dev Postgres) whose underlying object no longer exists
+// (a fresh, ephemeral ObjectStore -- e.g. a different test's t.TempDir(), or
+// in production, storage restored from an older backup than the DB). Put
+// must not trust the row alone and skip writing; it should notice the
+// object is actually missing and rewrite it.
+func TestPutSelfHealsWhenBlobRefsRowExistsButObjectIsMissing(t *testing.T) {
+	pool := openTestPool(t)
+	// Unique content per run (same reasoning as cmd/server's testBoard):
+	// this test shares a persistent dev Postgres across runs, so fixed
+	// content would accumulate a stale blob_refs row across independent
+	// `go test` invocations and make the ref_count assertion below flaky.
+	data := []byte("content whose blob_refs row outlives its object store: " + randomHex(t))
+
+	store1 := NewBlobStore(&LocalDiskStore{Root: t.TempDir()}, pool)
+	hash, err := store1.Put(context.Background(), data)
+	if err != nil {
+		t.Fatalf("first Put: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = store1.Release(context.Background(), hash)
+		_ = store1.Release(context.Background(), hash)
+	})
+
+	// A different ObjectStore instance (fresh root), same blob_refs row --
+	// exactly the shape of "DB remembers it, storage doesn't have it."
+	store2 := NewBlobStore(&LocalDiskStore{Root: t.TempDir()}, pool)
+	hash2, err := store2.Put(context.Background(), data)
+	if err != nil {
+		t.Fatalf("second Put (different object store): %v", err)
+	}
+	if hash2 != hash {
+		t.Fatalf("hash2 = %q, want %q (identical content)", hash2, hash)
+	}
+
+	got, err := store2.Get(context.Background(), hash)
+	if err != nil {
+		t.Fatalf("Get from store2 after self-healing Put: %v", err)
+	}
+	if string(got) != string(data) {
+		t.Errorf("Get from store2 = %q, want %q", got, data)
+	}
+
+	count, ok := refCount(t, store1, hash)
+	if !ok || count != 2 {
+		t.Errorf("ref_count = %d,%v, want 2,true (self-heal must still increment, not skip accounting)", count, ok)
+	}
+}

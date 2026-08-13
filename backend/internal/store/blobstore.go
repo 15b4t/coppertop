@@ -82,15 +82,39 @@ func (b *BlobStore) Put(ctx context.Context, data []byte) (sha256Hex string, err
 		return "", fmt.Errorf("upserting blob_refs: %w", err)
 	}
 
-	if inserted {
+	// A row already existing in blob_refs is normally enough to know the
+	// bytes are already stored -- but self-heal rather than blindly trust
+	// that in the one case where it can legitimately go stale: the object
+	// store and blob_refs are supposed to always move together, but if
+	// they ever diverge (storage restored from an older backup than the
+	// DB, a manually cleared bucket, or -- the case this project's own
+	// test suite actually hit -- a persistent dev database paired with
+	// object storage that isn't equally persistent), a claimed blob that
+	// no longer actually exists should be rewritten, not silently served
+	// as "already there" until something downstream fails to read it.
+	if inserted || !b.exists(ctx, hash) {
 		if _, err := b.objStore.Put(ctx, BlobKey(hash), bytes.NewReader(data)); err != nil {
-			// The bytes never actually landed; give back the reference so
-			// blob_refs never claims a blob exists that objStore doesn't have.
-			_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
+			if inserted {
+				// This call was the only reference; nothing else depends
+				// on the row, so it's safe to remove entirely rather than
+				// leave a phantom reference to bytes that were never written.
+				_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
+			}
 			return "", fmt.Errorf("writing blob: %w", err)
 		}
 	}
 	return hash, nil
+}
+
+// exists reports whether hash's blob is actually readable from objStore,
+// independent of what blob_refs claims.
+func (b *BlobStore) exists(ctx context.Context, sha256Hex string) bool {
+	rc, err := b.objStore.Get(ctx, BlobKey(sha256Hex))
+	if err != nil {
+		return false
+	}
+	_ = rc.Close()
+	return true
 }
 
 // Get returns the full content stored under sha256Hex.

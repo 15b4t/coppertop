@@ -63,7 +63,7 @@ func newTestServerWithPool(t *testing.T) (*httptest.Server, *auth.Service, *pgxp
 
 	authSvc := auth.New(pool, mail.NewDevSender())
 	objStore := &store.LocalDiskStore{Root: t.TempDir()}
-	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc)
+	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc, t.TempDir())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, authSvc, pool
@@ -691,7 +691,7 @@ func TestCORSPreflightAllowsListedOrigin(t *testing.T) {
 	}
 
 	authSvc := auth.New(pool, mail.NewDevSender())
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc)
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -730,7 +730,7 @@ func TestCORSRejectsUnlistedOrigin(t *testing.T) {
 	}
 
 	authSvc := auth.New(pool, mail.NewDevSender())
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc)
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

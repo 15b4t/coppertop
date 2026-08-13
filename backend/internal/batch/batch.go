@@ -1,0 +1,299 @@
+// Package batch is the single boundary all kicad-cli invocation lives
+// behind (R-ADP-3, docs/plan/phase_02.md §5.2; architecture Δ3). It never
+// touches a canonical stored file (R-DAT-6): every invocation runs against
+// an ephemeral scratch copy, wiped unconditionally when the job finishes.
+//
+// Version-capability model (docs/plan/phase_02.md OQ-15): the only KiCad
+// available in this dev environment, 7.0.11, has no drc/erc subcommand at
+// all and refuses to open KiCad-9-format files outright (confirmed, not
+// assumed -- see this package's own tests). Rather than hardcode one
+// binary, Sandbox is configured with a list of KiCadBuild entries, each
+// declaring which Operations it actually supports and the highest
+// .kicad_pcb/.kicad_sch format version it can open (both verified facts per
+// build, never guessed). Installing a newer KiCad later (for DRC/ERC) means
+// registering a second KiCadBuild; Run's build-selection logic already
+// picks whichever configured build can do the job, so no interface change
+// is needed when that happens.
+package batch
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"syscall"
+	"time"
+)
+
+// Operation identifies one kicad-cli invocation shape. Only operations this
+// package has actually verified against a real installed kicad-cli are
+// defined here -- see batch_test.go.
+type Operation string
+
+// Every Operation this package defines. OpDRC/OpERC have no OperationSpec
+// yet (see operationSpecs in args.go) since no configured build supports
+// them today.
+const (
+	OpPCBExportSVG     Operation = "pcb_export_svg"
+	OpPCBExportGerbers Operation = "pcb_export_gerbers"
+	OpPCBExportDrill   Operation = "pcb_export_drill"
+	OpDRC              Operation = "drc"
+	OpERC              Operation = "erc"
+)
+
+// KiCadBuild describes one installed kicad-cli binary: what it can
+// actually do, verified against a real invocation, not assumed from a
+// version number alone.
+type KiCadBuild struct {
+	// Name is informational (e.g. "kicad-7.0.11"), used only in error
+	// messages and logs.
+	Name string
+	// BinaryPath is the path to this build's kicad-cli executable.
+	BinaryPath string
+	// Supports lists every Operation this build's kicad-cli has verified
+	// to actually work -- e.g. 7.0.11 has no drc/erc subcommand at all, so
+	// OpDRC/OpERC are simply absent from its map, not present-but-failing.
+	Supports map[Operation]bool
+	// MaxOpenableFormatVersion is the highest (version N) this build has
+	// been confirmed to open -- e.g. 7.0.11 refuses KiCad-9-format files
+	// outright ("created with a more recent version"), confirmed against
+	// this project's own corpus. A file whose version exceeds every
+	// configured build's MaxOpenableFormatVersion is refused before ever
+	// invoking kicad-cli, rather than let a real invocation fail slowly.
+	MaxOpenableFormatVersion int
+}
+
+// ErrUnsupportedOperation is returned when no configured KiCadBuild
+// declares support for the requested Operation -- e.g. requesting DRC
+// against a sandbox that only has 7.0.11 registered.
+var ErrUnsupportedOperation = errors.New("batch: operation not supported by any configured KiCad build")
+
+// ErrFileVersionTooNew is returned when every configured build's
+// MaxOpenableFormatVersion is below the input file's format version.
+var ErrFileVersionTooNew = errors.New("batch: no configured KiCad build can open this file's format version")
+
+// Request is one batch-tooling job.
+type Request struct {
+	Operation Operation
+	// InputFilename is the name (not path) the input is written under in
+	// the scratch directory -- kicad-cli's own output filenames are often
+	// derived from the input filename (e.g. gerbers name each layer file
+	// "<input>-<layer>.<ext>"), so callers should pass something
+	// recognizable, not a random token.
+	InputFilename string
+	Input         []byte
+	// FileFormatVersion is the input's (version N) integer, already known
+	// to the caller (e.g. projects.kicad_version) -- Sandbox does not
+	// re-parse the file to discover it.
+	FileFormatVersion int
+	// ExtraArgs are appended to the operation's own fixed argv, for options
+	// this package's fixed OperationSpec doesn't hardcode (e.g. --layers).
+	ExtraArgs []string
+}
+
+// Result is what a batch job produced.
+type Result struct {
+	Stdout      []byte
+	Stderr      []byte
+	ExitCode    int
+	TimedOut    bool
+	OutputFiles map[string][]byte // filename -> content
+	BuildUsed   string            // KiCadBuild.Name, for diagnostics
+}
+
+// Sandbox runs kicad-cli jobs against ephemeral scratch copies, bounded by
+// a fixed-size worker pool (the first backpressure mechanism, architecture
+// Δ3) and a per-job wall-clock timeout.
+type Sandbox struct {
+	builds  []KiCadBuild
+	workDir string
+	timeout time.Duration
+	// memoryLimitKB bounds each kicad-cli process's virtual memory via a
+	// `ulimit -v` wrapper -- the only memory-limiting mechanism available
+	// without root or containers in this dev environment (a real
+	// deployment should additionally run each worker in a container/VM for
+	// real filesystem and network isolation; this package's own isolation
+	// is process-level only: a private scratch directory and this ulimit,
+	// not network denial or a read-only base filesystem, since neither is
+	// achievable without root here).
+	memoryLimitKB int
+
+	sem chan struct{}
+}
+
+// NewSandbox builds a Sandbox. poolSize bounds concurrent kicad-cli
+// processes; workDir is the base directory scratch subdirectories are
+// created under (typically an ephemeral, disposable path).
+func NewSandbox(builds []KiCadBuild, workDir string, poolSize int, timeout time.Duration, memoryLimitKB int) *Sandbox {
+	return &Sandbox{
+		builds:        builds,
+		workDir:       workDir,
+		timeout:       timeout,
+		memoryLimitKB: memoryLimitKB,
+		sem:           make(chan struct{}, poolSize),
+	}
+}
+
+// selectBuild picks the first configured build that supports op and can
+// open a file at fileFormatVersion, preferring (all else equal) the build
+// with the highest MaxOpenableFormatVersion -- so once a newer build is
+// registered, it's chosen over an older one for operations both support,
+// without needing explicit priority configuration.
+func (s *Sandbox) selectBuild(op Operation, fileFormatVersion int) (KiCadBuild, error) {
+	var candidates []KiCadBuild
+	anySupportsOp := false
+	for _, b := range s.builds {
+		if !b.Supports[op] {
+			continue
+		}
+		anySupportsOp = true
+		if b.MaxOpenableFormatVersion >= fileFormatVersion {
+			candidates = append(candidates, b)
+		}
+	}
+	if !anySupportsOp {
+		return KiCadBuild{}, ErrUnsupportedOperation
+	}
+	if len(candidates) == 0 {
+		return KiCadBuild{}, ErrFileVersionTooNew
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].MaxOpenableFormatVersion > candidates[j].MaxOpenableFormatVersion
+	})
+	return candidates[0], nil
+}
+
+// Run executes req, selecting a build that supports the operation and can
+// open the file, writing the input to a fresh scratch directory (never a
+// canonical stored path, R-DAT-6), invoking kicad-cli with a wall-clock
+// timeout that kills the *entire process group* on expiry (not just the
+// direct child -- exec.CommandContext's default signal only reaches that
+// one process, architecture Δ3), and wiping the scratch directory
+// unconditionally before returning.
+func (s *Sandbox) Run(ctx context.Context, req Request) (Result, error) {
+	build, err := s.selectBuild(req.Operation, req.FileFormatVersion)
+	if err != nil {
+		return Result{}, err
+	}
+
+	spec, ok := operationSpecs[req.Operation]
+	if !ok {
+		return Result{}, fmt.Errorf("%w: %s has no argv spec", ErrUnsupportedOperation, req.Operation)
+	}
+
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+	defer func() { <-s.sem }()
+
+	scratch, err := os.MkdirTemp(s.workDir, "batch-*")
+	if err != nil {
+		return Result{}, fmt.Errorf("batch: creating scratch dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+
+	inputPath := filepath.Join(scratch, req.InputFilename)
+	if err := os.WriteFile(inputPath, req.Input, 0o600); err != nil {
+		return Result{}, fmt.Errorf("batch: writing input: %w", err)
+	}
+
+	outDir := filepath.Join(scratch, "out")
+	if err := os.Mkdir(outDir, 0o700); err != nil {
+		return Result{}, fmt.Errorf("batch: creating output dir: %w", err)
+	}
+	outputArg := outDir + string(os.PathSeparator)
+	if !spec.OutputIsDirectory {
+		outputArg = filepath.Join(outDir, spec.SingleOutputName(req.InputFilename))
+	}
+
+	args := append([]string{}, spec.Argv...)
+	args = append(args, "--output", outputArg)
+	args = append(args, req.ExtraArgs...)
+	args = append(args, inputPath)
+
+	result, err := s.exec(ctx, build, args)
+	if err != nil {
+		return Result{}, err
+	}
+	result.BuildUsed = build.Name
+
+	files, err := collectFiles(outDir)
+	if err != nil {
+		return Result{}, fmt.Errorf("batch: collecting output files: %w", err)
+	}
+	result.OutputFiles = files
+	return result, nil
+}
+
+func (s *Sandbox) exec(ctx context.Context, build KiCadBuild, args []string) (Result, error) {
+	jobCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	// `sh -c 'ulimit -v N && exec "$0" "$@"' <binary> <args...>` bounds
+	// virtual memory without root (ulimit can only lower limits for the
+	// current process tree, always permitted) and without ever
+	// interpolating untrusted data into the shell script text itself --
+	// binary and every arg arrive as separate argv entries referenced by
+	// $0/$@, never concatenated into the script string.
+	shellArgs := append([]string{"-c", fmt.Sprintf("ulimit -v %d && exec \"$0\" \"$@\"", s.memoryLimitKB), build.BinaryPath}, args...)
+	cmd := exec.CommandContext(jobCtx, "sh", shellArgs...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Start(); err != nil {
+		// An already-expired context (an absurdly short timeout, or one
+		// inherited from a caller that was itself about to give up) makes
+		// exec.CommandContext fail Start() outright rather than ever
+		// launching the process. Reported the same way a mid-flight
+		// timeout is (Result.TimedOut), not as a distinct error shape --
+		// from a caller's perspective both are "this job didn't finish in
+		// time," and treating them identically means TimedOut is the one
+		// place to check, not two.
+		if jobCtx.Err() != nil {
+			return Result{TimedOut: true, ExitCode: -1}, nil
+		}
+		return Result{}, fmt.Errorf("batch: starting %s: %w", build.Name, err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	select {
+	case <-jobCtx.Done():
+		// Kill the whole process group (negative PID), not just the
+		// direct child, in case kicad-cli spawns its own subprocesses.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), TimedOut: true, ExitCode: -1}, nil
+	case <-done:
+		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: cmd.ProcessState.ExitCode()}, nil
+	}
+}
+
+func collectFiles(dir string) (map[string][]byte, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string][]byte, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		files[e.Name()] = data
+	}
+	return files, nil
+}

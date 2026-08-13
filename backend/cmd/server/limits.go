@@ -20,7 +20,7 @@ import (
 const (
 	uploadLimitPerMinute = 10
 	saveLimitPerMinute   = 30
-	batchLimitPerMinute  = 6 // reserved: no batch-tooling endpoint exists yet (task tracked separately)
+	batchLimitPerMinute  = 6 // tightest of the three: a kicad-cli invocation costs far more than a save
 )
 
 // Limits bundles the per-account storage/project-count quota store with the
@@ -46,6 +46,7 @@ func newLimits(pool *pgxpool.Pool) *Limits {
 
 func (l *Limits) allowUpload(accountID string) bool { return l.uploadLimiter.Allow(accountID) }
 func (l *Limits) allowSave(accountID string) bool   { return l.saveLimiter.Allow(accountID) }
+func (l *Limits) allowBatch(accountID string) bool  { return l.batchLimiter.Allow(accountID) }
 
 // writeError writes the same {type, code, fatal} shape handleSave's
 // SAVE_VERIFY_FAILED response already established, so every REST error this
