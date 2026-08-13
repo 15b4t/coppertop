@@ -107,6 +107,24 @@ func TestRingContainsRing(t *testing.T) {
 	}
 }
 
+// TestRingContainsRingFlushTouchIsAllowed checks that an inner ring
+// running exactly flush along part of the outer boundary (sharing a whole
+// edge segment, not just a point) still counts as contained -- this is a
+// legitimate configuration (a clearance/thermal wall obstacle deliberately
+// built to reach a corridor's edge exactly, as fill_test.go's island-split
+// case does), and is distinct from a genuine crossing into the exterior.
+func TestRingContainsRingFlushTouchIsAllowed(t *testing.T) {
+	sq := squareRing() // (0,0)-(10,0)-(10,10)-(0,10)
+	flush := Ring{{2, 0}, {8, 0}, {8, 3}, {2, 3}}
+	if !sq.ContainsRing(flush) {
+		t.Fatal("inner ring sharing a flush edge with the boundary should be contained")
+	}
+	tangentCircle := CircleRing(Point{5, 1}, 1, 32) // tangent to y=0 at (5,0)
+	if !sq.ContainsRing(tangentCircle) {
+		t.Fatal("inner ring tangent to the boundary at a single point should be contained")
+	}
+}
+
 func TestSegmentsProperlyIntersect(t *testing.T) {
 	// Crossing diagonals of a unit square.
 	if !segmentsProperlyIntersect(Point{0, 0}, Point{10, 10}, Point{0, 10}, Point{10, 0}) {

@@ -185,9 +185,21 @@ func (r Ring) strictlyInside(pt Point) bool {
 }
 
 // ContainsRing reports whether inner is fully contained within r: every
-// vertex of inner lies inside-or-on r, and no edge of inner properly
-// crosses any edge of r. This is the fast path Fill uses for the common
-// case of an obstacle drawn entirely inside the pour it interacts with.
+// vertex of inner lies inside-or-on r, and no edge of inner strictly
+// crosses (transits from one side to the other of) any edge of r. This is
+// the fast path Fill uses for the common case of an obstacle drawn
+// entirely inside the pour it interacts with.
+//
+// Deliberately not disqualifying: an inner edge that runs exactly along
+// (collinear with, overlapping) part of r's own boundary, or merely
+// touches it at a single point. Both are legitimate — an obstacle's
+// clearance ring is allowed to touch or even run flush along the zone
+// outline (real pads do sit close to board edges) — and don't put any
+// part of inner outside r, which the per-vertex Contains check above
+// already guarantees. What this guards against is an inner edge that
+// passes outside r *between* two vertices that individually happen to
+// land inside-or-on r (possible when r is non-convex), which strict
+// crossing detects and simple vertex-checking would miss.
 func (r Ring) ContainsRing(inner Ring) bool {
 	for _, p := range inner {
 		if !r.Contains(p) {
@@ -199,7 +211,7 @@ func (r Ring) ContainsRing(inner Ring) bool {
 		a1, a2 := r[i], r[(i+1)%n]
 		for j := 0; j < m; j++ {
 			b1, b2 := inner[j], inner[(j+1)%m]
-			if segmentsProperlyIntersect(a1, a2, b1, b2) {
+			if segmentsStrictlyCross(a1, a2, b1, b2) {
 				return false
 			}
 		}
@@ -247,10 +259,28 @@ func orientation(a, b, c Point) float64 {
 	return (b.X-a.X)*(c.Y-a.Y) - (b.Y-a.Y)*(c.X-a.X)
 }
 
+// segmentsStrictlyCross reports whether segment p1-p2 transversally
+// crosses segment p3-p4 — each segment has an endpoint strictly on each
+// side of the other's line. Unlike segmentsProperlyIntersect, a collinear
+// overlap (of any length, including a single shared endpoint) never
+// counts here: touching or running flush along another segment is not a
+// transversal crossing. See ContainsRing for why that distinction matters.
+func segmentsStrictlyCross(p1, p2, p3, p4 Point) bool {
+	d1 := orientation(p3, p4, p1)
+	d2 := orientation(p3, p4, p2)
+	d3 := orientation(p1, p2, p3)
+	d4 := orientation(p1, p2, p4)
+	return ((d1 > epsilon && d2 < -epsilon) || (d1 < -epsilon && d2 > epsilon)) &&
+		((d3 > epsilon && d4 < -epsilon) || (d3 < -epsilon && d4 > epsilon))
+}
+
 // segmentsProperlyIntersect reports whether segment p1-p2 crosses segment
 // p3-p4 at a point that is not merely a shared endpoint. Collinear overlaps
-// are reported as intersecting (conservative: treated as "touching" for
-// containment purposes).
+// of positive length are also reported as intersecting — appropriate for
+// IntersectsRing's "is there any real interaction" use, where two shapes
+// sharing a flush edge should count as touching. ContainsRing does NOT use
+// this: see segmentsStrictlyCross and ContainsRing's own doc comment for
+// why containment needs the stricter, transversal-only notion instead.
 func segmentsProperlyIntersect(p1, p2, p3, p4 Point) bool {
 	d1 := orientation(p3, p4, p1)
 	d2 := orientation(p3, p4, p2)
