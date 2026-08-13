@@ -5,9 +5,11 @@ import {
   bakeFootprintGeometry,
   bakeFootprintMarkers,
   bakeGraphics,
+  bakeSegmentHighlight,
   bakeSelectionHighlight,
   bakeTraces,
   bakeVias,
+  bakeViaHighlight,
   computeFootprintBBox,
   computeTextPlacement,
   mirrorFootprintGeometry,
@@ -17,6 +19,8 @@ import {
   parseSilk,
   parseTraces,
   parseVias,
+  segmentBBox,
+  viaBBox,
 } from "./bake";
 import type { DecodedBuffer } from "./protocol";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
@@ -223,6 +227,47 @@ describe("bakeSelectionHighlight", () => {
     const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
     const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
     expect(bakeSelectionHighlight(fp, pads, [])).toBeDefined();
+  });
+});
+
+// Buffer values round-trip through Float32Array (§6.1), so an exact-equal
+// assertion on a computed bbox is fighting float32 precision, not testing
+// this project's logic -- toBeCloseTo is the honest comparison here.
+function expectBBoxCloseTo(
+  actual: { minX: number; minY: number; maxX: number; maxY: number },
+  expected: { minX: number; minY: number; maxX: number; maxY: number },
+): void {
+  expect(actual.minX).toBeCloseTo(expected.minX, 5);
+  expect(actual.minY).toBeCloseTo(expected.minY, 5);
+  expect(actual.maxX).toBeCloseTo(expected.maxX, 5);
+  expect(actual.maxY).toBeCloseTo(expected.maxY, 5);
+}
+
+describe("segmentBBox", () => {
+  it("covers the segment's path padded by half its width", () => {
+    const [seg] = parseTraces(buffer(6, [0, 0, 4, 3, 0.2, 0]));
+    expectBBoxCloseTo(segmentBBox(seg), { minX: -0.1, minY: -0.1, maxX: 4.1, maxY: 3.1 });
+  });
+
+  it("normalizes a segment drawn end-to-start the same as start-to-end", () => {
+    const [seg] = parseTraces(buffer(6, [4, 3, 0, 0, 0.2, 0]));
+    expectBBoxCloseTo(segmentBBox(seg), { minX: -0.1, minY: -0.1, maxX: 4.1, maxY: 3.1 });
+  });
+});
+
+describe("viaBBox", () => {
+  it("is centered on the via, sized to its diameter", () => {
+    const [via] = parseVias(buffer(6, [5, 6, 0.8, 0.4, 0, 3]));
+    expectBBoxCloseTo(viaBBox(via), { minX: 4.6, minY: 5.6, maxX: 5.4, maxY: 6.4 });
+  });
+});
+
+describe("bakeSegmentHighlight / bakeViaHighlight", () => {
+  it("build a Graphics without throwing", () => {
+    const [seg] = parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 0]));
+    const [via] = parseVias(buffer(6, [1, 1, 0.5, 0.2, 0, 3]));
+    expect(bakeSegmentHighlight(seg)).toBeDefined();
+    expect(bakeViaHighlight(via)).toBeDefined();
   });
 });
 

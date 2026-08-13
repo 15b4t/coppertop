@@ -8,9 +8,11 @@ import {
   bakeFootprintMarkers,
   bakeFootprintText,
   bakeGraphics,
+  bakeSegmentHighlight,
   bakeSelectionHighlight,
   bakeTraces,
   bakeVias,
+  bakeViaHighlight,
   computeFootprintBBox,
   mirrorFootprintGeometry,
   parseArcs,
@@ -19,14 +21,88 @@ import {
   parseSilk,
   parseTraces,
   parseVias,
+  segmentBBox,
+  viaBBox,
+  type Segment,
+  type Via,
   type Pad,
   type SilkSegment,
 } from "./bake";
 import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
-import { DragSession } from "./lift";
+import { DragSession, snap, type Point } from "./lift";
 import { KICAD_THEME } from "./theme";
-import type { Action, BoardLoadMeta, ControlFrame, FootprintMeta, NackReason, Zone } from "../shared/protocol";
+import type {
+  Action,
+  BoardLoadMeta,
+  ControlFrame,
+  CreateTraceParams,
+  CreateViaParams,
+  EditObjectParams,
+  FootprintMeta,
+  NackReason,
+  Zone,
+} from "../shared/protocol";
+
+/** Which pointer gesture the canvas is currently interpreting (Δ1's object
+ * lifecycle protocol on top of Phase 1's footprint-only select/drag). Tool
+ * state lives in the engine, not React, per §4.1 -- Toolbar/RoutingPanel
+ * only ever call setToolMode and read it back via toolModeChanged. */
+export type ToolMode = "select" | "trace" | "via";
+
+/** What kind of object is currently selected -- disambiguates a footprint
+ * (draggable, has MOVE/ROTATE/FLIP) from a segment/via (no move mutation
+ * exists for either; only EDIT_OBJECT/DELETE_OBJECT apply). */
+export type SelectedKind = "footprint" | "segment" | "via";
+
+/** A trace segment created (or restored by undo/redo) THIS session, keyed
+ * by its server-assigned UUID. Real, load-bearing limitation, not an
+ * oversight: BOARD_LOAD_META's "traces" binary buffer (§6.3, stride 6:
+ * [x1,y1,x2,y2,width,net_id]) carries no UUID at all -- there is nowhere in
+ * a float32 buffer for one, and the field was never added since Phase 1 had
+ * no notion of selecting an individual trace. So a segment that already
+ * existed in the uploaded file can be rendered but never individually
+ * selected/edited/deleted from this client -- only ones created in this
+ * session, whose UUID this client learned directly from CREATE_TRACE's own
+ * ACK (architecture Δ1: "ACK for a CREATE_* action carries the
+ * server-assigned UUID in target_uuid"). `layer` is kept for the inspector
+ * display only; bakeTraces/bakeVias render every trace with the same
+ * single color regardless (theme.ts's own documented limitation). */
+interface SessionSegment extends Segment {
+  layer: string;
+}
+
+/** Via counterpart to SessionSegment -- same limitation, same reason. */
+interface SessionVia extends Via {
+  layer1: string;
+  layer2: string;
+}
+
+/** Client-side defaults for CREATE_TRACE/CREATE_VIA parameters the routing
+ * tools don't otherwise have a source for (net-class-derived width, R-PCB-2,
+ * isn't built -- there is no net-class model yet, architecture Δ1's own
+ * note that design-rules editing is blocked on the project-directory model).
+ * `net` is always sent as 0 (unconnected) for anything drawn by hand here;
+ * assigning a hand-drawn trace to a real net is out of this task's scope. */
+interface RoutingSettings {
+  width: number;
+  layer: "F.Cu" | "B.Cu";
+  viaSize: number;
+  viaDrill: number;
+}
+
+const DEFAULT_ROUTING_SETTINGS: RoutingSettings = { width: 0.25, layer: "F.Cu", viaSize: 0.6, viaDrill: 0.3 };
+
+/** Maps a via's two copper layers to §6.3's layer_mask enum (0=F.Cu,
+ * 1=B.Cu, 2=inner, 3=all copper/through-hole). Every via this client can
+ * create is F.Cu<->B.Cu (no blind/buried via UI exists), so this always
+ * resolves to 3; kept as a real function rather than a hardcoded constant
+ * so it stays correct if that ever changes. */
+function viaLayerMaskFor(layer1: string, layer2: string): number {
+  const layers = new Set([layer1, layer2]);
+  if (layers.has("F.Cu") && layers.has("B.Cu")) return 3;
+  return 2;
+}
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
 
@@ -53,6 +129,10 @@ export interface EngineEvents {
    * has no other visibility into this today -- the NACK itself was only
    * ever console.warn'd. */
   mutationRejected: { reason: NackReason; detail?: string };
+  /** Fired by setToolMode -- RoutingPanel reflects the active tool without
+   * owning the state itself (§4.1: the engine owns tool state, React only
+   * calls imperative methods and listens). */
+  toolModeChanged: ToolMode;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -188,8 +268,41 @@ export class PCBViewerEngine {
   } | null = null;
 
   private selectedUuid: string | null = null;
+  private selectedKind: SelectedKind | null = null;
   private writeAccess = false;
   private docVersion = 0;
+
+  // --- Δ1 object lifecycle protocol: routing tools ---------------------
+
+  private toolMode: ToolMode = "select";
+  private routingSettings: RoutingSettings = { ...DEFAULT_ROUTING_SETTINGS };
+  /** Every segment/via CREATE_TRACE/CREATE_VIA has produced (or undo/redo
+   * has restored) this session, keyed by server-assigned UUID -- see
+   * SessionSegment's doc comment for why this can't cover pre-existing
+   * objects from the uploaded file. Cleared on a fresh BOARD_LOAD_META
+   * (handleBoardLoadMeta): a RESYNC's follow-up BOARD_LOAD re-serializes
+   * the whole board from the server's AST, which by then already includes
+   * anything created earlier in the session, so these would otherwise be
+   * double-baked. */
+  private sessionSegments = new Map<string, SessionSegment>();
+  private sessionVias = new Map<string, SessionVia>();
+  /** Non-null while the trace tool has a start point placed and is
+   * tracking the pointer toward an end point (pointerdown -> pointerup is
+   * one CREATE_TRACE gesture, §6.5's "one mutation per gesture"). */
+  private traceDraw: { start: Point } | null = null;
+  /** The rubber-band preview line shown while traceDraw is active. Never
+   * baked/sent as a mutation -- purely a visual aid, redrawn on
+   * pointermove, the creation-tool equivalent of lift.ts's HotContainer. */
+  private tracePreviewLayer: Graphics | null = null;
+  /** Non-null between pointerdown and pointerup while the via tool is
+   * active -- a via has no meaningful "drag", so this just carries the
+   * already-snapped placement point through to pointerup, which is where
+   * §6.5 says the mutation must be sent from. */
+  private viaPlacementPoint: Point | null = null;
+  /** Client-side grid snap for routing tools, matching DragSession's own
+   * default (§4.4) -- applied before every CREATE_TRACE/CREATE_VIA is
+   * sent, never after. */
+  private readonly routingGridMm = 0.1;
 
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
   private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
@@ -262,6 +375,22 @@ export class PCBViewerEngine {
     this.events.emit("leaseChanged", meta.write_access);
     this.pendingBuffers.clear();
     this.cameraInitialized = false; // a fresh/resynced board earns a fresh fit-to-view
+    // A fresh BOARD_LOAD (initial attach, or RESYNC's follow-up) already
+    // reflects every CREATE_TRACE/CREATE_VIA this session applied earlier
+    // -- the objects are real (segment)/(via) nodes in the server's AST by
+    // now, so view.Traces/view.Vias includes them in the binary buffer.
+    // Keeping the old entries around would double-bake them. See
+    // SessionSegment's doc comment for the real cost of this: those
+    // objects' UUIDs are not recoverable from the buffer afterward, so a
+    // resync silently forfeits the ability to select/edit/delete something
+    // created earlier in the same session.
+    this.sessionSegments.clear();
+    this.sessionVias.clear();
+    if (this.selectedKind === "segment" || this.selectedKind === "via") {
+      this.selectedUuid = null;
+      this.selectedKind = null;
+      this.events.emit("selectionChanged", []);
+    }
   }
 
   private handleBoardLoadEnd(docVersion: number): void {
@@ -351,23 +480,83 @@ export class PCBViewerEngine {
 
   /** Applies a server-reported mutation result (from a PATCH, or from an
    * ACK that had no optimistic apply of its own -- see handleControlFrame)
-   * to the local copy of a footprint's metadata. action disambiguates
+   * to local state: footprint metadata for MOVE/ROTATE/FLIP (unchanged from
+   * Phase 1), and sessionSegments/sessionVias/meta.footprints for Δ1's
+   * object lifecycle actions (CREATE_TRACE/CREATE_VIA/DELETE_OBJECT/
+   * EDIT_OBJECT) -- the same "no other way to know what changed" situation
+   * Phase 1 already solved for UNDO/REDO (§6.5's ACK shape), extended to
+   * creation/deletion/field-edits (architecture Δ1). action disambiguates
    * {} (FLIP_COMPONENT carries no parameters) from "nothing happened". */
   private applyPatchToLocalMeta(targetUuid: string, action: Action, parameters: unknown): void {
-    if (!this.meta) return;
-    const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
-    if (!fp) return;
-    const p = parameters as { x?: number; y?: number; angle?: number };
     switch (action) {
       case "MOVE_COMPONENT":
-        if (p.x !== undefined && p.y !== undefined) fp.pos = [p.x, p.y, fp.pos[2]];
-        break;
       case "ROTATE_COMPONENT":
-        if (p.angle !== undefined) fp.pos = [fp.pos[0], fp.pos[1], p.angle];
+      case "FLIP_COMPONENT": {
+        if (!this.meta) return;
+        const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
+        if (!fp) return;
+        const p = parameters as { x?: number; y?: number; angle?: number };
+        if (action === "MOVE_COMPONENT" && p.x !== undefined && p.y !== undefined) {
+          fp.pos = [p.x, p.y, fp.pos[2]];
+        } else if (action === "ROTATE_COMPONENT" && p.angle !== undefined) {
+          fp.pos = [fp.pos[0], fp.pos[1], p.angle];
+        } else if (action === "FLIP_COMPONENT") {
+          this.applyFlipTransform(fp);
+        }
         break;
-      case "FLIP_COMPONENT":
-        this.applyFlipTransform(fp);
+      }
+      case "CREATE_TRACE": {
+        const p = parameters as CreateTraceParams;
+        this.sessionSegments.set(targetUuid, {
+          x1: p.start_x,
+          y1: p.start_y,
+          x2: p.end_x,
+          y2: p.end_y,
+          width: p.width,
+          netId: p.net,
+          layer: p.layer,
+        });
         break;
+      }
+      case "CREATE_VIA": {
+        const p = parameters as CreateViaParams;
+        this.sessionVias.set(targetUuid, {
+          x: p.x,
+          y: p.y,
+          diameter: p.size,
+          drill: p.drill,
+          netId: p.net,
+          layerMask: viaLayerMaskFor(p.layer1, p.layer2),
+          layer1: p.layer1,
+          layer2: p.layer2,
+        });
+        break;
+      }
+      case "DELETE_OBJECT": {
+        const wasSegment = this.sessionSegments.delete(targetUuid);
+        const wasVia = !wasSegment && this.sessionVias.delete(targetUuid);
+        if (!wasSegment && !wasVia && this.meta) {
+          const idx = this.meta.footprints.findIndex((f) => f.uuid === targetUuid);
+          if (idx >= 0) this.meta.footprints.splice(idx, 1);
+        }
+        if (this.selectedUuid === targetUuid) {
+          this.selectedUuid = null;
+          this.selectedKind = null;
+          this.events.emit("selectionChanged", []);
+        }
+        break;
+      }
+      case "EDIT_OBJECT": {
+        const p = parameters as EditObjectParams;
+        const seg = this.sessionSegments.get(targetUuid);
+        if (seg && p.width !== undefined) seg.width = p.width;
+        const via = this.sessionVias.get(targetUuid);
+        if (via) {
+          if (p.size !== undefined) via.diameter = p.size;
+          if (p.drill !== undefined) via.drill = p.drill;
+        }
+        break;
+      }
     }
   }
 
@@ -404,12 +593,18 @@ export class PCBViewerEngine {
       this.world.addChild(this.outlineLayer);
     }
     this.addOrRebuildZoneLayer();
-    if (tracesBuf) {
-      this.tracesLayer = bakeTraces(parseTraces(tracesBuf), undefined, this.highlightedNetId);
+    // Session-created segments/vias (Δ1's object lifecycle protocol) are
+    // never part of the server-sent buffer -- CREATE_TRACE/CREATE_VIA's ACK
+    // doesn't trigger a fresh BOARD_LOAD -- so they're merged in here on
+    // every bake, on top of whatever the buffer decodes to.
+    const traces = [...(tracesBuf ? parseTraces(tracesBuf) : []), ...this.sessionSegments.values()];
+    const vias = [...(viasBuf ? parseVias(viasBuf) : []), ...this.sessionVias.values()];
+    if (traces.length > 0) {
+      this.tracesLayer = bakeTraces(traces, undefined, this.highlightedNetId);
       this.world.addChild(this.tracesLayer);
     }
-    if (viasBuf) {
-      this.viasLayer = bakeVias(parseVias(viasBuf), undefined, this.highlightedNetId);
+    if (vias.length > 0) {
+      this.viasLayer = bakeVias(vias, undefined, this.highlightedNetId);
       this.world.addChild(this.viasLayer);
     }
     if (arcsBuf) {
@@ -425,7 +620,13 @@ export class PCBViewerEngine {
     this.rebakeSelectionHighlight();
     this.applyLayerVisibility();
 
-    this.hitGrid = buildHitGrid(this.meta.footprints, this.decodedPads, this.decodedSilk);
+    this.hitGrid = buildHitGrid(
+      this.meta.footprints,
+      this.decodedPads,
+      this.decodedSilk,
+      this.sessionSegments,
+      this.sessionVias,
+    );
     // Only the first bake of a given board gets auto-fit; a mutation's
     // rebake (moveSelected, PATCH, NACK rollback) must never reset the
     // user's own pan/zoom.
@@ -546,16 +747,34 @@ export class PCBViewerEngine {
     this.world.addChild(this.courtyardLayer);
   }
 
-  /** (Re)draws the selected footprint's highlight outline, or clears it if
+  /** (Re)draws the selected object's highlight outline, or clears it if
    * nothing is selected (or the selection is the one being excluded, e.g.
    * mid-drag -- see rebakeCourtyard's doc comment for why that lag is
-   * acceptable rather than updated every pointermove). */
+   * acceptable rather than updated every pointermove). Dispatches on
+   * selectedKind: a footprint keeps Phase 1's own bbox-outline highlight;
+   * a segment/via (Δ1's object lifecycle protocol) gets the bake.ts
+   * counterparts added alongside this task. */
   private rebakeSelectionHighlight(excludeUuid?: string): void {
     if (this.selectionLayer) {
       this.world.removeChild(this.selectionLayer);
       this.selectionLayer = null;
     }
-    if (!this.selectedUuid || this.selectedUuid === excludeUuid || !this.meta) return;
+    if (!this.selectedUuid || this.selectedUuid === excludeUuid) return;
+    if (this.selectedKind === "segment") {
+      const seg = this.sessionSegments.get(this.selectedUuid);
+      if (!seg) return;
+      this.selectionLayer = bakeSegmentHighlight(seg);
+      this.world.addChild(this.selectionLayer);
+      return;
+    }
+    if (this.selectedKind === "via") {
+      const via = this.sessionVias.get(this.selectedUuid);
+      if (!via) return;
+      this.selectionLayer = bakeViaHighlight(via);
+      this.world.addChild(this.selectionLayer);
+      return;
+    }
+    if (!this.meta) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
     if (!fp) return;
     this.selectionLayer = bakeSelectionHighlight(fp, this.decodedPads, this.decodedSilk);
@@ -593,18 +812,43 @@ export class PCBViewerEngine {
     );
   }
 
+  /** Resolves which kind of object a hit-test uuid refers to. Footprints
+   * are the fallback: everything the hit grid can return is either a
+   * session-tracked segment/via or a footprint (buildHitGrid's own entries
+   * only ever come from those three sources). */
+  private kindOf(uuid: string): SelectedKind {
+    if (this.sessionSegments.has(uuid)) return "segment";
+    if (this.sessionVias.has(uuid)) return "via";
+    return "footprint";
+  }
+
   private onPointerDown(ev: FederatedPointerEvent): void {
-    if (!this.hitGrid) return;
     const local = this.world.toLocal(ev.global);
+
+    // Δ1's routing tools take over the gesture entirely while active --
+    // drawing a new trace/via, not selecting/dragging an existing one.
+    if (this.toolMode === "trace") {
+      if (this.writeAccess) this.beginTraceDraw(local);
+      return;
+    }
+    if (this.toolMode === "via") {
+      if (this.writeAccess) this.viaPlacementPoint = this.snapPoint(local);
+      return;
+    }
+
+    if (!this.hitGrid) return;
     const hit = this.hitGrid.hitTest(local.x, local.y);
     this.selectedUuid = hit?.uuid ?? null;
+    this.selectedKind = hit ? this.kindOf(hit.uuid) : null;
     this.events.emit("selectionChanged", hit ? [hit.uuid] : []);
 
-    if (!hit || !this.writeAccess || !this.meta) {
-      // Empty space (or a hit this session can't mutate): pan instead of
-      // lifting a footprint. Read-only sessions can still look around.
-      // Selection may still have changed (e.g. selecting in a read-only
-      // session), so draw/clear the highlight normally -- no drag follows.
+    if (!hit || this.selectedKind !== "footprint" || !this.writeAccess || !this.meta) {
+      // Empty space, a non-footprint object (segments/vias have no MOVE
+      // mutation to drag with), or a hit this session can't mutate: pan
+      // instead of lifting a footprint. Read-only sessions can still look
+      // around. Selection may still have changed (e.g. selecting a segment,
+      // or selecting in a read-only session), so draw/clear the highlight
+      // normally -- no drag follows.
       this.rebakeSelectionHighlight();
       this.pan = {
         startScreen: { x: ev.global.x, y: ev.global.y },
@@ -654,8 +898,22 @@ export class PCBViewerEngine {
 
   /** pointermove during a footprint drag transforms only (§4.2: no
    * geometry recomputation) -- it moves this.hotGeometry, nothing else.
-   * During a pan, it's the camera (this.world.position) that moves. */
+   * During a pan, it's the camera (this.world.position) that moves. During
+   * a trace draw, it redraws a rubber-band preview line -- an ephemeral
+   * visual aid, never baked/sent, the creation-tool equivalent of a drag
+   * lift's HotContainer, not "recomputing baked geometry" in the sense
+   * §4.2 forbids (that rule is about the STEADY-STATE layers, which this
+   * never touches until CREATE_TRACE's ACK triggers a real rebake). */
   private onPointerMove(ev: FederatedPointerEvent): void {
+    if (this.traceDraw && this.tracePreviewLayer) {
+      const end = this.snapPoint(this.world.toLocal(ev.global));
+      this.tracePreviewLayer.clear();
+      this.tracePreviewLayer
+        .moveTo(this.traceDraw.start.x, this.traceDraw.start.y)
+        .lineTo(end.x, end.y)
+        .stroke({ width: this.routingSettings.width, color: KICAD_THEME.copperFront, alpha: 0.6 });
+      return;
+    }
     if (this.drag && this.hotGeometry) {
       const local = this.world.toLocal(ev.global);
       this.hotGeometry.position.set(
@@ -693,11 +951,81 @@ export class PCBViewerEngine {
     );
   }
 
+  /** Starts a trace draw: snaps and records the start point, and opens the
+   * rubber-band preview layer onPointerMove will update. Called from
+   * onPointerDown when the trace tool is active. */
+  private beginTraceDraw(local: Point): void {
+    this.traceDraw = { start: this.snapPoint(local) };
+    this.tracePreviewLayer = new Graphics();
+    this.world.addChild(this.tracePreviewLayer);
+  }
+
+  /** Snaps to the routing grid (§4.4's convention, applied to the routing
+   * tools -- see routingGridMm's doc comment). */
+  private snapPoint(p: Point): Point {
+    return { x: snap(p.x, this.routingGridMm), y: snap(p.y, this.routingGridMm) };
+  }
+
   /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag
    * (§6.5), then the hot geometry is dropped -- moveSelected's own rebake
    * (via the optimistic apply) redraws the real layers at the new
-   * position, so there is no separate "un-lift" step here. */
+   * position, so there is no separate "un-lift" step here. Trace/via tool
+   * gestures are handled first and return early -- see moveSelected's own
+   * "one mutation per gesture" doc comment, which this mirrors for
+   * CREATE_TRACE/CREATE_VIA (architecture Δ1). Non-optimistic, unlike
+   * moveSelected: rather than track a rollback for a brand-new object, the
+   * client simply waits for ACK/PATCH (handled by applyPatchToLocalMeta) to
+   * actually add it -- a create that never got confirmed just never
+   * appears, which needs no rollback logic at all. */
   private onPointerUp(ev: FederatedPointerEvent): void {
+    if (this.traceDraw) {
+      const start = this.traceDraw.start;
+      const end = this.snapPoint(this.world.toLocal(ev.global));
+      this.traceDraw = null;
+      if (this.tracePreviewLayer) {
+        this.world.removeChild(this.tracePreviewLayer);
+        this.tracePreviewLayer.destroy();
+        this.tracePreviewLayer = null;
+      }
+      if ((start.x !== end.x || start.y !== end.y) && this.protocol && this.writeAccess) {
+        this.protocol.send(
+          "CREATE_TRACE",
+          undefined,
+          {
+            start_x: start.x,
+            start_y: start.y,
+            end_x: end.x,
+            end_y: end.y,
+            width: this.routingSettings.width,
+            layer: this.routingSettings.layer,
+            net: 0,
+          },
+          this.docVersion,
+        );
+      }
+      return;
+    }
+    if (this.viaPlacementPoint) {
+      const p = this.viaPlacementPoint;
+      this.viaPlacementPoint = null;
+      if (this.protocol && this.writeAccess) {
+        this.protocol.send(
+          "CREATE_VIA",
+          undefined,
+          {
+            x: p.x,
+            y: p.y,
+            size: this.routingSettings.viaSize,
+            drill: this.routingSettings.viaDrill,
+            layer1: "F.Cu",
+            layer2: "B.Cu",
+            net: 0,
+          },
+          this.docVersion,
+        );
+      }
+      return;
+    }
     if (this.pan) {
       this.pan = null;
       return;
@@ -817,6 +1145,91 @@ export class PCBViewerEngine {
     this.protocol.send("REDO", undefined, {}, this.docVersion);
   }
 
+  // --- Δ1 object lifecycle protocol: public API for RoutingPanel/InspectorPanel ---
+
+  get currentToolMode(): ToolMode {
+    return this.toolMode;
+  }
+
+  /** RoutingPanel entry point: switches which gesture pointerdown/move/up
+   * interpret. Cancels any in-progress draw so switching tools mid-gesture
+   * can't leave a dangling preview layer or a half-sent mutation. */
+  setToolMode(mode: ToolMode): void {
+    if (this.toolMode === mode) return;
+    this.cancelActiveTool();
+    this.toolMode = mode;
+    this.events.emit("toolModeChanged", mode);
+  }
+
+  /** Cancels whatever the trace/via tool has in progress, without changing
+   * toolMode itself -- used by setToolMode (switching tools) and the Escape
+   * key (staying in the tool but discarding the current draw). */
+  private cancelActiveTool(): void {
+    this.traceDraw = null;
+    if (this.tracePreviewLayer) {
+      this.world.removeChild(this.tracePreviewLayer);
+      this.tracePreviewLayer.destroy();
+      this.tracePreviewLayer = null;
+    }
+    this.viaPlacementPoint = null;
+  }
+
+  /** RoutingPanel entry point: updates the width/layer/via-size/via-drill
+   * used by the NEXT CREATE_TRACE/CREATE_VIA this engine sends. Partial so
+   * the panel can update one field at a time. */
+  setRoutingSettings(partial: Partial<RoutingSettings>): void {
+    this.routingSettings = { ...this.routingSettings, ...partial };
+  }
+
+  getRoutingSettings(): RoutingSettings {
+    return this.routingSettings;
+  }
+
+  /** InspectorPanel entry point: the currently selected object's live data,
+   * whichever kind it is. Returns null if nothing is selected, or if a
+   * previously-selected segment/via has since been deleted (or lost, e.g.
+   * by a RESYNC -- see SessionSegment's doc comment) out from under the
+   * selection. */
+  getSelectedObject():
+    | { kind: "footprint"; uuid: string; footprint: FootprintMeta }
+    | { kind: "segment"; uuid: string; segment: SessionSegment }
+    | { kind: "via"; uuid: string; via: SessionVia }
+    | null {
+    if (!this.selectedUuid || !this.selectedKind) return null;
+    if (this.selectedKind === "segment") {
+      const segment = this.sessionSegments.get(this.selectedUuid);
+      return segment ? { kind: "segment", uuid: this.selectedUuid, segment } : null;
+    }
+    if (this.selectedKind === "via") {
+      const via = this.sessionVias.get(this.selectedUuid);
+      return via ? { kind: "via", uuid: this.selectedUuid, via } : null;
+    }
+    const footprint = this.meta?.footprints.find((f) => f.uuid === this.selectedUuid);
+    return footprint ? { kind: "footprint", uuid: this.selectedUuid, footprint } : null;
+  }
+
+  /** InspectorPanel entry point: sends EDIT_OBJECT for the current
+   * selection (a segment's width, or a via's size/drill -- architecture
+   * Δ1, backend/internal/session/edit.go's own dispatch on node kind).
+   * Non-optimistic like the rest of Δ1's create/delete handling here: the
+   * input simply reflects the server's resolved value once ACK/PATCH
+   * arrives via applyPatchToLocalMeta, rather than tracking a rollback. */
+  editSelectedObject(params: EditObjectParams): void {
+    if (!this.selectedUuid || !this.protocol || !this.writeAccess) return;
+    if (this.selectedKind !== "segment" && this.selectedKind !== "via") return;
+    this.protocol.send("EDIT_OBJECT", this.selectedUuid, params, this.docVersion);
+  }
+
+  /** Delete tool / Delete-key entry point: sends DELETE_OBJECT for
+   * whatever's selected. Generic over object kind (backend/internal/
+   * session/structural.go's DeleteObject already supports "any of
+   * footprint, segment, or via") -- non-optimistic, same reasoning as
+   * editSelectedObject. */
+  deleteSelected(): void {
+    if (!this.selectedUuid || !this.protocol || !this.writeAccess) return;
+    this.protocol.send("DELETE_OBJECT", this.selectedUuid, {}, this.docVersion);
+  }
+
   get hasWriteAccess(): boolean {
     return this.writeAccess;
   }
@@ -874,6 +1287,20 @@ export class PCBViewerEngine {
         this.flipSelected();
         ev.preventDefault();
         break;
+      case "delete":
+      case "backspace":
+        // Generic across object kinds (deleteSelected's own doc comment);
+        // a no-op if nothing is selected or the session is read-only.
+        this.deleteSelected();
+        ev.preventDefault();
+        break;
+      case "escape":
+        // Discards an in-progress trace/via draw without leaving the tool
+        // (KiCad's own Escape behavior for an active drawing command),
+        // then returns to the select tool.
+        this.setToolMode("select");
+        ev.preventDefault();
+        break;
     }
   }
 }
@@ -881,12 +1308,37 @@ export class PCBViewerEngine {
 /** Builds the hit-test grid from each footprint's CURRENT world-space bbox,
  * recomputed from its real pad/silk geometry (computeFootprintBBox) rather
  * than the stale FootprintMeta.bbox field, which is never updated after a
- * move/rotate/flip -- see that function's doc comment for why this matters. */
-function buildHitGrid(footprints: FootprintMeta[], pads: Pad[], silk: SilkSegment[]): SpatialGrid {
+ * move/rotate/flip -- see that function's doc comment for why this matters.
+ * Extended for Δ1's object lifecycle protocol (architecture Δ1): every
+ * session-created segment/via (see SessionSegment's doc comment for why
+ * only THOSE, not every segment/via on the board, can be included here) is
+ * added as its own hit-test entry, reusing hittest.ts's existing generic
+ * SpatialGrid rather than a second, parallel hit-test mechanism -- it
+ * already buckets/resolves ties on nothing more than uuid/bbox/layerOrder,
+ * so a segment or via entry is exactly as valid an entry as a footprint's.
+ * layerOrder places segments above footprints and vias above segments on a
+ * tie (SpatialGrid.hitTest already prefers the smallest bbox first, so this
+ * mostly matters for exact overlaps), consistent with a via/trace usually
+ * being the more precise, more likely-intended target. */
+function buildHitGrid(
+  footprints: FootprintMeta[],
+  pads: Pad[],
+  silk: SilkSegment[],
+  segments: Map<string, Segment>,
+  vias: Map<string, Via>,
+): SpatialGrid {
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
     bbox: computeFootprintBBox(fp, pads, silk),
     layerOrder: fp.flipped ? 0 : i,
   }));
+  let i = 0;
+  for (const [uuid, seg] of segments) {
+    entries.push({ uuid, bbox: segmentBBox(seg), layerOrder: 100_000 + i++ });
+  }
+  i = 0;
+  for (const [uuid, via] of vias) {
+    entries.push({ uuid, bbox: viaBBox(via), layerOrder: 200_000 + i++ });
+  }
   return new SpatialGrid(entries);
 }

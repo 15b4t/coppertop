@@ -11,7 +11,16 @@ export type Action =
   | "ROTATE_COMPONENT"
   | "FLIP_COMPONENT"
   | "UNDO"
-  | "REDO";
+  | "REDO"
+  // Phase 2 object lifecycle protocol (docs/architecture/phase_02.md Δ1).
+  // CREATE_TRACE/CREATE_VIA carry no target_uuid on the request -- the
+  // server assigns one and reports it back in ACK's target_uuid.
+  // DELETE_OBJECT/EDIT_OBJECT target any indexed object type by UUID,
+  // generically, matching backend/internal/ws/envelope.go.
+  | "CREATE_TRACE"
+  | "CREATE_VIA"
+  | "DELETE_OBJECT"
+  | "EDIT_OBJECT";
 
 export interface MoveComponentParams {
   x: number;
@@ -22,9 +31,49 @@ export interface RotateComponentParams {
   angle: number;
 }
 
+// CreateTraceParams is Envelope.parameters for CREATE_TRACE. Mirrors
+// backend/internal/ws/envelope.go's CreateTraceParams field-for-field
+// (snake_case JSON tags, float64 millimetres, snapped client-side before
+// sending -- never a float32 render value).
+export interface CreateTraceParams {
+  start_x: number;
+  start_y: number;
+  end_x: number;
+  end_y: number;
+  width: number;
+  layer: string;
+  net: number;
+}
+
+// CreateViaParams is Envelope.parameters for CREATE_VIA. Mirrors
+// backend/internal/ws/envelope.go's CreateViaParams.
+export interface CreateViaParams {
+  x: number;
+  y: number;
+  size: number;
+  drill: number;
+  layer1: string;
+  layer2: string;
+  net: number;
+}
+
+// EditObjectParams is Envelope.parameters for EDIT_OBJECT. Mirrors
+// backend/internal/ws/envelope.go's EditObjectParams: width applies to a
+// segment, size/drill to a via -- the server dispatches on the target
+// node's own kind (session.EditObject), so this stays one generic shape
+// rather than a discriminated union.
+export interface EditObjectParams {
+  width?: number;
+  size?: number;
+  drill?: number;
+}
+
 export type EnvelopeParams =
   | MoveComponentParams
   | RotateComponentParams
+  | CreateTraceParams
+  | CreateViaParams
+  | EditObjectParams
   | Record<string, never>;
 
 export interface Envelope {

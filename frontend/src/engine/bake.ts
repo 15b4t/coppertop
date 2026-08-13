@@ -110,6 +110,46 @@ export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper, hig
   return g;
 }
 
+/** World-space bounding box of one trace segment, padded by half its width
+ * -- the object-lifecycle protocol's (architecture Δ1) hit-test box for a
+ * session-created segment (engine.ts's buildHitGrid), mirroring how
+ * computeFootprintBBox is the hit-test box for a footprint. */
+export function segmentBBox(seg: Segment): BBox {
+  const pad = seg.width / 2;
+  return {
+    minX: Math.min(seg.x1, seg.x2) - pad,
+    maxX: Math.max(seg.x1, seg.x2) + pad,
+    minY: Math.min(seg.y1, seg.y2) - pad,
+    maxY: Math.max(seg.y1, seg.y2) + pad,
+  };
+}
+
+/** World-space bounding box of one via, for the same hit-test purpose as
+ * segmentBBox. */
+export function viaBBox(via: Via): BBox {
+  const r = via.diameter / 2;
+  return { minX: via.x - r, maxX: via.x + r, minY: via.y - r, maxY: via.y + r };
+}
+
+/** Selection outline for a segment (a wider, KiCad-selection-green stroke
+ * over the same path), the Δ1 object-lifecycle counterpart to
+ * bakeSelectionHighlight below (which is footprint-only). */
+export function bakeSegmentHighlight(seg: Segment, color: number = KICAD_THEME.selection): Graphics {
+  const g = new Graphics();
+  g.moveTo(seg.x1, seg.y1)
+    .lineTo(seg.x2, seg.y2)
+    .stroke({ width: seg.width + 0.2, color, alpha: 0.9 });
+  return g;
+}
+
+/** Selection outline for a via (a ring just outside its own circle), the
+ * Δ1 object-lifecycle counterpart to bakeSelectionHighlight below. */
+export function bakeViaHighlight(via: Via, color: number = KICAD_THEME.selection): Graphics {
+  const g = new Graphics();
+  g.circle(via.x, via.y, via.diameter / 2 + 0.15).stroke({ width: 0.15, color, alpha: 0.9 });
+  return g;
+}
+
 /**
  * Bakes a small origin/drag-handle dot per footprint, in KiCad's real
  * anchor-marker pink (theme.ts's `anchor` -- the same rgb(255,38,226) KiCad
