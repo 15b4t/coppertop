@@ -53,7 +53,7 @@ func newTestHub(t *testing.T, allowedOrigins []string) (*Hub, *recordingHandler,
 	t.Setenv("DEV_API_KEY", "test-key")
 
 	handler := newRecordingHandler()
-	hub := NewHub(allowedOrigins, handler)
+	hub := NewHub(allowedOrigins, handler, testAuthorizer{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, "proj-1")
 	}))
@@ -119,7 +119,7 @@ func TestUpgradeRejectsDisallowedOrigin(t *testing.T) {
 
 func TestServerSendReachesClient(t *testing.T) {
 	t.Setenv("DEV_API_KEY", "test-key")
-	hub := NewHub([]string{"http://allowed.example"}, echoHandler{})
+	hub := NewHub([]string{"http://allowed.example"}, echoHandler{}, testAuthorizer{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, "proj-1")
 	}))

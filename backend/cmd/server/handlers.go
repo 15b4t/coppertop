@@ -31,9 +31,10 @@ type uploadResponse struct {
 // guards via kicad.Parse, then an explicit version-allowlist check that
 // only affects write_access, never rejects the upload outright -- an
 // unsupported version still loads, read-only (§7.2).
-func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore) http.HandlerFunc {
+func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := auth.FromRequest(r); !ok {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -57,10 +58,10 @@ func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore) http.HandlerFu
 
 		var projectID string
 		err = pool.QueryRow(r.Context(), `
-			INSERT INTO projects (name, source_uri, kicad_version, generator)
-			VALUES ($1, '', $2, $3)
+			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id)
+			VALUES ($1, '', $2, $3, $4)
 			RETURNING id
-		`, "uploaded-board", kicadVersion, generator).Scan(&projectID)
+		`, "uploaded-board", kicadVersion, generator, accountID).Scan(&projectID)
 		if err != nil {
 			log.Printf("insert project: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -108,13 +109,18 @@ func revisionKey(projectID string, n int) string {
 
 // handleSave triggers the non-destructive save path (§7.4) for a project's
 // live in-memory session and records the revisions row on success.
-func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegistry) http.HandlerFunc {
+func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegistry, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := auth.FromRequest(r); !ok {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 
 		router, err := reg.routerFor(r.Context(), projectID)
 		if err != nil {
@@ -159,14 +165,19 @@ func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegi
 }
 
 // handleDownload streams the exact stored bytes of a saved revision.
-func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore) http.HandlerFunc {
+func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := auth.FromRequest(r); !ok {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 
 		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		n, err := strconv.Atoi(r.PathValue("n"))
 		if err != nil {
 			http.Error(w, "invalid revision number", http.StatusBadRequest)

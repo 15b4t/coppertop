@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
+	"github.com/15b4t/pcb_design_ai/backend/internal/mail"
 	"github.com/15b4t/pcb_design_ai/backend/internal/store"
 	"github.com/15b4t/pcb_design_ai/backend/internal/ws"
 )
@@ -28,8 +30,17 @@ func main() {
 	}
 	defer pool.Close()
 
+	if err := store.ApplyMigrations(ctx, pool); err != nil {
+		log.Fatalf("applying migrations: %v", err)
+	}
+
 	objStore := &store.LocalDiskStore{Root: envOr("STORAGE_ROOT", "./data")}
-	mux := newMux(pool, objStore, allowedOrigins())
+	// mail.NewDevSender is Phase 2's accepted dev-transport stub
+	// (docs/plan/phase_02.md, R-ACC-1): it logs verification/reset links
+	// instead of sending real email. Swapping in a real provider later
+	// means constructing a different mail.Sender here, nothing else.
+	authSvc := auth.New(pool, mail.NewDevSender())
+	mux := newMux(pool, objStore, allowedOrigins(), authSvc)
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -56,15 +67,23 @@ func main() {
 
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
-func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string) http.Handler {
+func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service) http.Handler {
 	registry := newProjectRegistry(pool, objStore)
-	hub := ws.NewHub(origins, registry)
+	hub := ws.NewHub(origins, registry, authSvc)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.HandleFunc("POST /api/projects", handleUpload(pool, objStore))
-	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, objStore, registry))
-	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore))
+
+	mux.HandleFunc("POST /api/auth/signup", handleSignup(authSvc))
+	mux.HandleFunc("POST /api/auth/verify-email", handleVerifyEmail(authSvc))
+	mux.HandleFunc("POST /api/auth/login", handleLogin(authSvc))
+	mux.HandleFunc("POST /api/auth/logout", handleLogout(authSvc))
+	mux.HandleFunc("POST /api/auth/password-reset/request", handlePasswordResetRequest(authSvc))
+	mux.HandleFunc("POST /api/auth/password-reset/confirm", handlePasswordResetConfirm(authSvc))
+
+	mux.HandleFunc("POST /api/projects", handleUpload(pool, objStore, authSvc))
+	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, objStore, registry, authSvc))
+	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})

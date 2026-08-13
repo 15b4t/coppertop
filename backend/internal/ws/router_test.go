@@ -64,7 +64,7 @@ func newRouterTestServerWithBoard(t *testing.T, pcbSource string) *httptest.Serv
 	sess := session.New("sess-1", projectID, doc)
 	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
 
-	hub := NewHub([]string{"http://allowed.example"}, router)
+	hub := NewHub([]string{"http://allowed.example"}, router, testAuthorizer{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, projectID)
 	}))
@@ -617,7 +617,7 @@ func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
 	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
 	router.ForceReadOnly = true
 
-	hub := NewHub([]string{"http://allowed.example"}, router)
+	hub := NewHub([]string{"http://allowed.example"}, router, testAuthorizer{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, projectID)
 	}))
@@ -678,7 +678,7 @@ func TestT13ScriptedDragsNoServerSideDrift(t *testing.T) {
 	sess := session.New("sess-1", projectID, doc)
 	router := NewSessionRouter(sess, store.NewLeaseStore(pool), store.NewCommandLog(pool), 30*time.Second)
 
-	hub := NewHub([]string{"http://allowed.example"}, router)
+	hub := NewHub([]string{"http://allowed.example"}, router, testAuthorizer{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, projectID)
 	}))

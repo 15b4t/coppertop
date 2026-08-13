@@ -4,12 +4,19 @@
 package ws
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gorilla/websocket"
-
-	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
 )
+
+// Authorizer decouples the ws package from internal/auth's concrete type,
+// the same way Handler already decouples it from cmd/server's registry.
+// internal/auth.Service satisfies this interface.
+type Authorizer interface {
+	FromWSRequest(r *http.Request) (accountID string, ok bool)
+	Owns(ctx context.Context, accountID, projectID string) bool
+}
 
 // Hub upgrades authorized HTTP requests to WebSocket connections. Origin is
 // checked against an explicit allowlist -- gorilla/websocket's default
@@ -20,17 +27,18 @@ import (
 type Hub struct {
 	allowedOrigins map[string]bool
 	handler        Handler
+	auth           Authorizer
 	upgrader       websocket.Upgrader
 }
 
 // NewHub builds a Hub. allowedOrigins is the exact set of Origin header
 // values that may complete a WS handshake.
-func NewHub(allowedOrigins []string, handler Handler) *Hub {
+func NewHub(allowedOrigins []string, handler Handler, authz Authorizer) *Hub {
 	allowed := make(map[string]bool, len(allowedOrigins))
 	for _, o := range allowedOrigins {
 		allowed[o] = true
 	}
-	h := &Hub{allowedOrigins: allowed, handler: handler}
+	h := &Hub{allowedOrigins: allowed, handler: handler, auth: authz}
 	h.upgrader = websocket.Upgrader{CheckOrigin: h.checkOrigin}
 	return h
 }
@@ -44,12 +52,12 @@ func (h *Hub) checkOrigin(r *http.Request) bool {
 // before upgrade, not after -- an unauthenticated or wrong-project request
 // never reaches websocket.Upgrader).
 func (h *Hub) Upgrade(w http.ResponseWriter, r *http.Request, projectID string) {
-	userID, ok := auth.FromWSRequest(r)
+	userID, ok := h.auth.FromWSRequest(r)
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if !auth.Owns(userID, projectID) {
+	if !h.auth.Owns(r.Context(), userID, projectID) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

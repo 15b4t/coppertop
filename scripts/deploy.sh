@@ -65,17 +65,9 @@ trap cleanup EXIT INT TERM
 log "building backend"
 (cd "$ROOT/backend" && "$GO" build -o bin/server ./cmd/server)
 
-# --- apply schema migration if not already applied ------------------------
-if command -v psql >/dev/null 2>&1; then
-  if [ "$(psql "$DATABASE_URL" -tAc "SELECT to_regclass('public.projects')" 2>/dev/null || true)" = "" ]; then
-    log "applying schema migration"
-    psql "$DATABASE_URL" -f "$ROOT/backend/internal/store/migrations/0001_init.sql"
-  else
-    log "schema already present, skipping migration"
-  fi
-else
-  log "WARNING: psql not found -- skipping migration check; ensure the schema is already applied"
-fi
+# Schema migrations are applied by the backend itself at startup
+# (internal/store.ApplyMigrations, embedded migrations/*.sql, serialized by a
+# Postgres advisory lock) -- nothing to do here anymore.
 
 # --- start backend ---------------------------------------------------------
 mkdir -p "$STORAGE_ROOT"

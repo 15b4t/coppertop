@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
+	"github.com/15b4t/pcb_design_ai/backend/internal/mail"
 	"github.com/15b4t/pcb_design_ai/backend/internal/store"
 )
 
@@ -21,23 +25,63 @@ import (
 // and a temp-dir LocalDiskStore. Skipped unless DATABASE_URL is set.
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	srv, _ := newTestServerWithAuth(t)
+	return srv
+}
+
+// newTestServerWithAuth is newTestServer plus the auth.Service backing it,
+// for tests that need to sign up more than one account (tenant-isolation
+// tests) rather than just the one authedRequest already provisions.
+func newTestServerWithAuth(t *testing.T) (*httptest.Server, *auth.Service) {
+	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Skip("DATABASE_URL not set; skipping end-to-end server test")
 	}
-	t.Setenv("DEV_API_KEY", "test-key")
 
 	pool, err := store.Open(context.Background(), dsn)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(pool.Close)
+	if err := store.ApplyMigrations(context.Background(), pool); err != nil {
+		t.Fatalf("ApplyMigrations: %v", err)
+	}
 
+	authSvc := auth.New(pool, mail.NewDevSender())
 	objStore := &store.LocalDiskStore{Root: t.TempDir()}
-	mux := newMux(pool, objStore, []string{"http://allowed.example"})
+	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, authSvc
+}
+
+// signupAndLogin creates a fresh account against authSvc (bypassing HTTP,
+// since these tests are about the upload/save/download/WS paths, not the
+// signup flow itself -- that's internal/auth's own test suite) and returns a
+// session token an authedRequest can use.
+func signupAndLogin(t *testing.T, authSvc *auth.Service) string {
+	t.Helper()
+	ctx := context.Background()
+	email := "test-" + randomSuffix(t) + "@example.com"
+	const password = "correct-horse-battery-staple"
+	if _, err := authSvc.Signup(ctx, email, password); err != nil {
+		t.Fatalf("Signup: %v", err)
+	}
+	token, _, err := authSvc.Login(ctx, email, password)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	return token
+}
+
+func randomSuffix(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
 }
 
 const testBoard = `(kicad_pcb
@@ -49,20 +93,21 @@ const testBoard = `(kicad_pcb
 	)
 )`
 
-func authedRequest(t *testing.T, method, url string, body io.Reader) *http.Request {
+func authedRequest(t *testing.T, token, method, url string, body io.Reader) *http.Request {
 	t.Helper()
 	req, err := http.NewRequest(method, url, body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer test-key")
+	req.Header.Set("Authorization", "Bearer "+token)
 	return req
 }
 
 func TestUploadThenDownloadRoundTrip(t *testing.T) {
-	srv := newTestServer(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
 
-	uploadReq := authedRequest(t, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
 	resp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +129,7 @@ func TestUploadThenDownloadRoundTrip(t *testing.T) {
 		t.Error("WriteAccess = false, want true for a supported KiCad 9.0 version")
 	}
 
-	saveReq := authedRequest(t, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+	saveReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
 	saveResp, err := http.DefaultClient.Do(saveReq)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +145,7 @@ func TestUploadThenDownloadRoundTrip(t *testing.T) {
 	}
 	revision := int(saved["revision"].(float64))
 
-	downloadReq := authedRequest(t, http.MethodGet,
+	downloadReq := authedRequest(t, token, http.MethodGet,
 		srv.URL+"/api/projects/"+upload.ID+"/revisions/"+strconv.Itoa(revision)+"/download", nil)
 	downloadResp, err := http.DefaultClient.Do(downloadReq)
 	if err != nil {
@@ -129,8 +174,9 @@ func TestUploadRejectsUnauthenticated(t *testing.T) {
 }
 
 func TestUploadRejectsGarbage(t *testing.T) {
-	srv := newTestServer(t)
-	req := authedRequest(t, http.MethodPost, srv.URL+"/api/projects", strings.NewReader("not a kicad file"))
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader("not a kicad file"))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -141,10 +187,64 @@ func TestUploadRejectsGarbage(t *testing.T) {
 	}
 }
 
-func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
-	srv := newTestServer(t)
+// TestCrossAccountAccessDenied is S2-6/R-ACC-4: an account can only ever
+// reach its own projects, verified against a real second account attempting
+// save/download, not just by reading Owns's implementation.
+func TestCrossAccountAccessDenied(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	ownerToken := signupAndLogin(t, authSvc)
+	otherToken := signupAndLogin(t, authSvc)
 
-	uploadReq := authedRequest(t, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, ownerToken, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	resp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(resp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	saveReq := authedRequest(t, otherToken, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+	saveResp, err := http.DefaultClient.Do(saveReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = saveResp.Body.Close() }()
+	if saveResp.StatusCode != http.StatusForbidden {
+		t.Errorf("save by non-owner status = %d, want 403", saveResp.StatusCode)
+	}
+
+	downloadReq := authedRequest(t, otherToken, http.MethodGet,
+		srv.URL+"/api/projects/"+upload.ID+"/revisions/1/download", nil)
+	downloadResp, err := http.DefaultClient.Do(downloadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = downloadResp.Body.Close() }()
+	if downloadResp.StatusCode != http.StatusForbidden {
+		t.Errorf("download by non-owner status = %d, want 403", downloadResp.StatusCode)
+	}
+
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+otherToken)
+	headers.Set("Origin", "http://allowed.example")
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/projects/" + upload.ID
+	_, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
+	if err == nil {
+		t.Fatal("expected WS dial by non-owner to fail")
+	}
+	if wsResp == nil || wsResp.StatusCode != http.StatusForbidden {
+		t.Errorf("WS dial by non-owner status = %v, want 403", wsResp)
+	}
+}
+
+func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
 	resp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +256,7 @@ func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
 	}
 
 	headers := http.Header{}
-	headers.Set("Authorization", "Bearer test-key")
+	headers.Set("Authorization", "Bearer "+token)
 	headers.Set("Origin", "http://allowed.example")
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/projects/" + upload.ID
 	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
@@ -230,8 +330,12 @@ func TestCORSPreflightAllowsListedOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	if err := store.ApplyMigrations(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
 
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"})
+	authSvc := auth.New(pool, mail.NewDevSender())
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -265,8 +369,12 @@ func TestCORSRejectsUnlistedOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	if err := store.ApplyMigrations(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
 
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"})
+	authSvc := auth.New(pool, mail.NewDevSender())
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
