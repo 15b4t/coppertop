@@ -231,3 +231,94 @@ func TestT6RecoveryReplayRestoresCreateAndDelete(t *testing.T) {
 		t.Errorf("recovered AST differs from live AST:\n  want: %q\n  got:  %q", want, got)
 	}
 }
+
+// TestT6RecoveryReplayRestoresFootprintTopLevelUUID extends T-6 to
+// CREATE_FOOTPRINT specifically. Deliberately narrower than
+// TestT6RecoveryReplayRestoresCreateAndDelete's full byte-exact AST
+// comparison: replay.go documents a real, accepted gap for this action --
+// CreateFootprint generates fresh sub-element (pad/fp_text) identities on
+// every call, including during replay, since footprintlib.Instantiate
+// never persists the ones a live call happened to assign, so they were
+// never recorded in session_commands to reconstruct exactly. This test
+// asserts what IS guaranteed (the footprint's own top-level identity, the
+// one thing session_commands' target_uuid column actually records,
+// reconstructs exactly) and does not assert full-document byte-exactness,
+// which would fail for this known, documented reason rather than a real
+// bug.
+func TestT6RecoveryReplayRestoresFootprintTopLevelUUID(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping Postgres-backed recovery test")
+	}
+	ctx := context.Background()
+
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var projectID string
+	err = pool.QueryRow(ctx, `
+		INSERT INTO projects (name, source_uri, kicad_version, generator)
+		VALUES ('t6-footprint-test', 'file:///dev/null', '20241229', 'pcbnew')
+		RETURNING id
+	`).Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert test project: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+	})
+
+	log := store.NewCommandLog(pool)
+	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
+
+	liveDoc, err := kicad.Parse(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := New("live", projectID, liveDoc)
+
+	fpID := kicad.NewUUID()
+	fpParams := mustJSON(t, CreateFootprintParams{FootprintID: testFootprintID, X: 30, Y: 40})
+	if err := live.CreateFootprint(fpID, CreateFootprintParams{FootprintID: testFootprintID, X: 30, Y: 40}); err != nil {
+		t.Fatalf("CreateFootprint: %v", err)
+	}
+	if err := log.Append(ctx, projectID, 1, ActionCreateFootprint, fpID, fpParams, live.DocVersion); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	recoveredDoc, err := kicad.Parse(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered := New("recovered", projectID, recoveredDoc)
+
+	logged, err := log.Fetch(ctx, projectID)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	entries := make([]ReplayEntry, len(logged))
+	for i, lc := range logged {
+		entries[i] = ReplayEntry{Action: lc.Action, TargetUUID: lc.TargetUUID, Params: lc.Params}
+	}
+	if err := Replay(recovered, entries); err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+
+	if recovered.DocVersion != live.DocVersion {
+		t.Errorf("recovered DocVersion = %d, want %d (live)", recovered.DocVersion, live.DocVersion)
+	}
+	node, ok := recovered.Index[fpID]
+	if !ok {
+		t.Fatal("recovered session does not have the footprint under its original identity")
+	}
+	x, y, _, err := kicad.AtPosition(node)
+	if err != nil {
+		t.Fatalf("AtPosition: %v", err)
+	}
+	if x != 30 || y != 40 {
+		t.Errorf("recovered footprint position = %v,%v, want 30,40", x, y)
+	}
+}

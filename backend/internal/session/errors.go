@@ -11,6 +11,19 @@ var (
 	ErrNothingToUndo = errors.New("session: nothing to undo")
 	// ErrNothingToRedo maps to NACK{reason: "invalid_params"}.
 	ErrNothingToRedo = errors.New("session: nothing to redo")
+	// ErrUnknownFootprint maps to NACK{reason: "invalid_params"}: the
+	// requested footprint_id doesn't name anything in the hosted library
+	// (R-LIB-4 -- a missing footprint is a visible, non-destructive
+	// rejection, never a silent substitution).
+	ErrUnknownFootprint = errors.New("session: footprint id not found in library")
+	// ErrUnsupportedLayer maps to NACK{reason: "invalid_params"}: this
+	// platform's first CREATE_FOOTPRINT cut only places on F.Cu -- back-side
+	// placement needs the same mirror transform Phase 1's FLIP_COMPONENT
+	// already implements (architecture §5.5), deliberately not duplicated
+	// here for a not-yet-existing object; a follow-up can apply kicad.Flip
+	// to a freshly created front-side footprint instead of guessing a
+	// from-scratch back-side layout.
+	ErrUnsupportedLayer = errors.New("session: create_footprint only supports F.Cu placement today")
 
 	errFootprintMissingAt = errors.New("session: footprint has no (at ...) node with x/y")
 )

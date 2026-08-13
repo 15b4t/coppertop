@@ -19,10 +19,11 @@ const (
 	// reports it back in ACK's target_uuid); DELETE_OBJECT targets any
 	// indexed object type by UUID, generically, like MOVE/ROTATE/FLIP but
 	// with no type-specific parameters.
-	ActionCreateTrace  Action = "CREATE_TRACE"
-	ActionCreateVia    Action = "CREATE_VIA"
-	ActionDeleteObject Action = "DELETE_OBJECT"
-	ActionEditObject   Action = "EDIT_OBJECT"
+	ActionCreateTrace     Action = "CREATE_TRACE"
+	ActionCreateVia       Action = "CREATE_VIA"
+	ActionCreateFootprint Action = "CREATE_FOOTPRINT"
+	ActionDeleteObject    Action = "DELETE_OBJECT"
+	ActionEditObject      Action = "EDIT_OBJECT"
 )
 
 // Envelope is every client -> server command frame (§6.5). Every mutation
@@ -73,6 +74,19 @@ type CreateViaParams struct {
 	Layer1 string  `json:"layer1"`
 	Layer2 string  `json:"layer2"`
 	Net    int     `json:"net"`
+}
+
+// CreateFootprintParams is Envelope.Parameters for ActionCreateFootprint.
+// FootprintID names a footprint in the hosted library (footprintlib's own
+// "Library:Name" identity, R-LIB-1). Layer is optional; "" defaults to
+// "F.Cu" server-side -- back-side placement isn't supported by this first
+// cut (session.ErrUnsupportedLayer).
+type CreateFootprintParams struct {
+	FootprintID string  `json:"footprint_id"`
+	X           float64 `json:"x"`
+	Y           float64 `json:"y"`
+	Angle       float64 `json:"angle,omitempty"`
+	Layer       string  `json:"layer,omitempty"`
 }
 
 // EditObjectParams is Envelope.Parameters for ActionEditObject. Mirrors

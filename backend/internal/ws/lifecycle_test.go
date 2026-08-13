@@ -61,6 +61,74 @@ func TestCreateTraceEndToEnd(t *testing.T) {
 	}
 }
 
+// testFootprintID is a real footprint seeded into the hosted library
+// (backend/internal/footprintlib/seed/Resistor_SMD.pretty/
+// R_0805_2012Metric.kicad_mod) -- not a synthetic fixture.
+const testFootprintID = "Resistor_SMD:R_0805_2012Metric"
+
+func createFootprintEnvelope(seq, docVersion int) map[string]any {
+	return map[string]any{
+		"seq": seq, "doc_version": docVersion, "action": "CREATE_FOOTPRINT",
+		"parameters": map[string]any{
+			"footprint_id": testFootprintID, "x": 50.0, "y": 60.0,
+		},
+	}
+}
+
+// TestCreateFootprintEndToEnd exercises S2-1's exit-gate action ("places a
+// new footprint from the hosted library") over a real WS connection, same
+// shape as TestCreateTraceEndToEnd: server-assigned identity in ACK,
+// observer PATCH carrying the same UUID.
+func TestCreateFootprintEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+
+	writer := connectClient(t, srv)
+	readFrame(t, writer) // LEASE
+	drainBoardLoad(t, writer)
+
+	reader := connectClient(t, srv)
+	readFrame(t, reader) // LEASE
+	drainBoardLoad(t, reader)
+
+	sendEnvelope(t, writer, createFootprintEnvelope(1, 0))
+	ack := readFrame(t, writer)
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_FOOTPRINT" {
+		t.Fatalf("ack = %v, want type ACK action CREATE_FOOTPRINT", ack)
+	}
+	newUUID, _ := ack["target_uuid"].(string)
+	if newUUID == "" {
+		t.Fatal("ACK did not carry a server-assigned target_uuid")
+	}
+
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" || patch["action"] != "CREATE_FOOTPRINT" {
+		t.Fatalf("patch = %v, want type PATCH action CREATE_FOOTPRINT", patch)
+	}
+	if patch["target_uuid"] != newUUID {
+		t.Errorf("patch target_uuid = %v, want %v (same as ACK)", patch["target_uuid"], newUUID)
+	}
+}
+
+// TestCreateFootprintUnknownIDNacksInvalidParams confirms R-LIB-4's
+// "missing-footprint state handled visibly" requirement holds over the
+// wire, not just at the session layer -- a bad footprint_id gets a real
+// NACK, never a silently-substituted or half-inserted footprint.
+func TestCreateFootprintUnknownIDNacksInvalidParams(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn)
+	drainBoardLoad(t, conn)
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_FOOTPRINT",
+		"parameters": map[string]any{"footprint_id": "NoSuchLibrary:NoSuchFootprint", "x": 0.0, "y": 0.0},
+	})
+	nack := readFrame(t, conn)
+	if nack["type"] != "NACK" || nack["reason"] != "invalid_params" {
+		t.Fatalf("nack = %v, want type NACK reason invalid_params", nack)
+	}
+}
+
 func TestCreateViaEndToEnd(t *testing.T) {
 	srv := newRouterTestServer(t)
 	writer := connectClient(t, srv)

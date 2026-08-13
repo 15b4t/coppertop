@@ -19,14 +19,30 @@ a real invocation or a real file does not get guessed into a spec.
 
 ## Δ1. Object Lifecycle Protocol
 
-**Partially implemented, 2026-08-13.** `CREATE_TRACE`, `CREATE_VIA`, `DELETE_OBJECT`, and
-`EDIT_OBJECT` (segment width; via size/drill) are built, tested, and wired end to end
-(`internal/kicad/create.go`+`delete.go`+`read.go`+`mutate.go`'s `SetSingleValue`,
-`internal/session/structural.go`+`edit.go`, `internal/ws/router.go`), including undo/redo across
-creation and field edits, and crash-recovery replay reconstructing the exact server-assigned UUID
-(`TestT6RecoveryReplayRestoresCreateAndDelete`). **Not yet built**: `CREATE_FOOTPRINT` (needs the
-hosted footprint library, R-LIB-1, not built yet), `CREATE_ZONE` (needs the in-house fill algorithm,
-OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, and `EDIT_OBJECT` for any type beyond segment/via. One real
+**Partially implemented, 2026-08-13; `CREATE_FOOTPRINT` added 2026-08-14.** `CREATE_TRACE`,
+`CREATE_VIA`, `CREATE_FOOTPRINT`, `DELETE_OBJECT`, and `EDIT_OBJECT` (segment width; via size/drill)
+are built, tested, and wired end to end (`internal/kicad/create.go`+`delete.go`+`read.go`+
+`mutate.go`'s `SetSingleValue`, `internal/session/structural.go`+`edit.go`+`create_footprint.go`,
+`internal/ws/router.go`), including undo/redo across creation and field edits, and crash-recovery
+replay reconstructing the exact server-assigned UUID (`TestT6RecoveryReplayRestoresCreateAndDelete`,
+`TestT6RecoveryReplayRestoresFootprintTopLevelUUID`). `CREATE_FOOTPRINT` draws on the newly-built
+hosted footprint library (`internal/footprintlib`, R-LIB-1/2/4, seeded from real KiCad standard
+libraries — see that package's own doc comments for provenance) via `Library.Instantiate`; the
+wiring step strips library-only fields (`version`/`generator`/`tedit`, confirmed absent from every
+real placed footprint in the corpus) and assigns fresh identity both to the footprint's own
+top-level node and to every sub-element inside it (pads, `fp_text`) — verified two placements of the
+same footprint never share a sub-element identity, which the library itself deliberately leaves
+unassigned (see `footprintlib.Instantiate`'s own doc comment). **First cut is F.Cu-placement only**
+(`ErrUnsupportedLayer` refuses B.Cu) — back-side placement needs the same mirror transform Phase 1's
+`FLIP_COMPONENT` already implements, deliberately not duplicated for a not-yet-existing object; a
+follow-up can apply `kicad.Flip` to a freshly created front-side footprint instead. **One accepted,
+documented gap**: a footprint's sub-element (pad/text) identities are not recorded in
+`session_commands` and are regenerated fresh on every replay, including crash recovery — nothing in
+this project keys a mutation or selection by a pad's own identity today, so this is not yet
+observable, but it is a real deviation from "replay reconstructs the identical tree" (see
+`internal/session/replay.go`'s own comment on this). **Not yet built**: `CREATE_ZONE` (needs the
+in-house fill algorithm, OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, board outline editing, and
+`EDIT_OBJECT` for any type beyond segment/via. One real
 finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
 JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
 files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the

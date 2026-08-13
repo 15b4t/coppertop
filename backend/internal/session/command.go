@@ -15,10 +15,11 @@ const (
 	// object lifecycle protocol (architecture Δ1). Unlike the Command
 	// interface above (atom-level edits against an existing footprint),
 	// these change the tree's shape -- see structural.go.
-	ActionCreateTrace  = "CREATE_TRACE"
-	ActionCreateVia    = "CREATE_VIA"
-	ActionDeleteObject = "DELETE_OBJECT"
-	ActionEditObject   = "EDIT_OBJECT"
+	ActionCreateTrace     = "CREATE_TRACE"
+	ActionCreateVia       = "CREATE_VIA"
+	ActionCreateFootprint = "CREATE_FOOTPRINT"
+	ActionDeleteObject    = "DELETE_OBJECT"
+	ActionEditObject      = "EDIT_OBJECT"
 )
 
 // Command is an applied mutation with a well-defined inverse (§5.5). Apply

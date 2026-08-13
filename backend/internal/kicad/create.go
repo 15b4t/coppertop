@@ -63,6 +63,34 @@ func identityChild(style IdentityStyle, identity string) *Node {
 	}}
 }
 
+// NewIdentityNode builds the (uuid "...") or (tstamp ...) node for a newly
+// created object, matching style -- an exported wrapper around
+// identityChild for callers outside this package (e.g.
+// internal/session's CREATE_FOOTPRINT, which needs to assign fresh
+// identity both to a placed footprint's own top-level node and to every
+// sub-element identity node inside it, architecture Δ1).
+func NewIdentityNode(style IdentityStyle, identity string) *Node {
+	return identityChild(style, identity)
+}
+
+// NewAtNode builds the placement (at X Y) or (at X Y ANGLE) node a newly
+// created footprint needs -- verified against real placed footprints
+// (backend/testdata/boards/SOURCES.md, medium.kicad_pcb): angle is omitted
+// entirely when 0 rather than written as "(at X Y 0)", matching the real
+// corpus's own convention (most footprints there carry a bare 2-argument
+// (at X Y) when unrotated).
+func NewAtNode(x, y, angle float64) *Node {
+	if angle == 0 {
+		return xyPair("at", x, y)
+	}
+	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: "at"},
+		{Kind: KindAtom, Raw: formatNumber(x), Leading: " "},
+		{Kind: KindAtom, Raw: formatNumber(y), Leading: " "},
+		{Kind: KindAtom, Raw: formatNumber(angle), Leading: " "},
+	}}
+}
+
 // xyPair builds a two-number child list like (start X Y) or (at X Y).
 func xyPair(head string, x, y float64) *Node {
 	return &Node{Kind: KindList, Leading: " ", Children: []*Node{

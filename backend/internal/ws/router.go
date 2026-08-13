@@ -387,6 +387,19 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
+	case ActionCreateFootprint:
+		var p CreateFootprintParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateFootprint(newUUID, session.CreateFootprintParams{
+			FootprintID: p.FootprintID, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
 	case ActionDeleteObject:
 		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
 			return Envelope{}, err
