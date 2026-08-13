@@ -15,13 +15,32 @@ import (
 // spokes around each relieved pad. This function reproduces that same
 // fragmentation shape, not a single annulus-with-holes.
 //
-// The full disc of radius padRadius+gap around center is, by default,
-// entirely excluded (both the pad's own footprint and the clearance gap
-// around it); spokeCount radial copper bridges of width spokeWidth cut
-// through that disc at evenly-spaced angles starting at spokeAngleDeg,
-// leaving spokeCount separate hole "wedges" — pie slices from the pad
-// center out to the gap boundary, one for each angular gap between
-// consecutive spokes.
+// The pad's own footprint (radius padRadius) is always excluded, as its
+// own separate hole ring, regardless of spoke angle — spokes are copper
+// bridges that connect to the *outside* of the pad, they never cut into
+// the pad itself. The annulus between padRadius and padRadius+gap is, by
+// default, also entirely excluded; spokeCount radial copper bridges of
+// width spokeWidth cut through that annulus at evenly-spaced angles
+// starting at spokeAngleDeg, leaving spokeCount separate annulus-sector
+// hole "wedges", one for each angular gap between consecutive spokes.
+// Fill's caller therefore gets spokeCount+1 rings back: the pad disc plus
+// the spokeCount gap wedges.
+//
+// An earlier version of this function spanned each wedge from the pad
+// *center* out to the gap boundary instead of from padRadius outward.
+// That let each spoke's filled sliver narrow to zero width as it
+// approached the center, at exactly the same point every other spoke's
+// sliver also narrowed to — which produced a real, caught bug: with
+// spokeCount>1, the "filled" spokes were only connected to each other (and
+// to the surrounding pour) through that single degenerate center point,
+// which a bounded-resolution raster (see islands.go) cannot reliably
+// resolve, fragmenting what should be one connected fill into several
+// spurious islands (see fill_test.go's TestFillThermalObstacleProducesSpokeFragments,
+// which caught this directly: Fill briefly returned 6 raster-fragmented
+// regions for what should be exactly 1). Splitting the pad's own footprint
+// out as its own always-excluded disc, independent of spoke angle, is
+// what a real thermal-relief pad actually looks like and removes the
+// degenerate pinch point entirely.
 //
 // spokeCount must be >= 1. Each spoke's angular half-width is derived from
 // spokeWidth as a chord at radius padRadius (asin(spokeWidth/2/padRadius)).
@@ -65,34 +84,41 @@ func ThermalReliefHoles(center Point, padRadius, gap, spokeWidth float64, spokeC
 		return nil, fmt.Errorf("zonefill: %d spokes of width %g don't fit around pad radius %g without overlapping", spokeCount, spokeWidth, padRadius)
 	}
 
+	arcPoint := func(radius, angle float64) Point {
+		return Point{X: center.X + radius*math.Cos(angle), Y: center.Y + radius*math.Sin(angle)}
+	}
+	arcPoints := func(radius, from, to float64) []Point {
+		steps := int(math.Ceil(math.Abs(to-from) / (2 * math.Pi) * float64(arcSegments)))
+		if steps < 1 {
+			steps = 1
+		}
+		pts := make([]Point, 0, steps+1)
+		for s := 0; s <= steps; s++ {
+			a := from + (to-from)*float64(s)/float64(steps)
+			pts = append(pts, arcPoint(radius, a))
+		}
+		return pts
+	}
+
 	baseAngle := spokeAngleDeg * math.Pi / 180
-	holes := make([]Ring, 0, spokeCount)
+	// The pad's own footprint is always excluded, independent of spoke
+	// angle — see the doc comment above for why this has to be a separate
+	// ring rather than part of any wedge.
+	holes := make([]Ring, 0, spokeCount+1)
+	holes = append(holes, CircleRing(center, padRadius, arcSegments))
+
 	for i := 0; i < spokeCount; i++ {
 		spokeAngle := baseAngle + angleStep*float64(i)
 		nextSpokeAngle := baseAngle + angleStep*float64(i+1)
 		wedgeStart := spokeAngle + halfAngle
 		wedgeEnd := nextSpokeAngle - halfAngle
 
-		ring := Ring{center}
-		ring = append(ring, Point{
-			X: center.X + outerRadius*math.Cos(wedgeStart),
-			Y: center.Y + outerRadius*math.Sin(wedgeStart),
-		})
-		steps := int(math.Ceil((wedgeEnd - wedgeStart) / (2 * math.Pi) * float64(arcSegments)))
-		if steps < 1 {
-			steps = 1
-		}
-		for s := 1; s < steps; s++ {
-			a := wedgeStart + (wedgeEnd-wedgeStart)*float64(s)/float64(steps)
-			ring = append(ring, Point{
-				X: center.X + outerRadius*math.Cos(a),
-				Y: center.Y + outerRadius*math.Sin(a),
-			})
-		}
-		ring = append(ring, Point{
-			X: center.X + outerRadius*math.Cos(wedgeEnd),
-			Y: center.Y + outerRadius*math.Sin(wedgeEnd),
-		})
+		// An annulus sector: out along the inner (pad) radius from start
+		// to end, then back along the outer (gap) radius from end to
+		// start, closing the ring.
+		var ring Ring
+		ring = append(ring, arcPoints(padRadius, wedgeStart, wedgeEnd)...)
+		ring = append(ring, arcPoints(outerRadius, wedgeEnd, wedgeStart)...)
 		holes = append(holes, ring)
 	}
 	return holes, nil
