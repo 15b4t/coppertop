@@ -14,20 +14,25 @@ Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents �
 success criteria, open questions). These are the contract; if this file disagrees with them, they
 win and this file needs fixing.
 
-**Current implementation phase: Phase 1 complete; Phase 2 in progress.** Phase 2's Platform
-Foundations sub-scope (`docs/plan/phase_02.md` §4.1) is now built and tested: real accounts/sessions/
-password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account storage quotas and
-two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed
-storage with event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2),
-project CRUD (list/rename/archive/delete/duplicate), and a lossless `.kicad_pro` JSON reader/writer
-(`internal/kicadpro`, resolving OQ-11 — verified byte-exact against 34 real KiCad-shipped project
-files, see `internal/kicadpro/testdata/SOURCES.md`). **Not yet built**: the `kicad-cli` batch-tooling
-sandbox (Δ3), the object lifecycle protocol (Δ1 — create/delete/edit beyond Phase 1's three fixed
-mutations), the PCB editor scope built on top of it (tier-1 routing, zones, board outline, net
-classes), the footprint library, and both end-of-phase spikes (`.kicad_sch` render, tier-2 latency).
-Phase 3 onward remain **planned, not implemented**. Do not treat a later phase's plan document as
-already built. The project's central risk remains silently corrupting a user's board file.
-Correctness beats features, always, in every phase.
+**Current implementation phase: Phase 1 complete; Phase 2 backend substantially in progress, Phase 2
+frontend not started.** Built and tested so far (`docs/plan/phase_02.md` §4.1-§4.2): real
+accounts/sessions/password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account
+storage quotas and two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7),
+content-addressed storage with event-sourced revision reconstruction (`internal/store.BlobStore`,
+architecture Δ2), project CRUD (list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON
+reader/writer (`internal/kicadpro`, resolving OQ-11), a `kicad-cli` batch-tooling sandbox with a
+version-capability model (`internal/batch`, architecture Δ3 — real KiCad 7.0.11 export operations
+verified end to end; DRC/ERC blocked on OQ-15, no newer KiCad installed yet), and the object
+lifecycle protocol's core (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`DELETE_OBJECT`/
+`EDIT_OBJECT` with server-assigned identity and undo across creation, `internal/session`). **Not yet
+built**: `CREATE_FOOTPRINT`/`CREATE_ZONE`/`CREATE_TEXT`/`CREATE_GRAPHIC`, the in-house zone-fill
+algorithm, net-class/design-rules editing (blocked on the project-directory model — net classes live
+in `.kicad_pro`, not `.kicad_pcb`, confirmed against real files), the footprint library, both
+end-of-phase spikes (`.kicad_sch` render, tier-2 latency), and **all of Phase 2's frontend** (no
+React/PixiJS work has been done for any of the above yet — every feature above is backend/protocol
+only, unreachable from a browser today). Phase 3 onward remain **planned, not implemented**. Do not
+treat a later phase's plan document as already built. The project's central risk remains silently
+corrupting a user's board file. Correctness beats features, always, in every phase.
 
 **The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning
 section). KiCad feature parity is explicitly not the goal in any phase; do not add scope on that
