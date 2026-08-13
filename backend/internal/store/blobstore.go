@@ -1,0 +1,105 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// BlobStore is content-addressed storage layered over an ObjectStore
+// (architecture Δ2): objects are keyed by sha256(content) rather than by
+// caller-chosen path, and reference-counted in blob_refs so two projects --
+// or two saves of the same project -- with byte-identical content share one
+// stored blob instead of each being written again in full.
+type BlobStore struct {
+	objStore ObjectStore
+	pool     *pgxpool.Pool
+}
+
+// NewBlobStore wraps objStore for storage and pool for the blob_refs
+// reference-count table. It does not own either's lifecycle.
+func NewBlobStore(objStore ObjectStore, pool *pgxpool.Pool) *BlobStore {
+	return &BlobStore{objStore: objStore, pool: pool}
+}
+
+// BlobKey returns the ObjectStore key a blob with this sha256 hex digest is
+// stored under. Exported so callers that need to record a legacy-shaped
+// "uri" column (projects.source_uri, revisions.uri) alongside the hash can
+// do so without BlobStore needing a separate key-returning method --
+// Put/Get/Release all operate on the hash itself, which is also what a
+// caller wants for verification (comparing against a recorded sha256), not
+// the key.
+func BlobKey(sha256Hex string) string {
+	return "blobs/" + sha256Hex
+}
+
+// Put stores data content-addressed and increments its reference count,
+// inserting a new blob_refs row at count 1 if this is the first reference.
+// If a blob with this exact content already exists, no bytes are written to
+// objStore at all -- only the reference count is incremented, which is
+// exactly the dedup this type exists to provide. Returns the sha256 hex
+// digest, the durable reference callers store (e.g. revisions.sha256) and
+// pass to Get/Release later.
+func (b *BlobStore) Put(ctx context.Context, data []byte) (sha256Hex string, err error) {
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+
+	var inserted bool
+	err = b.pool.QueryRow(ctx, `
+		INSERT INTO blob_refs (sha256, ref_count, bytes) VALUES ($1, 1, $2)
+		ON CONFLICT (sha256) DO UPDATE SET ref_count = blob_refs.ref_count + 1
+		RETURNING (xmax = 0)
+	`, hash, len(data)).Scan(&inserted)
+	if err != nil {
+		return "", fmt.Errorf("upserting blob_refs: %w", err)
+	}
+
+	if inserted {
+		if _, err := b.objStore.Put(ctx, BlobKey(hash), bytes.NewReader(data)); err != nil {
+			// The bytes never actually landed; give back the reference so
+			// blob_refs never claims a blob exists that objStore doesn't have.
+			_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
+			return "", fmt.Errorf("writing blob: %w", err)
+		}
+	}
+	return hash, nil
+}
+
+// Get returns the full content stored under sha256Hex.
+func (b *BlobStore) Get(ctx context.Context, sha256Hex string) ([]byte, error) {
+	rc, err := b.objStore.Get(ctx, BlobKey(sha256Hex))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	return io.ReadAll(rc)
+}
+
+// Release decrements sha256Hex's reference count by one. At zero, the
+// underlying object is deleted and the blob_refs row removed -- garbage
+// collection at zero, architecture Δ2 -- so nothing accumulates storage
+// forever just because it was written once.
+func (b *BlobStore) Release(ctx context.Context, sha256Hex string) error {
+	var refCount int
+	err := b.pool.QueryRow(ctx, `
+		UPDATE blob_refs SET ref_count = ref_count - 1 WHERE sha256 = $1
+		RETURNING ref_count
+	`, sha256Hex).Scan(&refCount)
+	if err != nil {
+		return fmt.Errorf("decrementing blob_refs: %w", err)
+	}
+	if refCount <= 0 {
+		if err := b.objStore.Delete(ctx, BlobKey(sha256Hex)); err != nil {
+			return fmt.Errorf("deleting garbage-collected blob: %w", err)
+		}
+		if _, err := b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, sha256Hex); err != nil {
+			return fmt.Errorf("removing blob_refs row: %w", err)
+		}
+	}
+	return nil
+}

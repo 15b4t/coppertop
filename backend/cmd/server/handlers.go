@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,15 +29,20 @@ type uploadResponse struct {
 // handleUpload implements the upload path (§7.1, §7.2): size/depth/token
 // guards via kicad.Parse, then an explicit version-allowlist check that
 // only affects write_access, never rejects the upload outright -- an
-// unsupported version still loads, read-only (§7.2).
+// unsupported version still loads, read-only (§7.2). The source is stored
+// content-addressed (architecture Δ2): two uploads with byte-identical
+// content share one stored blob instead of each getting its own copy --
+// exactly the duplication this project's own dev environment measured
+// informally (46 copies of one file, 29 of another, from repeated test
+// uploads).
 //
 // Quota/rate-limit ordering (S2-7): the rate limit is checked first (cheap,
 // no DB round trip), then both the project-count and storage-quota
 // reservations happen *before* the project row is inserted or anything is
-// written to the object store -- a rejection at either point leaves nothing
+// written to the blob store -- a rejection at either point leaves nothing
 // behind to clean up. Once both reservations succeed, any later failure in
 // this handler releases them via the deferred rollback below.
-func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
@@ -106,15 +110,16 @@ func handleUpload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.
 			return
 		}
 
-		key := sourceKey(projectID)
-		if _, err := objStore.Put(r.Context(), key, bytes.NewReader(body)); err != nil {
+		hash, err := blobStore.Put(r.Context(), body)
+		if err != nil {
 			releaseReservations()
 			log.Printf("store source: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if _, err := pool.Exec(r.Context(), `UPDATE projects SET source_uri = $1 WHERE id = $2`, key, projectID); err != nil {
+		if _, err := pool.Exec(r.Context(), `UPDATE projects SET source_uri = $1 WHERE id = $2`, store.BlobKey(hash), projectID); err != nil {
 			releaseReservations()
+			_ = blobStore.Release(context.Background(), hash)
 			log.Printf("update source_uri: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -139,17 +144,14 @@ func sourceMeta(doc *kicad.Document) (kicadVersion, generator string) {
 	return kicadVersion, generator
 }
 
-func sourceKey(projectID string) string {
-	return fmt.Sprintf("projects/%s/source.kicad_pcb", projectID)
-}
-
-func revisionKey(projectID string, n int) string {
-	return fmt.Sprintf("projects/%s/rev_%d.kicad_pcb", projectID, n)
-}
-
 // handleSave triggers the non-destructive save path (§7.4) for a project's
-// live in-memory session and records the revisions row on success.
-func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+// live in-memory session and records a revision marker on success
+// (architecture Δ2, event-sourced revisions): the newly-saved state becomes
+// the project's one checkpoint (a real content-addressed blob, so a
+// download or sandbox-copy of the current state never needs a replay), and
+// the previous checkpoint (if any) is demoted to an ordinary marker,
+// reconstructible on demand by replaying session_commands from the source.
+func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
@@ -173,64 +175,108 @@ func handleSave(pool *pgxpool.Pool, objStore store.ObjectStore, reg *ProjectRegi
 			return
 		}
 		sess := router.Session()
+		serialized, docVersion := sess.Snapshot()
+		data := []byte(serialized)
 
-		revisions := store.NewRevisionStore(pool)
-		n, err := revisions.NextRevisionNumber(r.Context(), projectID)
-		if err != nil {
-			log.Printf("NextRevisionNumber: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		key := revisionKey(projectID, n)
-
-		// reserveSaveQuota is Save's pre-write hook (S2-7): called with the
-		// serialized size in bytes strictly before any write happens.
-		// reservedBytes is captured so a later verify failure (which
-		// returns a zero-value SaveResult, not the size actually reserved)
-		// can still release the right amount.
-		var reservedBytes int64
-		reserveSaveQuota := func(ctx context.Context, n int) error {
-			if err := limits.Quota.ReserveStorage(ctx, accountID, int64(n)); err != nil {
-				return err
-			}
-			reservedBytes = int64(n)
-			return nil
-		}
-
-		result, err := sess.Save(r.Context(), objStore, key, reserveSaveQuota)
-		if err != nil {
+		// Reserve quota before any write (S2-7).
+		if err := limits.Quota.ReserveStorage(r.Context(), accountID, int64(len(data))); err != nil {
 			if errors.Is(err, store.ErrStorageQuotaExceeded) {
 				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
 				return
 			}
-			if errors.Is(err, session.ErrSaveVerifyFailed) {
-				// The reservation already succeeded (it runs before the
-				// write that just failed verification) -- give it back,
-				// since no bytes actually ended up durably stored.
-				_ = limits.Quota.ReleaseStorage(context.Background(), accountID, reservedBytes)
-				writeJSON(w, http.StatusConflict, map[string]any{
-					"type": "ERROR", "code": "SAVE_VERIFY_FAILED", "fatal": false,
-				})
-				return
-			}
-			log.Printf("Save: %v", err)
+			log.Printf("reserve storage: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseNewReservation := func() { _ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data))) }
+
+		hash, err := blobStore.Put(r.Context(), data)
+		if err != nil {
+			releaseNewReservation()
+			log.Printf("store revision blob: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 
-		if err := revisions.Insert(r.Context(), projectID, n, key, result.DocVersion, result.Bytes, result.SHA256Hex); err != nil {
+		if verifyErr := verifyBlob(r.Context(), blobStore, hash, serialized); verifyErr != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("save verify failed: %v", verifyErr)
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"type": "ERROR", "code": "SAVE_VERIFY_FAILED", "fatal": false,
+			})
+			return
+		}
+
+		revisions := store.NewRevisionStore(pool)
+		n, err := revisions.NextRevisionNumber(r.Context(), projectID)
+		if err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("NextRevisionNumber: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		prevCheckpoint, hadPrev, err := revisions.CurrentCheckpoint(r.Context(), projectID)
+		if err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("CurrentCheckpoint: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		if err := revisions.Insert(r.Context(), projectID, n, store.BlobKey(hash), docVersion, len(data), hash); err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
 			log.Printf("Insert revision: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 
+		if hadPrev {
+			// Demote the old checkpoint and release the storage it held --
+			// it's now just a marker, reconstructible by replay, and the
+			// account should no longer be charged for a full copy of it
+			// (architecture Δ2: storage tracking reflects unique bytes
+			// actually held, not a naive sum of every save ever made).
+			if err := revisions.ClearCheckpoint(r.Context(), projectID, prevCheckpoint.N); err != nil {
+				log.Printf("ClearCheckpoint (revision %d superseded but not demoted): %v", prevCheckpoint.N, err)
+			} else {
+				_ = blobStore.Release(r.Context(), prevCheckpoint.SHA256Hex)
+				_ = limits.Quota.ReleaseStorage(r.Context(), accountID, int64(prevCheckpoint.Bytes))
+			}
+		}
+
 		writeJSON(w, http.StatusOK, map[string]any{
-			"type": "SAVED", "revision": n, "uri": key, "doc_version": result.DocVersion,
+			"type": "SAVED", "revision": n, "doc_version": docVersion,
 		})
 	}
 }
 
-// handleDownload streams the exact stored bytes of a saved revision.
+// verifyBlob mirrors Session.Save's original verify step (§7.4 point 3):
+// read back exactly what was written and confirm it matches byte-for-byte
+// and re-parses cleanly, so a corrupted write is caught before it's ever
+// acknowledged to the client.
+func verifyBlob(ctx context.Context, blobStore *store.BlobStore, hash, expected string) error {
+	written, err := blobStore.Get(ctx, hash)
+	if err != nil {
+		return fmt.Errorf("reading back: %w", err)
+	}
+	if string(written) != expected {
+		return session.ErrSaveVerifyFailed
+	}
+	if _, err := kicad.Parse(ctx, string(written)); err != nil {
+		return fmt.Errorf("%w: %v", session.ErrSaveVerifyFailed, err)
+	}
+	return nil
+}
+
+// handleDownload streams the bytes of a saved revision: served directly
+// from its checkpoint blob if it still has one, otherwise reconstructed on
+// demand by replaying session_commands from the source and re-verified
+// against the recorded sha256 before being served (architecture Δ2).
 func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
@@ -250,26 +296,83 @@ func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *aut
 			return
 		}
 
-		var key string
-		err = pool.QueryRow(r.Context(),
-			`SELECT uri FROM revisions WHERE project_id = $1 AND n = $2`, projectID, n,
-		).Scan(&key)
+		revisions := store.NewRevisionStore(pool)
+		rev, found, err := revisions.Get(r.Context(), projectID, n)
 		if err != nil {
+			log.Printf("download: revisions.Get: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if !found {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
 
-		rc, err := objStore.Get(r.Context(), key)
-		if err != nil {
-			http.Error(w, "not found", http.StatusNotFound)
-			return
+		var data []byte
+		if rev.URI != "" {
+			rc, err := objStore.Get(r.Context(), rev.URI)
+			if err != nil {
+				log.Printf("download: reading checkpoint blob: %v", err)
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			data, err = io.ReadAll(rc)
+			_ = rc.Close()
+			if err != nil {
+				log.Printf("download: reading checkpoint blob body: %v", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+		} else {
+			reconstructed, err := reconstructRevision(r.Context(), pool, objStore, projectID, rev)
+			if err != nil {
+				log.Printf("download: reconstructing revision %d: %v", n, err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			data = reconstructed
 		}
-		defer func() { _ = rc.Close() }()
 
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="rev_%d.kicad_pcb"`, n))
 		w.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = io.Copy(w, rc)
+		_, _ = w.Write(data)
 	}
+}
+
+// reconstructRevision rebuilds a superseded (non-checkpoint) revision's
+// exact bytes by replaying session_commands from the immutable source up to
+// its doc_version, then re-verifies the result against the sha256 recorded
+// at save time before returning it (architecture Δ2 step 4).
+func reconstructRevision(ctx context.Context, pool *pgxpool.Pool, objStore store.ObjectStore, projectID string, rev store.Revision) ([]byte, error) {
+	var sourceURI string
+	if err := pool.QueryRow(ctx, `SELECT source_uri FROM projects WHERE id = $1`, projectID).Scan(&sourceURI); err != nil {
+		return nil, fmt.Errorf("loading project source_uri: %w", err)
+	}
+	source, err := readAll(ctx, objStore, sourceURI)
+	if err != nil {
+		return nil, fmt.Errorf("reading source: %w", err)
+	}
+
+	logged, err := store.NewCommandLog(pool).FetchUpTo(ctx, projectID, rev.DocVersion)
+	if err != nil {
+		return nil, fmt.Errorf("fetching command log: %w", err)
+	}
+	entries := make([]session.ReplayEntry, len(logged))
+	for i, lc := range logged {
+		entries[i] = session.ReplayEntry{Action: lc.Action, TargetUUID: lc.TargetUUID, Params: lc.Params}
+	}
+
+	reconstructed, gotDocVersion, err := session.Reconstruct(ctx, source, entries)
+	if err != nil {
+		return nil, fmt.Errorf("replaying to doc_version %d: %w", rev.DocVersion, err)
+	}
+	if gotDocVersion != rev.DocVersion {
+		return nil, fmt.Errorf("reconstructed doc_version %d does not match recorded %d", gotDocVersion, rev.DocVersion)
+	}
+	if got := session.SHA256Hex([]byte(reconstructed)); got != rev.SHA256Hex {
+		return nil, fmt.Errorf("reconstructed sha256 %s does not match recorded %s", got, rev.SHA256Hex)
+	}
+	return []byte(reconstructed), nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

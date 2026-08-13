@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"os"
 	"testing"
 )
 
@@ -13,16 +12,7 @@ import (
 // lease_test.go's testPool).
 func testQuotaStore(t *testing.T) *QuotaStore {
 	t.Helper()
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping Postgres-backed quota test")
-	}
-	pool, err := Open(context.Background(), dsn)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return NewQuotaStore(pool)
+	return NewQuotaStore(openTestPool(t))
 }
 
 func randomHex(t *testing.T) string {

@@ -42,6 +42,17 @@ func New(id, projectID string, doc *kicad.Document) *Session {
 	}
 }
 
+// Snapshot returns the current state serialized, and the doc_version it
+// corresponds to, without writing anywhere -- the read-only counterpart to
+// Save's internal serialize step, for callers (architecture Δ2's
+// content-addressed save path) that need to own the write/verify logic
+// themselves instead of going through Save's ObjectStore-shaped one.
+func (s *Session) Snapshot() (serialized string, docVersion uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return kicad.Serialize(s.Doc), s.DocVersion
+}
+
 // Apply validates the target exists and isn't locked, applies cmd, and
 // advances doc_version (§5.5). It does not append to session_commands or
 // send ACK -- the caller must do the log write before acknowledging, per

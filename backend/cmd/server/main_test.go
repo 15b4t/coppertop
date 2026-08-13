@@ -97,14 +97,29 @@ func randomSuffix(t *testing.T) string {
 	return hex.EncodeToString(b)
 }
 
-const testBoard = `(kicad_pcb
+// testBoard returns a syntactically-identical-but-content-unique
+// .kicad_pcb string on every call (a random nonce in an unrecognized
+// trailing node, harmless to the lossless parser -- "unrecognized nodes are
+// preserved verbatim", architecture §5.2). This matters now that uploads
+// are content-addressed (architecture Δ2): two tests uploading byte-
+// identical content would dedupe against each other's blob_refs rows in
+// this package's shared, persistent dev Postgres even though each test's
+// object storage is its own fresh t.TempDir() -- a real mismatch between a
+// long-lived DB and short-lived per-test storage that only this test
+// package's environment has, not a production concern (a real deployment
+// has exactly one object store, always consistent with its one database).
+func testBoard(t *testing.T) string {
+	t.Helper()
+	return `(kicad_pcb
 	(version 20241229)
 	(generator "pcbnew")
 	(footprint "R1" (layer "F.Cu")
 		(uuid "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001")
 		(at 10 20)
 	)
+	(test_nonce "` + randomSuffix(t) + `")
 )`
+}
 
 func authedRequest(t *testing.T, token, method, url string, body io.Reader) *http.Request {
 	t.Helper()
@@ -119,8 +134,9 @@ func authedRequest(t *testing.T, token, method, url string, body io.Reader) *htt
 func TestUploadThenDownloadRoundTrip(t *testing.T) {
 	srv, authSvc := newTestServerWithAuth(t)
 	token := signupAndLogin(t, authSvc)
+	board := testBoard(t)
 
-	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(board))
 	resp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -169,14 +185,14 @@ func TestUploadThenDownloadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(downloaded) != testBoard {
-		t.Errorf("downloaded revision does not match the original board:\n  want: %q\n  got:  %q", testBoard, downloaded)
+	if string(downloaded) != board {
+		t.Errorf("downloaded revision does not match the original board:\n  want: %q\n  got:  %q", board, downloaded)
 	}
 }
 
 func TestUploadRejectsUnauthenticated(t *testing.T) {
 	srv := newTestServer(t)
-	resp, err := http.Post(srv.URL+"/api/projects", "application/octet-stream", strings.NewReader(testBoard)) //nolint:noctx
+	resp, err := http.Post(srv.URL+"/api/projects", "application/octet-stream", strings.NewReader(testBoard(t))) //nolint:noctx
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,9 +247,10 @@ func TestUploadStorageQuotaExceeded(t *testing.T) {
 	srv, authSvc, pool := newTestServerWithPool(t)
 	token := signupAndLogin(t, authSvc)
 	accountID := accountIDForToken(t, pool, token)
-	setAccountLimits(t, pool, accountID, int64(len(testBoard))-1, 50)
+	board := testBoard(t)
+	setAccountLimits(t, pool, accountID, int64(len(board))-1, 50)
 
-	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(board))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +290,7 @@ func TestUploadProjectCountLimitExceeded(t *testing.T) {
 	accountID := accountIDForToken(t, pool, token)
 	setAccountLimits(t, pool, accountID, 1_000_000, 0)
 
-	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +310,7 @@ func TestSaveStorageQuotaExceeded(t *testing.T) {
 	srv, authSvc, pool := newTestServerWithPool(t)
 	token := signupAndLogin(t, authSvc)
 
-	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
 	uploadResp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +359,7 @@ func TestUploadRateLimited(t *testing.T) {
 
 	var lastStatus int
 	for i := 0; i < uploadLimitPerMinute+1; i++ {
-		req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+		req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -366,7 +383,7 @@ func TestCrossAccountAccessDenied(t *testing.T) {
 	ownerToken := signupAndLogin(t, authSvc)
 	otherToken := signupAndLogin(t, authSvc)
 
-	uploadReq := authedRequest(t, ownerToken, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, ownerToken, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
 	resp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +432,7 @@ func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
 	srv, authSvc := newTestServerWithAuth(t)
 	token := signupAndLogin(t, authSvc)
 
-	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard))
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
 	resp, err := http.DefaultClient.Do(uploadReq)
 	if err != nil {
 		t.Fatal(err)
@@ -489,6 +506,174 @@ func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
 	if ack["type"] != "ACK" {
 		t.Fatalf("result = %v, want ACK", ack)
 	}
+}
+
+// dialAndDrainBoardLoad connects to projectID's WS endpoint, reads and
+// discards LEASE and the whole BOARD_LOAD sequence, and returns the open
+// connection ready for mutation frames.
+func dialAndDrainBoardLoad(t *testing.T, srv *httptest.Server, token, projectID string) *websocket.Conn {
+	t.Helper()
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+token)
+	headers.Set("Origin", "http://allowed.example")
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/projects/" + projectID
+	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
+	if err != nil {
+		t.Fatalf("Dial: %v (resp %v)", err, wsResp)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatalf("ReadMessage (LEASE): %v", err)
+	}
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		kind, m, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage (BOARD_LOAD): %v", err)
+		}
+		if kind == websocket.BinaryMessage {
+			continue
+		}
+		var f map[string]any
+		if err := json.Unmarshal(m, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f["type"] == "BOARD_LOAD_END" {
+			break
+		}
+	}
+	return conn
+}
+
+// moveAndAwaitAck sends one MOVE_COMPONENT for testUploadUUID and waits for
+// its ACK, mirroring the wire exchange TestUploadThenConnectAndMutateOverWS
+// already exercises, factored out so tests needing several successive
+// mutations (to produce several distinct doc_versions/revisions) don't each
+// reimplement the envelope.
+func moveAndAwaitAck(t *testing.T, conn *websocket.Conn, seq int, docVersion int, x, y float64) {
+	t.Helper()
+	env := map[string]any{
+		"seq": seq, "doc_version": docVersion, "action": "MOVE_COMPONENT",
+		"target_uuid": "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001",
+		"parameters":  map[string]float64{"x": x, "y": y},
+	}
+	b, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, ackMsg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage (ACK): %v", err)
+	}
+	var ack map[string]any
+	if err := json.Unmarshal(ackMsg, &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack["type"] != "ACK" {
+		t.Fatalf("result = %v, want ACK", ack)
+	}
+}
+
+// TestSecondSaveSupersedesCheckpointAndRemainsDownloadable is architecture
+// Δ2's core mechanism end to end: the first save's revision starts as the
+// project's checkpoint (a real stored blob); a second save (after a real
+// mutation, so the content actually differs) supersedes it -- revision 1's
+// uri is nulled out in the DB, and only revision 2 is now a checkpoint --
+// yet downloading revision 1 still reproduces its exact original bytes, via
+// replay-from-source reconstruction rather than a stored copy.
+func TestSecondSaveSupersedesCheckpointAndRemainsDownloadable(t *testing.T) {
+	srv, authSvc, pool := newTestServerWithPool(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(testBoard(t)))
+	resp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(resp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	conn := dialAndDrainBoardLoad(t, srv, token, upload.ID)
+	moveAndAwaitAck(t, conn, 1, 0, 55, 66)
+
+	save1Req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+	save1Resp, err := http.DefaultClient.Do(save1Req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = save1Resp.Body.Close() }()
+	if save1Resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(save1Resp.Body)
+		t.Fatalf("save 1 status = %d, body = %s", save1Resp.StatusCode, body)
+	}
+	download1 := downloadRevision(t, srv, token, upload.ID, 1)
+
+	moveAndAwaitAck(t, conn, 2, 1, 77, 88)
+
+	save2Req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+	save2Resp, err := http.DefaultClient.Do(save2Req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = save2Resp.Body.Close() }()
+	if save2Resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(save2Resp.Body)
+		t.Fatalf("save 2 status = %d, body = %s", save2Resp.StatusCode, body)
+	}
+
+	rs := store.NewRevisionStore(pool)
+	rev1, found, err := rs.Get(context.Background(), upload.ID, 1)
+	if err != nil || !found {
+		t.Fatalf("Get revision 1: found=%v err=%v", found, err)
+	}
+	if rev1.URI != "" {
+		t.Errorf("revision 1's URI = %q, want empty -- it should be superseded", rev1.URI)
+	}
+	checkpoint, found, err := rs.CurrentCheckpoint(context.Background(), upload.ID)
+	if err != nil || !found || checkpoint.N != 2 {
+		t.Fatalf("CurrentCheckpoint = %+v,%v, want revision 2", checkpoint, found)
+	}
+
+	// Revision 1 must still download correctly -- reconstructed by replay,
+	// not served from a stored copy, since its checkpoint was just released.
+	download1Again := downloadRevision(t, srv, token, upload.ID, 1)
+	if download1Again != download1 {
+		t.Errorf("revision 1 download after supersession:\n  want: %q\n  got:  %q", download1, download1Again)
+	}
+
+	download2 := downloadRevision(t, srv, token, upload.ID, 2)
+	if download2 == download1 {
+		t.Error("revision 2's content is identical to revision 1's, want the moved position reflected")
+	}
+}
+
+func downloadRevision(t *testing.T, srv *httptest.Server, token, projectID string, n int) string {
+	t.Helper()
+	req := authedRequest(t, token, http.MethodGet,
+		srv.URL+"/api/projects/"+projectID+"/revisions/"+strconv.Itoa(n)+"/download", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("download revision %d status = %d, body = %s", n, resp.StatusCode, body)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
 
 func TestCORSPreflightAllowsListedOrigin(t *testing.T) {

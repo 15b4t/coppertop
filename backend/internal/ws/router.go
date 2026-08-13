@@ -361,7 +361,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params); err != nil {
+	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params, r.sess.DocVersion); err != nil {
 		return Envelope{}, err
 	}
 	return resolved, nil

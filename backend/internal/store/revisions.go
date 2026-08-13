@@ -29,11 +29,74 @@ func (r *RevisionStore) NextRevisionNumber(ctx context.Context, projectID string
 	return n, err
 }
 
-// Insert records a verified revision.
+// Insert records a verified revision. uri may be "" for an event-sourced
+// (non-checkpoint) revision (architecture Δ2) -- stored as SQL NULL, not the
+// literal empty string, so Get/CurrentCheckpoint's "is this a checkpoint"
+// check (uri IS NOT NULL) is unambiguous.
 func (r *RevisionStore) Insert(ctx context.Context, projectID string, n int, uri string, docVersion uint64, bytesLen int, sha256Hex string) error {
+	var uriArg any
+	if uri != "" {
+		uriArg = uri
+	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO revisions (project_id, n, uri, doc_version, bytes, sha256)
 		VALUES ($1, $2, $3, $4, $5, $6)
-	`, projectID, n, uri, docVersion, bytesLen, sha256Hex)
+	`, projectID, n, uriArg, docVersion, bytesLen, sha256Hex)
+	return err
+}
+
+// Revision is one row of the revisions table, as needed to either serve a
+// checkpoint directly (URI non-empty) or reconstruct a superseded revision
+// by replay (URI empty -- architecture Δ2).
+type Revision struct {
+	N          int
+	URI        string // "" for a non-checkpoint (event-sourced) revision
+	DocVersion uint64
+	Bytes      int
+	SHA256Hex  string
+}
+
+// Get returns revision n of projectID.
+func (r *RevisionStore) Get(ctx context.Context, projectID string, n int) (Revision, bool, error) {
+	var rev Revision
+	var uri *string
+	err := r.pool.QueryRow(ctx, `
+		SELECT n, uri, doc_version, bytes, sha256 FROM revisions
+		WHERE project_id = $1 AND n = $2
+	`, projectID, n).Scan(&rev.N, &uri, &rev.DocVersion, &rev.Bytes, &rev.SHA256Hex)
+	if err != nil {
+		return Revision{}, false, nil //nolint:nilerr // "not found" is a valid, non-error outcome for this caller shape
+	}
+	if uri != nil {
+		rev.URI = *uri
+	}
+	return rev, true, nil
+}
+
+// CurrentCheckpoint returns the one revision (if any) currently kept as a
+// real stored blob -- by construction, at most one per project, the most
+// recently saved (architecture Δ2's "always cache the latest reconstructed
+// file" policy).
+func (r *RevisionStore) CurrentCheckpoint(ctx context.Context, projectID string) (Revision, bool, error) {
+	var rev Revision
+	var uri string
+	err := r.pool.QueryRow(ctx, `
+		SELECT n, uri, doc_version, bytes, sha256 FROM revisions
+		WHERE project_id = $1 AND uri IS NOT NULL
+		ORDER BY n DESC LIMIT 1
+	`, projectID).Scan(&rev.N, &uri, &rev.DocVersion, &rev.Bytes, &rev.SHA256Hex)
+	if err != nil {
+		return Revision{}, false, nil //nolint:nilerr // "no checkpoint yet" is a valid, non-error outcome
+	}
+	rev.URI = uri
+	return rev, true, nil
+}
+
+// ClearCheckpoint nulls out revision n's uri, demoting it from "checkpoint"
+// (a real stored blob) to an ordinary event-sourced marker, reconstructible
+// by replay from the source. Called when a new save creates a new
+// checkpoint, superseding this one.
+func (r *RevisionStore) ClearCheckpoint(ctx context.Context, projectID string, n int) error {
+	_, err := r.pool.Exec(ctx, `UPDATE revisions SET uri = NULL WHERE project_id = $1 AND n = $2`, projectID, n)
 	return err
 }

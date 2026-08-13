@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 )
@@ -13,17 +12,7 @@ import (
 // environment -- see backend/.env.example.
 func testPool(t *testing.T) *LeaseStore {
 	t.Helper()
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping Postgres-backed lease test")
-	}
-
-	pool, err := Open(context.Background(), dsn)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return NewLeaseStore(pool)
+	return NewLeaseStore(openTestPool(t))
 }
 
 func newTestProject(t *testing.T, ls *LeaseStore) string {

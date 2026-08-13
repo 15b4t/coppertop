@@ -71,6 +71,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	registry := newProjectRegistry(pool, objStore)
 	hub := ws.NewHub(origins, registry, authSvc)
 	limits := newLimits(pool)
+	blobStore := store.NewBlobStore(objStore, pool)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
@@ -82,8 +83,8 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/auth/password-reset/request", handlePasswordResetRequest(authSvc))
 	mux.HandleFunc("POST /api/auth/password-reset/confirm", handlePasswordResetConfirm(authSvc))
 
-	mux.HandleFunc("POST /api/projects", handleUpload(pool, objStore, authSvc, limits))
-	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, objStore, registry, authSvc, limits))
+	mux.HandleFunc("POST /api/projects", handleUpload(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, blobStore, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))

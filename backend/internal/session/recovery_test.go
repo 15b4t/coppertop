@@ -86,7 +86,7 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 			t.Fatalf("Apply %s: %v", c.action, err)
 		}
 		seq++
-		if err := log.Append(ctx, projectID, seq, c.action, c.target, c.params); err != nil {
+		if err := log.Append(ctx, projectID, seq, c.action, c.target, c.params, live.DocVersion); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 	}
