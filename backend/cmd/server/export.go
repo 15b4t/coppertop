@@ -15,37 +15,70 @@ import (
 )
 
 const (
-	batchTimeout       = 30 * time.Second
+	// batchTimeout is one Sandbox-wide wall-clock limit covering every
+	// operation, including DRC: a real DRC run against the large corpus
+	// board has been measured (docs/architecture/phase_02.md Δ3, 2026-08-14)
+	// at ~42s, so 30s would have clipped it -- 90s is real, measured
+	// evidence plus margin, not a guessed number.
+	batchTimeout       = 90 * time.Second
 	batchPoolSize      = 2
 	batchMemoryLimitKB = 2_000_000 // 2GB, a placeholder pending real tuning against production hardware
 )
 
-// newBatchSandbox detects the real installed kicad-cli and describes
-// exactly what this project has verified 7.0.11 can do
-// (docs/architecture/phase_02.md Δ3, OQ-15): no drc/erc subcommand at all,
-// and it refuses to open a file whose format version exceeds
-// medium.kicad_pcb's (20221018) -- confirmed by hand, not guessed. Returns
-// nil if no kicad-cli is found on PATH, so a deployment without it degrades
-// to "batch tooling unavailable" rather than failing to start; installing a
-// second, newer build (for DRC/ERC, docs/plan/phase_02.md OQ-15) means
-// adding a second batch.KiCadBuild entry here, no interface change.
+// newBatchSandbox detects the real installed kicad-cli 7.0.11 (exports) and,
+// if Docker is available, the kicad/kicad:9.0 image (DRC/ERC -- 7.0.11 has
+// no such subcommand at all, and refuses to open a file whose format
+// version exceeds medium.kicad_pcb's, docs/plan/phase_02.md OQ-15,
+// resolved 2026-08-14). Both facts confirmed by hand, never guessed. Either
+// build being absent degrades gracefully: a deployment with only 7.0.11
+// still serves exports with DRC reporting unavailable, and vice versa --
+// selectBuild's own per-operation matching (internal/batch) already handles
+// "no configured build supports this op" without any caller-side branching
+// here.
 func newBatchSandbox(workDir string) *batch.Sandbox {
-	path, err := exec.LookPath("kicad-cli")
-	if err != nil {
-		log.Printf("kicad-cli not found on PATH; batch-tooling endpoints will report unavailable")
+	var builds []batch.KiCadBuild
+	if path, err := exec.LookPath("kicad-cli"); err == nil {
+		builds = append(builds, batch.KiCadBuild{
+			Name:       "kicad-7.0.11",
+			BinaryPath: path,
+			Supports: map[batch.Operation]bool{
+				batch.OpPCBExportSVG:     true,
+				batch.OpPCBExportGerbers: true,
+				batch.OpPCBExportDrill:   true,
+			},
+			MaxOpenableFormatVersion: 20221018,
+		})
+	} else {
+		log.Printf("kicad-cli not found on PATH; export endpoints will report unavailable")
+	}
+	if dockerKiCad9Available() {
+		builds = append(builds, batch.KiCadBuild{
+			Name:        "kicad-9.0-docker",
+			DockerImage: "kicad/kicad:9.0",
+			Supports: map[batch.Operation]bool{
+				batch.OpDRC: true,
+				batch.OpERC: true,
+			},
+			MaxOpenableFormatVersion: 20241229,
+		})
+	} else {
+		log.Printf("docker / kicad/kicad:9.0 image not available; DRC/ERC endpoints will report unavailable")
+	}
+	if len(builds) == 0 {
 		return nil
 	}
-	build := batch.KiCadBuild{
-		Name:       "kicad-7.0.11",
-		BinaryPath: path,
-		Supports: map[batch.Operation]bool{
-			batch.OpPCBExportSVG:     true,
-			batch.OpPCBExportGerbers: true,
-			batch.OpPCBExportDrill:   true,
-		},
-		MaxOpenableFormatVersion: 20221018,
+	return batch.NewSandbox(builds, workDir, batchPoolSize, batchTimeout, batchMemoryLimitKB)
+}
+
+// dockerKiCad9Available checks, by real invocation (never assumed), that
+// both Docker itself and the kicad/kicad:9.0 image are actually usable in
+// this environment -- the same "verify, don't guess" discipline
+// internal/batch's own tests already follow.
+func dockerKiCad9Available() bool {
+	if _, err := exec.LookPath("docker"); err != nil {
+		return false
 	}
-	return batch.NewSandbox([]batch.KiCadBuild{build}, workDir, batchPoolSize, batchTimeout, batchMemoryLimitKB)
+	return exec.Command("docker", "image", "inspect", "kicad/kicad:9.0").Run() == nil
 }
 
 // handleExportSVG runs OpPCBExportSVG against a project's current live

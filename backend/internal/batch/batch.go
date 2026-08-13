@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -52,8 +53,23 @@ type KiCadBuild struct {
 	// Name is informational (e.g. "kicad-7.0.11"), used only in error
 	// messages and logs.
 	Name string
-	// BinaryPath is the path to this build's kicad-cli executable.
+	// BinaryPath is the path to this build's kicad-cli executable. Ignored
+	// when DockerImage is set.
 	BinaryPath string
+	// DockerImage, if non-empty, makes this build run via `docker run`
+	// instead of exec'ing BinaryPath directly -- e.g. "kicad/kicad:9.0".
+	// Resolved 2026-08-14 (docs/plan/phase_02.md OQ-15): Docker is
+	// available in this dev sandbox (verified: `docker run --rm
+	// hello-world` succeeds, no root needed), and the official KiCad
+	// Docker image is the real, verified path to a second, newer KiCad
+	// build for drc/erc, which 7.0.11 lacks entirely and no OS package
+	// repo offers a newer version of. The scratch directory is bind-mounted
+	// to /work inside the container (R-DAT-6's ephemeral-copy discipline is
+	// unchanged -- the container only ever sees the scratch copy); the
+	// container runs with --network none and a per-job memory cap, giving
+	// real namespace/cgroup isolation on top of what the bare-process build
+	// only approximates via `ulimit -v`.
+	DockerImage string
 	// Supports lists every Operation this build's kicad-cli has verified
 	// to actually work -- e.g. 7.0.11 has no drc/erc subcommand at all, so
 	// OpDRC/OpERC are simply absent from its map, not present-but-failing.
@@ -96,6 +112,15 @@ type Request struct {
 }
 
 // Result is what a batch job produced.
+//
+// ExitCode caveat, resolved 2026-08-14 (docs/plan/phase_02.md OQ-14,
+// verified against kicad/kicad:9.0's real drc/erc): exit code only ever
+// distinguishes "ran" (0) from "crashed / couldn't load the file" (nonzero,
+// e.g. 3 for a missing input) -- it does NOT distinguish "ran and found
+// violations" from "ran and found none." Both a 0-violation and a
+// 2,000-violation real DRC run exit 0. Callers must parse the JSON body's
+// own violations array; never treat a nonzero exit as "just violations" or
+// a zero exit as "clean."
 type Result struct {
 	Stdout      []byte
 	Stderr      []byte
@@ -217,7 +242,7 @@ func (s *Sandbox) Run(ctx context.Context, req Request) (Result, error) {
 	args = append(args, req.ExtraArgs...)
 	args = append(args, inputPath)
 
-	result, err := s.exec(ctx, build, args)
+	result, err := s.exec(ctx, build, args, scratch)
 	if err != nil {
 		return Result{}, err
 	}
@@ -231,18 +256,20 @@ func (s *Sandbox) Run(ctx context.Context, req Request) (Result, error) {
 	return result, nil
 }
 
-func (s *Sandbox) exec(ctx context.Context, build KiCadBuild, args []string) (Result, error) {
+func (s *Sandbox) exec(ctx context.Context, build KiCadBuild, args []string, scratch string) (Result, error) {
 	jobCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	// `sh -c 'ulimit -v N && exec "$0" "$@"' <binary> <args...>` bounds
-	// virtual memory without root (ulimit can only lower limits for the
-	// current process tree, always permitted) and without ever
-	// interpolating untrusted data into the shell script text itself --
-	// binary and every arg arrive as separate argv entries referenced by
-	// $0/$@, never concatenated into the script string.
-	shellArgs := append([]string{"-c", fmt.Sprintf("ulimit -v %d && exec \"$0\" \"$@\"", s.memoryLimitKB), build.BinaryPath}, args...)
-	cmd := exec.CommandContext(jobCtx, "sh", shellArgs...)
+	var name string
+	var cmdArgs []string
+	var containerName string
+	if build.DockerImage != "" {
+		containerName = "batch-" + filepath.Base(scratch)
+		name, cmdArgs = dockerInvocation(build, args, scratch, s.memoryLimitKB, containerName)
+	} else {
+		name, cmdArgs = bareProcessInvocation(build, args, s.memoryLimitKB)
+	}
+	cmd := exec.CommandContext(jobCtx, name, cmdArgs...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	var stdout, stderr bytes.Buffer
@@ -269,14 +296,69 @@ func (s *Sandbox) exec(ctx context.Context, build KiCadBuild, args []string) (Re
 
 	select {
 	case <-jobCtx.Done():
+		if containerName != "" {
+			// For a Docker build, `cmd` is the `docker run` *client*
+			// process -- SIGKILLing it does not necessarily stop the
+			// container itself, since the container runs inside the
+			// Docker daemon independent of the client's lifetime (verified
+			// by reasoning about `docker run`'s documented behavior, not
+			// guessed: without -d the client attaches and streams output,
+			// but killing that client leaves an orphaned container running
+			// in the daemon). `docker kill` stops the actual container;
+			// --rm (added in dockerInvocation) then reclaims it once
+			// stopped. Best-effort: if this fails the container will still
+			// be reaped by --rm once it exits on its own, just later than
+			// this job's own timeout.
+			_ = exec.Command("docker", "kill", containerName).Run()
+		}
 		// Kill the whole process group (negative PID), not just the
-		// direct child, in case kicad-cli spawns its own subprocesses.
+		// direct child, in case kicad-cli (or `docker run` itself) spawns
+		// its own subprocesses.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-done
 		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), TimedOut: true, ExitCode: -1}, nil
 	case <-done:
 		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: cmd.ProcessState.ExitCode()}, nil
 	}
+}
+
+// bareProcessInvocation builds `sh -c 'ulimit -v N && exec "$0" "$@"'
+// <binary> <args...>`, which bounds virtual memory without root (ulimit can
+// only lower limits for the current process tree, always permitted) and
+// without ever interpolating untrusted data into the shell script text
+// itself -- binary and every arg arrive as separate argv entries referenced
+// by $0/$@, never concatenated into the script string.
+func bareProcessInvocation(build KiCadBuild, args []string, memoryLimitKB int) (string, []string) {
+	shellArgs := append([]string{"-c", fmt.Sprintf("ulimit -v %d && exec \"$0\" \"$@\"", memoryLimitKB), build.BinaryPath}, args...)
+	return "sh", shellArgs
+}
+
+// dockerInvocation builds `docker run --rm --name <containerName>
+// --network none --memory <N>k -v scratch:/work -w /work <image> kicad-cli
+// <args, with scratch rewritten to /work>`. args are built by Run() as
+// absolute host paths under scratch (e.g. "<scratch>/board.kicad_pcb",
+// "<scratch>/out/board.json") -- exactly one rewrite (the scratch-dir
+// prefix) is needed to turn every such path into its container-side
+// equivalent, since scratch is a freshly created os.MkdirTemp path that
+// cannot collide with any other argv content (operation flags, --format
+// json, etc.).
+func dockerInvocation(build KiCadBuild, args []string, scratch string, memoryLimitKB int, containerName string) (string, []string) {
+	containerArgs := make([]string, len(args))
+	for i, a := range args {
+		containerArgs[i] = strings.Replace(a, scratch, "/work", 1)
+	}
+	dockerArgs := []string{
+		"run", "--rm",
+		"--name", containerName,
+		"--network", "none",
+		"--memory", fmt.Sprintf("%dk", memoryLimitKB),
+		"-v", scratch + ":/work",
+		"-w", "/work",
+		build.DockerImage,
+		"kicad-cli",
+	}
+	dockerArgs = append(dockerArgs, containerArgs...)
+	return "docker", dockerArgs
 }
 
 func collectFiles(dir string) (map[string][]byte, error) {

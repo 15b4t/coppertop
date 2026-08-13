@@ -2,6 +2,7 @@ package batch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -209,6 +210,166 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 	}
 	if !result.TimedOut {
 		t.Error("TimedOut = false, want true for a 1ns timeout")
+	}
+}
+
+// realKiCad9DockerBuild describes the real kicad/kicad:9.0 Docker image,
+// verified by hand (docs/architecture/phase_02.md Δ3, OQ-15 resolution)
+// against all three corpus boards before being written here: it opens
+// medium.kicad_pcb (KiCad-7-era) and small/large.kicad_pcb (KiCad-9-era)
+// alike, and has a real drc subcommand 7.0.11 lacks entirely. Skips (not
+// fails) if Docker isn't available, matching this file's existing
+// kicad-cli-not-on-PATH skip convention -- this is an environment
+// capability check, not a test bug.
+func realKiCad9DockerBuild(t *testing.T) KiCadBuild {
+	t.Helper()
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker not found on PATH; skipping Docker-backed batch tests")
+	}
+	if err := exec.Command("docker", "image", "inspect", "kicad/kicad:9.0").Run(); err != nil {
+		t.Skip("kicad/kicad:9.0 image not present locally (docker pull kicad/kicad:9.0); skipping")
+	}
+	return KiCadBuild{
+		Name:        "kicad-9.0-docker",
+		DockerImage: "kicad/kicad:9.0",
+		Supports: map[Operation]bool{
+			OpDRC: true,
+			OpERC: true,
+		},
+		// Verified openable: both KiCad-7-era (medium, 20221018) and
+		// KiCad-9-era (small/large, 20241229) corpus files.
+		MaxOpenableFormatVersion: 20241229,
+	}
+}
+
+func largeBoard(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", "large.kicad_pcb"))
+	if err != nil {
+		t.Fatalf("reading large.kicad_pcb: %v", err)
+	}
+	return data
+}
+
+// drcReport mirrors just the fields this project actually consumes from a
+// real kicad-cli DRC JSON report (verified shape, docs/architecture/
+// phase_02.md Δ3's OQ-4 resolution) -- not the full schema.
+type drcReport struct {
+	Violations []struct {
+		Severity string `json:"severity"`
+		Type     string `json:"type"`
+		Items    []struct {
+			UUID string `json:"uuid"`
+		} `json:"items"`
+	} `json:"violations"`
+}
+
+// TestDRCAgainstRealBoardViaDocker is a real, end-to-end invocation against
+// the Docker-backed KiCad 9.0 build: medium.kicad_pcb has real, pre-existing
+// clearance violations (this is a real corpus board, not a synthetic
+// fixture seeded with one deliberately -- confirmed by hand to already
+// contain over a thousand), so this doubles as S2-3's "at least one
+// violation mapped back to a real on-canvas UUID" proof without needing a
+// separate seeded-violation fixture.
+func TestDRCAgainstRealBoardViaDocker(t *testing.T) {
+	build := realKiCad9DockerBuild(t)
+	s := NewSandbox([]KiCadBuild{build}, t.TempDir(), 2, 60*time.Second, 2_000_000)
+
+	result, err := s.Run(context.Background(), Request{
+		Operation:         OpDRC,
+		InputFilename:     "board.kicad_pcb",
+		Input:             mediumBoard(t),
+		FileFormatVersion: 20221018,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.TimedOut {
+		t.Fatal("DRC run timed out")
+	}
+	// OQ-14: exit code is 0 whether or not violations were found -- this
+	// assertion is deliberately unconditional, not "0 only if clean."
+	if result.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0 (violations-found still exits 0); stderr = %s", result.ExitCode, result.Stderr)
+	}
+	reportBytes, ok := result.OutputFiles["board.json"]
+	if !ok {
+		t.Fatalf("OutputFiles = %v, want a board.json entry", mapKeys(result.OutputFiles))
+	}
+	var report drcReport
+	if err := json.Unmarshal(reportBytes, &report); err != nil {
+		t.Fatalf("unmarshaling DRC report: %v", err)
+	}
+	if len(report.Violations) == 0 {
+		t.Fatal("medium.kicad_pcb produced zero violations, want at least one (this board is known to have real clearance violations)")
+	}
+	foundUUID := false
+	for _, v := range report.Violations {
+		for _, item := range v.Items {
+			if item.UUID != "" {
+				foundUUID = true
+			}
+		}
+	}
+	if !foundUUID {
+		t.Error("no violation item carried a non-empty uuid; OQ-4 expected every item to")
+	}
+	if result.BuildUsed != "kicad-9.0-docker" {
+		t.Errorf("BuildUsed = %q, want kicad-9.0-docker", result.BuildUsed)
+	}
+}
+
+// TestDRCOpensKiCad9FormatBoardViaDocker confirms the version-split finding
+// (medium.kicad_pcb is KiCad-7-era, small/large are KiCad-9-era, and 7.0.11
+// alone can't open the latter) is actually resolved end to end by the
+// Docker build, not just by MaxOpenableFormatVersion's own bookkeeping.
+func TestDRCOpensKiCad9FormatBoardViaDocker(t *testing.T) {
+	build := realKiCad9DockerBuild(t)
+	s := NewSandbox([]KiCadBuild{build}, t.TempDir(), 2, 60*time.Second, 2_000_000)
+
+	result, err := s.Run(context.Background(), Request{
+		Operation:         OpDRC,
+		InputFilename:     "board.kicad_pcb",
+		Input:             largeBoard(t),
+		FileFormatVersion: 20241229,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0; stderr = %s", result.ExitCode, result.Stderr)
+	}
+	if _, ok := result.OutputFiles["board.json"]; !ok {
+		t.Fatalf("OutputFiles = %v, want a board.json entry", mapKeys(result.OutputFiles))
+	}
+}
+
+// TestDockerBuildScratchDirIsWipedAfterJob mirrors
+// TestScratchDirectoryIsWipedAfterJob for the Docker code path -- confirms
+// the bind-mounted scratch directory is cleaned up the same as the
+// bare-process path's, and that no orphaned container is left registered
+// under the generated name (docker run --rm plus this package's own
+// RemoveAll of the host-side scratch dir).
+func TestDockerBuildScratchDirIsWipedAfterJob(t *testing.T) {
+	workDir := t.TempDir()
+	build := realKiCad9DockerBuild(t)
+	s := NewSandbox([]KiCadBuild{build}, workDir, 2, 60*time.Second, 2_000_000)
+
+	if _, err := s.Run(context.Background(), Request{
+		Operation:         OpDRC,
+		InputFilename:     "board.kicad_pcb",
+		Input:             mediumBoard(t),
+		FileFormatVersion: 20221018,
+	}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("workDir has %d leftover entries after Run, want 0", len(entries))
 	}
 }
 

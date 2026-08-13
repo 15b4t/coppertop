@@ -28,12 +28,12 @@ func (s OperationSpec) SingleOutputName(inputFilename string) string {
 }
 
 // operationSpecs holds only operations this package has verified against a
-// real kicad-cli 7.0.11 invocation (batch_test.go). Deliberately absent:
-// OpDRC/OpERC -- 7.0.11 has no such subcommand at all, and no other build
-// is configured yet (docs/plan/phase_02.md OQ-15), so there is nothing real
-// to verify an argv shape against. Adding an entry here without a build
-// that both supports and has been used to verify it would be exactly the
-// kind of guess this project's culture exists to prevent.
+// real kicad-cli invocation (batch_test.go). OpDRC/OpERC were verified
+// 2026-08-14 against the real kicad/kicad:9.0 Docker image (7.0.11 still
+// has no such subcommand at all, docs/plan/phase_02.md OQ-15) --
+// `kicad-cli pcb drc --format json --output <path> <input>` and
+// `kicad-cli sch erc --format json --output <path> <input>` were both run
+// by hand against real corpus/demo files before being added here.
 var operationSpecs = map[Operation]OperationSpec{
 	OpPCBExportSVG: {
 		Argv:              []string{"pcb", "export", "svg"},
@@ -47,5 +47,21 @@ var operationSpecs = map[Operation]OperationSpec{
 	OpPCBExportDrill: {
 		Argv:              []string{"pcb", "export", "drill"},
 		OutputIsDirectory: true,
+	},
+	OpDRC: {
+		Argv:              []string{"pcb", "drc", "--format", "json"},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".json",
+	},
+	OpERC: {
+		// Verified against a real .kicad_sch (kicad-demos' pic_programmer):
+		// the report shape differs from DRC's -- violations are nested per
+		// sheet (`sheets[].violations`, each sheet carrying its own
+		// `uuid_path`) rather than one flat top-level `violations` array.
+		// Not consumed by any endpoint yet (Phase 3 scope); registered here
+		// only because it was cheap to verify alongside DRC.
+		Argv:              []string{"sch", "erc", "--format", "json"},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".json",
 	},
 }

@@ -196,17 +196,74 @@ question, not a decided one. Resolve before R-DAT-2's scope is finalized for thi
 
 ## Δ3. `kicad-cli` Sandbox / Batch Tooling
 
-**Partially implemented, 2026-08-13.** `internal/batch` (name is no longer provisional) implements
-the worker-pool/scratch-directory/timeout-with-process-group-kill design below and the
-version-capability model (`batch.KiCadBuild`), wired to one real, end-to-end-tested REST endpoint
-(`GET /api/projects/{id}/export/svg`, `cmd/server/export.go`). Verified against the real installed
-KiCad 7.0.11: `pcb_export_svg`/`pcb_export_gerbers`/`pcb_export_drill` all work end to end against
-`medium.kicad_pcb` (the corpus tier 7.0.11 can open). **Still not possible**: DRC/ERC (OQ-15 remains
-open -- no second, newer KiCad build is installed in this dev environment yet) and `sch export`
-operations (no `.kicad_sch` corpus file exists until Phase 3's format spike). Process isolation is
-process-level only in this dev environment (a private scratch directory + a `ulimit -v` memory
-bound) -- no container/VM sandboxing, since neither root nor Docker is available here; a real
-deployment should add that layer, not rely on this package's own isolation as sufficient alone.
+**Partially implemented, 2026-08-13; OQ-15/OQ-4/OQ-14 resolved 2026-08-14.** `internal/batch`
+(name is no longer provisional) implements the worker-pool/scratch-directory/timeout-with-
+process-group-kill design below and the version-capability model (`batch.KiCadBuild`), wired to one
+real, end-to-end-tested REST endpoint (`GET /api/projects/{id}/export/svg`, `cmd/server/export.go`).
+Verified against the real installed KiCad 7.0.11: `pcb_export_svg`/`pcb_export_gerbers`/
+`pcb_export_drill` all work end to end against `medium.kicad_pcb` (the corpus tier 7.0.11 can open).
+
+**Environment correction, 2026-08-14: Docker *is* available in this dev sandbox after all**,
+contradicting an earlier session's note (and this document's prior text) that neither root nor
+Docker was available — checked directly (`docker run --rm hello-world` succeeds; the dev user is in
+the `docker` group, no `sudo` needed). This matters materially: it means real container-level
+process isolation is available now, not just a future "a real deployment should add this" caveat,
+and — the load-bearing consequence — **a second, newer KiCad build can be run via a container
+image without installing anything at the OS package level (which has no newer-than-7.0.11 candidate
+in this distro's repos — checked via `apt-cache policy kicad`/`apt-cache madison kicad`, only
+`7.0.11+dfsg-1build4` is available that way).** `docker pull kicad/kicad:9.0` (the official KiCad
+Docker image) works and resolves OQ-15 directly — see below.
+
+**OQ-15 resolved, 2026-08-14, via `kicad/kicad:9.0` (Docker Hub, official image), verified directly,
+not assumed:**
+- `docker run --rm kicad/kicad:9.0 kicad-cli --version` → `9.0.9`.
+- `kicad-cli pcb --help` on this image lists a real `drc` subcommand (`Runs the Design Rules Check
+  (DRC) on the PCB and creates a report`); `kicad-cli sch --help` lists a real `erc` subcommand.
+  7.0.11 has neither, at all — this second, newer build genuinely fixes the missing-feature problem,
+  not just a version-skew nuance.
+- **It opens all three corpus tiers**, resolving the compounding version-split finding from the
+  section below: `kicad/kicad:9.0` ran `pcb drc --format json` successfully against `medium.kicad_pcb`
+  (KiCad-7-era, `(version 20221018)`), `small.kicad_pcb`, and `large.kicad_pcb` (both KiCad-9-era,
+  `(version 20241229)`) — real backward compatibility, not guessed.
+- **OQ-4 resolved as part of the same check: yes, the DRC JSON report carries a real per-item
+  `uuid`**, alongside a human-readable `description` and a `pos` (x/y). Verified on a real violation
+  from `medium.kicad_pcb`'s actual DRC run (1,760 real violations found): each `items[]` entry in a
+  violation has its own `uuid`, matching this platform's own UUID-is-identity convention exactly —
+  mapping a violation to an on-canvas marker is a direct UUID lookup against the existing `Index`,
+  no secondary matching scheme needed.
+- **OQ-14 resolved as part of the same check, and the answer is the opposite of the risk the
+  question anticipated: `kicad-cli pcb drc` exits `0` regardless of whether violations were found**
+  (verified: exit `0` on a clean-looking run description, and exit `0` again on the 1,760-violation
+  `medium.kicad_pcb` run and the 2,087-violation `large.kicad_pcb` run — same exit code both times).
+  A real failure (nonexistent input file) exits `3` with `Failed to load board` on stderr and no
+  JSON output at all. **Consequence for implementation: exit code can only ever signal
+  crashed-vs-ran; the JSON body's own `violations`/`unconnected_items` arrays are the only source of
+  truth for whether the board is clean — never treat exit `0` as "no violations," and never treat a
+  report with violations as though it should have been non-zero.**
+
+**Real measured DRC latency, 2026-08-14 (bears on OQ-9), via `docker run kicad/kicad:9.0 kicad-cli
+pcb drc`, warm image, this sandbox's own hardware**: `medium.kicad_pcb` (224 footprints, 89 zones)
+→ **~1.4s**, comfortably inside §7.1's "Batch DRC on medium board, dispatch to markers ≤10s" gate,
+which is scoped to the medium board specifically (not large) — this justifies a **synchronous**
+REST endpoint for DRC now, no job-queue/polling protocol needed yet. `large.kicad_pcb` (1,508
+footprints, 12 copper layers) → **~42s**, real and measured, well past what any synchronous request
+should ever block on — a genuine future data point for Δ3's still-open "sync vs. async" question
+(the wire protocol should still stay job-shaped when that's built, per this section's existing
+sync-vs-async paragraph, precisely so switching a *large*-board DRC to async later doesn't need a
+protocol change) but not a blocker for shipping DRC against realistic (small/medium) boards today.
+
+**Revised sandbox design given the above**: the existing bare-process worker pool (7.0.11,
+process-level isolation only) is kept as-is for the export operations it's already verified against
+— no need to disturb something already tested and working. A second, Docker-backed `KiCadBuild`
+(image `kicad/kicad:9.0`, run via `docker run --rm -v <scratch>:/work -w /work kicad/kicad:9.0
+kicad-cli ...`, R-DAT-6's ephemeral-copy discipline unchanged — the container only ever sees the
+scratch directory, never a canonical file) is registered specifically for DRC/ERC, and is also the
+natural choice for any future operation that needs to open a KiCad-9-format file. This is exactly
+the version-capability model architecture already anticipated (`batch.KiCadBuild`) — a second build
+is a new registered capability, not an interface change. Container isolation for this build is real
+(Docker's own namespace/cgroup isolation), a genuine improvement over the bare-process build's
+`ulimit -v`-only isolation, still with no network, a read-only image filesystem outside the mounted
+scratch directory, and a non-root container user.
 
 New component, `internal/batch`: the single boundary R-ADP-3 requires all
 `kicad-cli` invocation to live behind.
