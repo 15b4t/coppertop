@@ -41,6 +41,7 @@ Falsifiable gates. Features not on this list do not block this phase's exit.
 | **S2-4** | The `.kicad_sch` spike (§8) produces a real render of a real exported schematic file and a written estimate for Phase 3, with cited evidence, not intuition. |
 | **S2-5** | The tier-2 latency spike (§8) produces a real p50/p99 number for a clearance query against the `large` corpus board, with an explicit answer to "client-side or server-side," before Phase 4 is planned in detail. |
 | **S2-6** | An account can only ever reach its own projects — verified by a real cross-account access attempt, not just code review. |
+| **S2-7** | An upload or save that would exceed an account's storage quota is rejected, with a specific error, *before* any bytes are written or any counter incremented — not after. A batch-tooling request beyond the per-account rate limit gets a defined, distinguishable response, not a generic failure or a silent queue. |
 
 ## 3. Decisions Already Taken
 
@@ -51,7 +52,7 @@ global across all phase documents — later phases reference these by ID rather 
 | --- | --- | --- |
 | **D-1** | **Routing ships in two tiers.** Tier 1 (plain trace drawing, this phase) is a shippable milestone on its own. Tier 2 (live clearance / walkaround, Phase 4) is a **gate** for calling the overall arc complete, not an optional extra. | Tier 1 alone is a visible regression against Flux, which has real-time DRC today — it is a stepping stone, not the destination. |
 | **D-4** | **Libraries: platform-hosted first.** This phase ships hosted, versioned, pinned footprint libraries only (symbol libraries are Phase 3's concern, once schematic exists). User-uploaded and git-backed libraries are deferred past this whole arc (`docs/ROADMAP.md`). | Hosted-only removes the first-run empty-library problem without taking on library-resolution complexity (RK-2) before it's needed. |
-| **D-6** | **The no-Rust/WASM/C++-bindings ban holds in the browser.** `kicad-cli` runs server-side as a separate OS process, invoked and waited on, never linked into the Go binary — this does not violate CLAUDE.md's non-negotiable #1, and is the mechanism this phase's sandbox uses (architecture §5). | Keeping the ban costs nothing here; the only thing it would buy (tier-3 push-and-shove) is out anyway on licensing grounds (Phase 4's D-2). **Flagged for explicit legal review, not just engineering sign-off**: KiCad is GPLv3, and while arm's-length subprocess invocation is the standard interpretation that avoids triggering GPL's linking/derivative-work provisions, GPLv3's aggregation and network-interaction clauses are a real enough question — especially under a SaaS distribution model — that this should get the same "Legal" ownership as OQ-7 (Phase 3's library redistribution question), not be treated as settled by an engineering rationale alone. |
+| **D-6** | **The no-Rust/WASM/C++-bindings ban holds in the browser.** `kicad-cli` runs server-side as a separate OS process, invoked and waited on, never linked into the Go binary — this does not violate CLAUDE.md's non-negotiable #1, and is the mechanism this phase's sandbox uses (architecture §5). | Keeping the ban costs nothing here; the only thing it would buy (tier-3 push-and-shove) is out anyway on licensing grounds (Phase 4's D-2). **Flagged for explicit legal review, not just engineering sign-off**: KiCad is GPLv3, and while arm's-length subprocess invocation is the standard interpretation that avoids triggering GPL's linking/derivative-work provisions, GPLv3's aggregation and network-interaction clauses are a real enough question — especially under a SaaS distribution model — that this should get the same "Legal" ownership as OQ-7 (Phase 3's library redistribution question), not be treated as settled by an engineering rationale alone. **Sequencing decision, 2026-08-14: proceed with engineering/development work now on this rationale; real legal sign-off must land before any public launch or S5-1 (real fabricated board shipped to an external user), not before writing code.** |
 | **D-7** | **Single-writer model is retained** even though real-time collaboration is out of scope for this entire arc. | Two browser tabs on one project is the default accident, not an edge case — true in Phase 1, still true once accounts exist. |
 
 ## 4. Sub-Scope
@@ -62,18 +63,31 @@ has one exit gate (§9).
 
 ### 4.1 Platform Foundations
 
-- Authentication, accounts, sessions, password reset. Single-user-per-account only (no team
-  accounts — see Non-Goals, §7).
+**Build and land this subsection's first three items before the object lifecycle protocol below,
+not after.** They are what makes it safe to expose any of the rest of this phase to real,
+non-dev-stub traffic — without them, every upload is anonymous, unattributable, and unbounded,
+which is exactly the storage-growth problem this project's own dev environment already
+demonstrates informally (architecture §Δ2, §Δ5). "Real auth fast" is a sequencing decision, not
+just a feature to fit in somewhere.
+
+- **Authentication, accounts, sessions, password reset.** Single-user-per-account only (no team
+  accounts — see Non-Goals, §10).
+- **Per-account storage quotas and rate limiting**, enforced from day one, not added once abuse is
+  observed: a storage-bytes-used counter checked *before* accepting an upload or save (S2-7), a
+  project-count limit, and a two-tier rate limit (per-connection, already true since Phase 1, plus a
+  new per-account limit on uploads/saves/batch-tooling — architecture §Δ5).
 - Project management: create, list, rename, delete, duplicate, import, export, archive. A project
   is a KiCad **project directory** (`.kicad_pro` / `.kicad_sch` / `.kicad_pcb` / local libs), not a
   single file — a real change from Phase 1's single-upload model, touching storage, revisions, and
-  the whole persistence model (architecture §2).
-- Containerized deployment; `kicad-cli` available server-side in an isolated execution sandbox
-  (architecture §5).
+  the whole persistence model (architecture §Δ2, which also fixes two real storage-efficiency
+  problems found in Phase 1's current implementation: no deduplication and no delta-based
+  revisioning — see that section for the measured evidence).
+- Containerized deployment; `kicad-cli` available server-side in a warm worker pool
+  (architecture §Δ3).
 - **Object lifecycle protocol.** Phase 1 has three mutations that each target an existing object by
   UUID. This phase needs create, delete, and edit for arbitrary object types, with server-assigned
   identity and correct undo across creation. This is the largest single change to the Phase 1
-  design and everything else in this phase, and every later phase, sits on it (architecture §3).
+  design and everything else in this phase, and every later phase, sits on it (architecture §Δ1).
 
 ### 4.2 PCB Editor
 
@@ -105,18 +119,22 @@ against, specifically so Phases 3 and 4 are estimated from real evidence:
 ### 5.1 Data Ownership and Fidelity (R-DAT)
 
 - **R-DAT-1** Every project is a valid KiCad project directory at rest. No proprietary intermediate format is the source of truth.
-- **R-DAT-2** Byte-exact round-trip (Phase 1 T-1) extends to every new PCB object type this phase introduces. Blocking test.
+- **R-DAT-2** Byte-exact round-trip (Phase 1 T-1) extends to every new PCB object type this phase introduces, **and to `.kicad_pro`** (OQ-11, resolved 2026-08-14: preservation required, not regeneration — a preserving JSON writer is in scope for this phase). Blocking test.
 - **R-DAT-3** Any mutation produces a diff touching only the affected nodes. Blocking test, per object type.
 - **R-DAT-4** Non-destructive save is retained: uploads are immutable, saves write new revisions, every revision is re-parsed and verified before it is acknowledged (Phase 1 architecture §7.4).
 - **R-DAT-5** Full project export at any revision, as a zip of the real project directory.
 - **R-DAT-6** **`kicad-cli` never touches a canonical file.** It rewrites files it operates on. All invocations run against a copy in an ephemeral sandbox; results are parsed and mapped back by UUID. Violating this silently destroys R-DAT-2.
 - **R-DAT-7** **Version skew is refused, not resolved.** If the sandbox's KiCad is older than the project's format version, operations are refused rather than allowed to downgrade. If newer, any operation that would upgrade the file in place is refused unless the user explicitly opts in and a revision is written first.
+- **R-DAT-8** **Storage is content-addressed and deduplicated.** Two projects, or two revisions of
+  the same project, with identical bytes share one stored blob (architecture §Δ2). Per-account
+  storage accounting (R-ACC-5) reflects unique bytes actually attributable to the account, not
+  naive sum-of-uploads.
 
 ### 5.2 Engine Adapter (R-ADP)
 
 The goal is retaining the option to swap the design engine later, without pretending that means more than it does.
 
-- **R-ADP-1** The adapter guarantees a swappable **serialization format and batch toolchain**. It does **not** guarantee a swappable domain model — layers, nets, net classes, footprints and pads are KiCad's concepts and are exposed to the user as such. A generic cross-EDA domain model would produce a lowest-common-denominator abstraction that defeats the native-feel goal, and multi-EDA import is an explicit non-goal (§7) — there is no scenario this would actually serve.
+- **R-ADP-1** The adapter guarantees a swappable **serialization format and batch toolchain**. It does **not** guarantee a swappable domain model — layers, nets, net classes, footprints and pads are KiCad's concepts and are exposed to the user as such. A generic cross-EDA domain model would produce a lowest-common-denominator abstraction that defeats the native-feel goal, and multi-EDA import is an explicit non-goal (§10) — there is no scenario this would actually serve.
 - **R-ADP-2** All KiCad file parsing and serialization lives behind one package boundary (`internal/kicad`, unchanged from Phase 1). No KiCad-specific type crosses into the protocol layer or the frontend.
 - **R-ADP-3** All `kicad-cli` invocation lives behind a single batch-tooling interface with a defined operation set (DRC, export — ERC and netlist generation are added in Phase 3).
 - **R-ADP-4** Both boundaries are enforced by an automated dependency check in CI, not by convention.
@@ -150,21 +168,29 @@ The goal is retaining the option to swap the design engine later, without preten
 - **R-ACC-2** Project CRUD, plus duplicate, archive, import (KiCad project zip), export.
 - **R-ACC-3** Revision history browsing, with diff summary and restore-to-revision.
 - **R-ACC-4** Hard tenant isolation: a user can only ever reach their own projects and files. Enforced at the storage layer, not only in handlers.
-- **R-ACC-5** Storage quota per account, surfaced before it is hit.
+- **R-ACC-5** Storage quota per account, checked *before* accepting an upload or save (not after),
+  and surfaced proactively in the UI rather than only discovered on a rejected upload (S2-7).
 - **R-ACC-6** Account deletion with full data removal.
 - **R-ACC-7** Single-writer lease retained (D-7), with a clear "open in another tab" UI rather than a confusing read-only state.
+- **R-ACC-8** **Two-tier rate limiting**: Phase 1's existing per-connection WS mutation limit
+  (20/sec) is unchanged; a new per-account limit covers uploads, saves, and batch-tooling requests,
+  with batch-tooling given the tightest limit of the three given its real cost (architecture §Δ3,
+  §Δ5) — sized so no single account can exhaust the `kicad-cli` worker pool's capacity.
+- **R-ACC-9** Per-account project-count limit, same enforcement shape as R-ACC-5.
 
 ## 6. Risks and Open Questions
 
 | ID | Item | Why it matters | Mitigation / Status |
 | --- | --- | --- | --- |
-| RK-4 | **Zone filling is a real algorithm hiding behind what looks like a checkbox** (clearance, thermal reliefs, island removal). | Implementing it in-house is real algorithmic work; delegating to `kicad-cli` per-fill is far cheaper but makes pours feel slow and modal, which cuts against the "fast" positioning claim. | See OQ-3. Resolve before zone drawing/refill work starts, not during it. |
-| RK-5 | **`kicad-cli` version coupling.** The sandbox pins one KiCad version; user files span several. | A silent version mismatch on batch DRC/export is exactly the kind of surprise the data-safety principle exists to prevent. | R-DAT-7 refuses skew rather than resolving it silently. Test the matrix explicitly against both corpus KiCad versions before this phase exits. |
-| OQ-3 | Zone filling: implement in-house, or delegate to `kicad-cli` as a non-interactive operation? | Blocks the zone drawing/refill work in §4.2. | **Open.** Owner: Backend. Decide before that work starts. |
-| OQ-4 | Does `kicad-cli`'s DRC JSON report carry object UUIDs? If not, mapping violations to canvas markers needs another mechanism. | Blocks R-PCB-8. | **Open, but cheap to close.** Verify against a real invocation on the existing small/medium corpus — this can happen this week, independent of anything else in this phase, and should. |
-| OQ-9 *(new)* | What does "a copy in an ephemeral sandbox" (R-DAT-6) cost in latency for a batch DRC call on the `large` board? Does it change the ≤10s batch-DRC-to-markers gate (§7)? | Determines whether R-PCB-8 needs async job UX (spinner, poll) or can be a synchronous request. | **Open.** Owner: Backend. Measure alongside the tier-2 spike (§8) since both need a working sandbox first. |
-| OQ-10 *(new, surfaced while designing the object lifecycle protocol — see `docs/architecture/phase_02.md` Δ1)* | Where does KiCad's own editor insert a newly-created node (footprint/trace/zone/etc.) in file order when it saves? | Blocks R-DAT-3 for every new object type — a wrong guess here means every creation's diff touches more than the intended nodes. | **Open.** Owner: Backend. Resolve by opening a real board in real KiCad, adding one of each object type, saving, and diffing — the same discipline OQ-2/OQ-4 (Phase 1) already used. Resolve early in this phase, before Δ1 is implemented. |
-| OQ-11 *(new, surfaced while designing the project-directory storage model — see `docs/architecture/phase_02.md` Δ2)* | Does R-DAT-2's byte-exact round-trip guarantee need to extend to `.kicad_pro` (JSON, not S-expression — `internal/kicad` has no reader for it today), or is regenerating that file acceptable? | Determines whether a preserving JSON writer needs to be built at all, and scopes R-DAT-2 precisely. | **Open.** Owner: Backend + Product (how much does a reformatted `.kicad_pro` actually bother a user opening it in desktop KiCad — likely little, since it's mostly editor-preference metadata, but "likely" is exactly the word this project's culture says not to ship on). |
+| RK-4 | **Zone filling is a real algorithm hiding behind what looks like a checkbox** (clearance, thermal reliefs, island removal). | Implementing it in-house is real algorithmic work; delegating to `kicad-cli` per-fill is far cheaper but makes pours feel slow and modal, which cuts against the "fast" positioning claim. | **Resolved 2026-08-14 (OQ-3): implement in-house.** Accepted as real algorithmic work worth the investment, prioritized over the cheaper delegate path, for the "fast, native-feeling" positioning claim. |
+| RK-5 | **`kicad-cli` version coupling.** The sandbox pins one KiCad version; user files span several. | A silent version mismatch on batch DRC/export is exactly the kind of surprise the data-safety principle exists to prevent. | **Confirmed concretely, 2026-08-14, and worse than originally worried**: a real KiCad 7.0.11 install cannot even *open* `small.kicad_pcb` or `large.kicad_pcb` (both KiCad 9.0 format) — outright refuses, not a subtle behavioral difference — and 7.0.11 has no `drc`/`erc` subcommand at all regardless of file version. See OQ-15; R-DAT-7 governs *write* operations only, this risk is now understood to be about which version the batch-tooling sandbox runs, decoupled from `internal/kicad`'s own parser allowlist. |
+| OQ-3 | Zone filling: implement in-house, or delegate to `kicad-cli` as a non-interactive operation? | Blocks the zone drawing/refill work in §4.2. | **Resolved 2026-08-14: implement in-house.** |
+| OQ-4 | Does `kicad-cli`'s DRC JSON report carry object UUIDs? If not, mapping violations to canvas markers needs another mechanism. | Blocks R-PCB-8. | **Cannot be checked yet — escalated to OQ-15.** Verified 2026-08-14 against a real installed KiCad 7.0.11: `kicad-cli` has no `drc` subcommand at all on this version (only `pcb export {drill,dxf,gerber,gerbers,pdf,pos,step,svg}` and `sch export {dxf,hpgl,netlist,pdf,ps,python-bom,svg}`). This was cheap to check and worth having checked immediately — it surfaced OQ-15 rather than a false "resolved." |
+| OQ-9 *(new)* | What does "a copy in an ephemeral sandbox" (R-DAT-6) cost in latency for a batch DRC call on the `large` board? Does it change the ≤10s batch-DRC-to-markers gate (§7)? | Determines whether R-PCB-8 needs async job UX (spinner, poll) or can be a synchronous request. | **Open, and now also blocked on OQ-15** — `large.kicad_pcb` can't be opened by the only KiCad version currently installed (7.0.11), so this can't be measured until a newer version is available either way. |
+| OQ-10 *(new, surfaced while designing the object lifecycle protocol — see `docs/architecture/phase_02.md` Δ1)* | Where does KiCad's own editor insert a newly-created node (footprint/trace/zone/etc.) in file order when it saves? | Blocks R-DAT-3 for every new object type — a wrong guess here means every creation's diff touches more than the intended nodes. | **Resolved 2026-08-14, empirically, via `pcbnew`'s headless Python scripting against real KiCad 7.0.11** (no GUI needed — a cheaper verification path than assumed when this was first raised). The naive "appends at the end" assumption was **wrong**: a duplicated footprint and a bare new track both landed *first*, not last, in two independent tests. More importantly, **this turned out not to block R-DAT-3 at all** — R-DAT-3 only needs *this platform's own* consecutive-revision diffs to be minimal, which holds under this platform's own consistent convention (append at the end of that object type's run) regardless of what KiCad's own internal ordering does. See `docs/architecture/phase_02.md` Δ1 for the full reasoning, including a validating side-finding: KiCad's own native save is not minimal-diff either (confirmed: an unrelated, untouched zone-fill polygon got reformatted in both independent test saves). |
+| OQ-11 *(new, surfaced while designing the project-directory storage model — see `docs/architecture/phase_02.md` Δ2)* | Does R-DAT-2's byte-exact round-trip guarantee need to extend to `.kicad_pro` (JSON, not S-expression — `internal/kicad` has no reader for it today), or is regenerating that file acceptable? | Determines whether a preserving JSON writer needs to be built at all, and scopes R-DAT-2 precisely. | **Resolved 2026-08-14: require byte-exact preservation.** Applied literally and consistently with R-DAT-2's letter and the "your file is yours" positioning, rather than carving out an exception for one file in the project directory. A preserving JSON writer needs to be built (mirroring `node.go`'s `Leading`/`Trailing` capture, for JSON's syntax instead of s-expressions) — real, net-new work this decision commits to. |
+| OQ-14 *(new, surfaced while designing the `kicad-cli` IPC contract — see `docs/architecture/phase_02.md` Δ3)* | Does `kicad-cli` return a non-zero exit code for "ran fine, found violations," distinct from "crashed"? | If conflated, a naive "non-zero = error" check would silently discard valid DRC reports. Blocks Δ3's result-handling and, practically, should be checked *before* OQ-4 (whether the JSON carries UUIDs), since there's no point parsing a report that got discarded by a wrong exit-code assumption. | **Cannot be checked yet — same escalation as OQ-4.** No `drc` subcommand exists on the only KiCad version currently installed. |
+| OQ-15 *(new, 2026-08-14, surfaced directly by attempting to close OQ-4/OQ-14/OQ-10 for real — see `docs/architecture/phase_02.md` Δ3)* | Which KiCad version does the batch-tooling sandbox actually run? 7.0.11 (matching `medium.kicad_pcb`'s corpus version) has no `drc`/`erc` subcommand at all and cannot open `small.kicad_pcb`/`large.kicad_pcb` (both KiCad 9.0 format) — a real, confirmed hard blocker, not a hypothetical version-skew concern. | **This is now the load-bearing open question for the entire `kicad-cli` sandbox (Δ3), superseding OQ-4/OQ-9/OQ-14 as the thing to resolve first.** Blocks R-PCB-8, S2-3, and OQ-9's latency measurement (can't measure against `large` with a version that can't open it). | **Open.** Owner: Backend. Install a newer KiCad (8.x or later — verify what's actually available via `apt`/the vendor's own repo, don't assume 8.x specifically without checking) and re-run the OQ-4/OQ-14 checks against it before writing any Δ3 implementation code. The good news found alongside the bad: `pcb export`/`sch export netlist`/`sch export python-bom` *do* work on 7.0.11 against the corpus tier it can open, which is directly useful evidence for Phase 3 (OQ-13) and Phase 5 (R-MFG-1/R-MFG-3) regardless of how OQ-15 resolves. |
 
 ## 7. Non-Functional Requirements
 
@@ -189,7 +215,7 @@ The goal is retaining the option to swap the design engine later, without preten
 
 - `kicad-cli` parses untrusted user files in a C++ binary, server-side. It runs with no network, a read-only base filesystem, an ephemeral writable scratch, memory and CPU limits, a wall-clock timeout, and a non-root user. Treat every invocation as hostile input.
 - Upload hardening from Phase 1 architecture §7.1 extends to every file type accepted (a KiCad project directory has several).
-- Standard web hardening: CSRF, rate limiting, secure session cookies, no direct object references to storage paths.
+- Standard web hardening: CSRF, secure session cookies, no direct object references to storage paths. Rate limiting itself is R-ACC-8/architecture §Δ5's two-tier design, not generic middleware — batch-tooling requests specifically need a tighter limit than uploads/saves given their real cost.
 
 ## 8. Spikes (deliverables of this phase, not later ones)
 
@@ -217,7 +243,9 @@ new object-lifecycle protocol actually works), saves a revision, downloads the p
 it in desktop KiCad with no repair prompt. Round-trip tests pass for every new object type.
 `kicad-cli` runs DRC on a copy in the sandbox and returns a parsed report with at least one
 violation correctly mapped to a real UUID. Both spikes (§8) have reported, in writing, with cited
-evidence.
+evidence. **S2-7 passes**: a quota-exceeding upload/save is rejected before any bytes are written,
+and a rate-limited account's batch-tooling request gets a defined response, both verified against
+a real over-quota / over-limit attempt, not just code review (same discipline as S2-6).
 
 ## 10. Explicit Non-Goals (this phase)
 
