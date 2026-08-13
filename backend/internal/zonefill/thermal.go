@@ -24,12 +24,22 @@ import (
 // consecutive spokes.
 //
 // spokeCount must be >= 1. Each spoke's angular half-width is derived from
-// spokeWidth as a chord at radius padRadius (asin(spokeWidth/2/padRadius)),
-// matching KiCad's own convention of measuring spoke width where the spoke
-// meets the pad rather than at the outer gap boundary. If the requested
-// spoke width doesn't fit spokeCount evenly-spaced spokes without
-// overlapping, an error is returned rather than silently producing
+// spokeWidth as a chord at radius padRadius (asin(spokeWidth/2/padRadius)).
+// If the requested spoke width doesn't fit spokeCount evenly-spaced spokes
+// without overlapping, an error is returned rather than silently producing
 // self-intersecting wedges.
+//
+// Disclosed gap: measuring spoke width as a chord at padRadius (rather
+// than, say, at the outer gap boundary) is this package's own modeling
+// choice, not something verified against a real KiCad-computed thermal
+// fill — every thermally-relieved zone actually found in
+// testdata/boards/medium.kicad_pcb connects to rectangular SMD pads (which
+// this function doesn't model spokes for at all; see the ConnectThermal
+// fallback in fill.go), and every *circular* via found in the corpus sits
+// in a solid-connect (connect_pads "yes") zone, so no real file in this
+// corpus exercises this exact code path end to end. The 47-fragment
+// disjoint-hole *shape* this function reproduces is real and verified (see
+// the paragraph above); the specific spoke-width convention is not.
 func ThermalReliefHoles(center Point, padRadius, gap, spokeWidth float64, spokeCount int, spokeAngleDeg float64, arcSegments int) ([]Ring, error) {
 	if spokeCount < 1 {
 		return nil, fmt.Errorf("zonefill: thermal relief needs spokeCount >= 1, got %d", spokeCount)

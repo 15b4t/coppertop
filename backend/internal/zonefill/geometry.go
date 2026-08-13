@@ -261,24 +261,46 @@ func segmentsProperlyIntersect(p1, p2, p3, p4 Point) bool {
 		((d3 > epsilon && d4 < -epsilon) || (d3 < -epsilon && d4 > epsilon)) {
 		return true
 	}
-	// Collinear/touching cases: treat as intersecting only if the segments
-	// actually overlap in their bounding boxes and are (near) collinear,
-	// not merely sharing an isolated endpoint.
+	// Collinear cases: two segments that merely touch at one shared
+	// endpoint (e.g. two polygon edges radiating from a common vertex in
+	// different directions, or — the case that actually surfaced this —
+	// two rays from the same point in *exactly opposite* directions,
+	// which are collinear by construction, not near-collinear by
+	// accident) are not an intersection. Only report true if the
+	// collinear segments actually overlap along a positive length, not
+	// just at a point.
 	if math.Abs(d1) <= epsilon && math.Abs(d2) <= epsilon &&
 		math.Abs(d3) <= epsilon && math.Abs(d4) <= epsilon {
-		return onSegment(p3, p4, p1) || onSegment(p3, p4, p2) ||
-			onSegment(p1, p2, p3) || onSegment(p1, p2, p4)
+		return collinearOverlapLength(p1, p2, p3, p4) > epsilon
 	}
 	return false
 }
 
-// onSegment reports whether p lies strictly between a and b (all three
-// assumed collinear, or nearly so).
-func onSegment(a, b, p Point) bool {
-	minX, maxX := math.Min(a.X, b.X), math.Max(a.X, b.X)
-	minY, maxY := math.Min(a.Y, b.Y), math.Max(a.Y, b.Y)
-	return p.X >= minX-epsilon && p.X <= maxX+epsilon &&
-		p.Y >= minY-epsilon && p.Y <= maxY+epsilon
+// collinearOverlapLength returns the length of the overlap between two
+// (assumed collinear or near-collinear) segments p1-p2 and p3-p4, by
+// projecting p3 and p4 onto p1-p2's own parametrization and intersecting
+// the resulting interval with [0,1]. Returns 0 for segments that only
+// touch at a single point, or don't overlap at all.
+func collinearOverlapLength(p1, p2, p3, p4 Point) float64 {
+	dir := Point{p2.X - p1.X, p2.Y - p1.Y}
+	lenSq := dir.X*dir.X + dir.Y*dir.Y
+	if lenSq < epsilon*epsilon {
+		return 0
+	}
+	length := math.Sqrt(lenSq)
+	proj := func(p Point) float64 {
+		return ((p.X-p1.X)*dir.X + (p.Y-p1.Y)*dir.Y) / lenSq
+	}
+	t3, t4 := proj(p3), proj(p4)
+	if t3 > t4 {
+		t3, t4 = t4, t3
+	}
+	lo := math.Max(0, t3)
+	hi := math.Min(1, t4)
+	if hi <= lo {
+		return 0
+	}
+	return (hi - lo) * length
 }
 
 // Expand returns r offset outward by distance d — a Minkowski sum with a
