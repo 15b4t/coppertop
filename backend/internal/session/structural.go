@@ -1,0 +1,181 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+)
+
+// structuralOp is the inverse of a node insertion or removal (architecture
+// Δ1's object lifecycle protocol). Unlike the session_commands log (which
+// reconstructs equivalent state by replaying the original CREATE_*/
+// DELETE_OBJECT commands again with their originally-assigned identity,
+// §5.6), this holds a live *kicad.Node pointer -- valid only within this
+// process's lifetime, never serialized -- because the live undo/redo stack
+// never needs to survive a restart; replay rebuilds it fresh by
+// re-executing history from source.
+type structuralOp struct {
+	// insert is true if applying this op means re-inserting node (undoing
+	// a delete, or redoing a create); false means removing it (undoing a
+	// create, or redoing a delete).
+	insert bool
+	node   *kicad.Node
+	index  int // root.Children position to re-insert at; valid when insert is true
+}
+
+// NewUUID returns a fresh server-assigned identity for a CREATE_* action
+// (architecture Δ1). Thin wrapper so callers (internal/ws) don't need to
+// import internal/kicad directly, matching this package's existing
+// boundary (ws only ever talks to session, never kicad, elsewhere too).
+func NewUUID() string { return kicad.NewUUID() }
+
+// CreateSegmentParams is the client-facing (and replay-facing) shape for
+// CREATE_TRACE.
+type CreateSegmentParams struct {
+	StartX float64 `json:"start_x"`
+	StartY float64 `json:"start_y"`
+	EndX   float64 `json:"end_x"`
+	EndY   float64 `json:"end_y"`
+	Width  float64 `json:"width"`
+	Layer  string  `json:"layer"`
+	Net    int     `json:"net"`
+}
+
+// CreateSegment creates a new copper trace segment under identity (the
+// server-assigned UUID, architecture Δ1): the live caller generates a fresh
+// one via kicad.NewUUID(); replay instead passes the identity already
+// recorded in session_commands (target_uuid), so the reconstructed tree is
+// byte-identical to the original rather than inventing a new one.
+func (s *Session) CreateSegment(identity string, p CreateSegmentParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	style := kicad.DetectIdentityStyle(s.Doc.Root)
+	node := kicad.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, identity, style)
+	kicad.AppendChild(s.Doc.Root, node)
+	s.Index[identity] = node
+
+	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
+	s.redoStack = nil
+	s.DocVersion++
+	return nil
+}
+
+// CreateViaParams is the client-facing (and replay-facing) shape for
+// CREATE_VIA.
+type CreateViaParams struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Size   float64 `json:"size"`
+	Drill  float64 `json:"drill"`
+	Layer1 string  `json:"layer1"`
+	Layer2 string  `json:"layer2"`
+	Net    int     `json:"net"`
+}
+
+// CreateVia creates a new via under identity, same discipline as
+// CreateSegment.
+func (s *Session) CreateVia(identity string, p CreateViaParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	style := kicad.DetectIdentityStyle(s.Doc.Root)
+	node := kicad.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, identity, style)
+	kicad.AppendChild(s.Doc.Root, node)
+	s.Index[identity] = node
+
+	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
+	s.redoStack = nil
+	s.DocVersion++
+	return nil
+}
+
+// DeleteObject removes the node identified by targetUUID -- any of
+// footprint, segment, or via (architecture Δ1's generic delete; more types
+// join as CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land). Locked footprints
+// are refused, matching Phase 1's existing rule (architecture §5.5);
+// segment/via locking is not yet a verified file-format fact, so it isn't
+// checked for those types.
+func (s *Session) DeleteObject(targetUUID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	node, ok := s.Index[targetUUID]
+	if !ok {
+		return ErrUnknownTarget
+	}
+	if node.Head() == "footprint" && kicad.FootprintLocked(node) {
+		return ErrLocked
+	}
+
+	index, ok := kicad.RemoveChild(s.Doc.Root, node)
+	if !ok {
+		return ErrUnknownTarget
+	}
+	delete(s.Index, targetUUID)
+
+	s.undoStack = append(s.undoStack, undoEntry{targetUUID: targetUUID, structural: &structuralOp{insert: true, node: node, index: index}})
+	s.redoStack = nil
+	s.DocVersion++
+	return nil
+}
+
+// applyStructuralLocked applies entry.structural and returns its reverse
+// plus what to report: a CREATE_* action + params when the outcome is "a
+// node now exists" (redo of a create, or undo of a delete), DELETE_OBJECT
+// when the outcome is "a node is now gone" (undo of a create, or redo of a
+// delete) -- deliberately based on what actually happened, not on the
+// original command's name, the same way restorePositionCommand still
+// reports ActionMoveComponent for an undo (§6.5's existing convention).
+// Must be called with s.mu held.
+func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, action, targetUUID string, params json.RawMessage, err error) {
+	st := entry.structural
+	if st.insert {
+		kicad.InsertChildAt(s.Doc.Root, st.node, st.index)
+		s.Index[entry.targetUUID] = st.node
+		s.DocVersion++
+
+		action, params, err = createActionAndParams(st.node)
+		if err != nil {
+			return undoEntry{}, "", "", nil, err
+		}
+		return undoEntry{targetUUID: entry.targetUUID, structural: &structuralOp{insert: false, node: st.node}},
+			action, entry.targetUUID, params, nil
+	}
+
+	index, ok := kicad.RemoveChild(s.Doc.Root, st.node)
+	if !ok {
+		return undoEntry{}, "", "", nil, ErrUnknownTarget
+	}
+	delete(s.Index, entry.targetUUID)
+	s.DocVersion++
+
+	return undoEntry{targetUUID: entry.targetUUID, structural: &structuralOp{insert: true, node: st.node, index: index}},
+		ActionDeleteObject, entry.targetUUID, json.RawMessage("{}"), nil
+}
+
+// createActionAndParams reports a re-inserted node the same way its
+// original CREATE_* request would have, so a client's ACK/PATCH for "this
+// node exists again" looks identical whether it arrived via a fresh
+// CREATE_TRACE/CREATE_VIA or via an undo-of-delete/redo-of-create.
+func createActionAndParams(node *kicad.Node) (action string, params json.RawMessage, err error) {
+	switch node.Head() {
+	case "segment":
+		startX, startY, endX, endY, width, layer, net, err := kicad.SegmentFields(node)
+		if err != nil {
+			return "", nil, err
+		}
+		b, err := json.Marshal(CreateSegmentParams{StartX: startX, StartY: startY, EndX: endX, EndY: endY, Width: width, Layer: layer, Net: net})
+		return ActionCreateTrace, b, err
+	case "via":
+		x, y, size, drill, l1, l2, net, err := kicad.ViaFields(node)
+		if err != nil {
+			return "", nil, err
+		}
+		b, err := json.Marshal(CreateViaParams{X: x, Y: y, Size: size, Drill: drill, Layer1: l1, Layer2: l2, Net: net})
+		return ActionCreateVia, b, err
+	default:
+		return "", nil, fmt.Errorf("session: unsupported node kind %q for structural re-insertion", node.Head())
+	}
+}

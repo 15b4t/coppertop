@@ -12,6 +12,16 @@ const (
 	ActionFlipComponent   Action = "FLIP_COMPONENT"
 	ActionUndo            Action = "UNDO"
 	ActionRedo            Action = "REDO"
+
+	// ActionCreateTrace/ActionCreateVia/ActionDeleteObject are Phase 2's
+	// object lifecycle protocol (architecture Δ1): CREATE_TRACE/CREATE_VIA
+	// carry no target_uuid on the request (the server assigns one and
+	// reports it back in ACK's target_uuid); DELETE_OBJECT targets any
+	// indexed object type by UUID, generically, like MOVE/ROTATE/FLIP but
+	// with no type-specific parameters.
+	ActionCreateTrace  Action = "CREATE_TRACE"
+	ActionCreateVia    Action = "CREATE_VIA"
+	ActionDeleteObject Action = "DELETE_OBJECT"
 )
 
 // Envelope is every client -> server command frame (§6.5). Every mutation
@@ -35,6 +45,33 @@ type MoveComponentParams struct {
 // RotateComponentParams is Envelope.Parameters for ActionRotateComponent.
 type RotateComponentParams struct {
 	Angle float64 `json:"angle"`
+}
+
+// CreateTraceParams is Envelope.Parameters for ActionCreateTrace. Mirrors
+// session.CreateSegmentParams's field shape/JSON tags exactly -- this type
+// exists separately only so internal/ws doesn't need to import
+// internal/session's params type for wire decoding (matching this
+// package's existing pattern of not importing session's Command types
+// either).
+type CreateTraceParams struct {
+	StartX float64 `json:"start_x"`
+	StartY float64 `json:"start_y"`
+	EndX   float64 `json:"end_x"`
+	EndY   float64 `json:"end_y"`
+	Width  float64 `json:"width"`
+	Layer  string  `json:"layer"`
+	Net    int     `json:"net"`
+}
+
+// CreateViaParams is Envelope.Parameters for ActionCreateVia.
+type CreateViaParams struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Size   float64 `json:"size"`
+	Drill  float64 `json:"drill"`
+	Layer1 string  `json:"layer1"`
+	Layer2 string  `json:"layer2"`
+	Net    int     `json:"net"`
 }
 
 // NackReason is the closed set of NACK reasons (§6.6). Every value must have

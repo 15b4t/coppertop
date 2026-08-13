@@ -1,0 +1,146 @@
+package kicad
+
+import (
+	"crypto/rand"
+	"fmt"
+	"strconv"
+)
+
+// NewUUID returns a fresh random RFC 4122 v4 UUID, lowercase hex,
+// hyphenated -- the same shape real corpus files use for both (uuid "...")
+// and (tstamp ...) identity values.
+func NewUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10xx
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// IdentityStyle describes how a document expresses a node's identity --
+// detected from a real existing node (DetectIdentityStyle), never assumed,
+// so a newly created node matches its own document's convention rather
+// than guessing KiCad-9's shape onto a KiCad-7 file or vice versa.
+type IdentityStyle struct {
+	FieldName string // "uuid" or "tstamp"
+	Quoted    bool
+}
+
+// DetectIdentityStyle inspects root's existing indexed nodes (footprint,
+// segment, via) to determine which identity convention this document uses.
+// Falls back to quoted "uuid" (KiCad 9's convention) only if the document
+// has no indexed node at all to check -- an edge case (a brand-new or
+// completely empty board), not the common path.
+func DetectIdentityStyle(root *Node) IdentityStyle {
+	for _, c := range root.Children {
+		if c.Kind != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
+			continue
+		}
+		if idNode := c.Child("uuid"); idNode != nil && len(idNode.Children) >= 2 {
+			return IdentityStyle{FieldName: "uuid", Quoted: isQuotedRaw(idNode.Children[1].Raw)}
+		}
+		if idNode := c.Child("tstamp"); idNode != nil && len(idNode.Children) >= 2 {
+			return IdentityStyle{FieldName: "tstamp", Quoted: isQuotedRaw(idNode.Children[1].Raw)}
+		}
+	}
+	return IdentityStyle{FieldName: "uuid", Quoted: true}
+}
+
+func isQuotedRaw(raw string) bool {
+	return len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"'
+}
+
+// identityChild builds the (uuid "...") or (tstamp ...) node for a newly
+// created object, matching style.
+func identityChild(style IdentityStyle, identity string) *Node {
+	raw := identity
+	if style.Quoted {
+		raw = `"` + identity + `"`
+	}
+	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: style.FieldName},
+		{Kind: KindAtom, Raw: raw, Leading: " "},
+	}}
+}
+
+// xyPair builds a two-number child list like (start X Y) or (at X Y).
+func xyPair(head string, x, y float64) *Node {
+	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: head},
+		{Kind: KindAtom, Raw: formatNumber(x), Leading: " "},
+		{Kind: KindAtom, Raw: formatNumber(y), Leading: " "},
+	}}
+}
+
+// singleValue builds a one-value child list like (width W) or (net N).
+// value is used verbatim (already formatted/quoted by the caller).
+func singleValue(head, value string) *Node {
+	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: head},
+		{Kind: KindAtom, Raw: value, Leading: " "},
+	}}
+}
+
+// layersPair builds a (layers "L1" "L2") child list, as used by via nodes.
+func layersPair(layer1, layer2 string) *Node {
+	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: "layers"},
+		{Kind: KindAtom, Raw: `"` + layer1 + `"`, Leading: " "},
+		{Kind: KindAtom, Raw: `"` + layer2 + `"`, Leading: " "},
+	}}
+}
+
+// NewSegment constructs a new (segment ...) node, matching the real,
+// verified shape of a copper trace segment (backend/testdata/boards/
+// SOURCES.md, medium.kicad_pcb): "(segment (start X Y) (end X Y) (width W)
+// (layer L) (net N) (tstamp|uuid ID))", single-line -- this platform's own
+// consistent format for newly-created nodes (architecture Δ1: R-DAT-3 only
+// requires this platform's own consecutive-revision diffs stay minimal, not
+// that new nodes match KiCad's own multi-line pretty-printing convention).
+// identity is the server-assigned UUID (Δ1); style comes from
+// DetectIdentityStyle.
+func NewSegment(startX, startY, endX, endY, width float64, layer string, net int, identity string, style IdentityStyle) *Node {
+	return &Node{Kind: KindList, Children: []*Node{
+		{Kind: KindAtom, Raw: "segment"},
+		xyPair("start", startX, startY),
+		xyPair("end", endX, endY),
+		singleValue("width", formatNumber(width)),
+		singleValue("layer", `"`+layer+`"`),
+		singleValue("net", strconv.Itoa(net)),
+		identityChild(style, identity),
+	}}
+}
+
+// NewVia constructs a new (via ...) node, matching the real, verified shape
+// (medium.kicad_pcb): "(via (at X Y) (size S) (drill D) (layers "F.Cu"
+// "B.Cu") (net N) (tstamp|uuid ID))".
+func NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity string, style IdentityStyle) *Node {
+	return &Node{Kind: KindList, Children: []*Node{
+		{Kind: KindAtom, Raw: "via"},
+		xyPair("at", x, y),
+		singleValue("size", formatNumber(size)),
+		singleValue("drill", formatNumber(drill)),
+		layersPair(layer1, layer2),
+		singleValue("net", strconv.Itoa(net)),
+		identityChild(style, identity),
+	}}
+}
+
+// AppendChild appends child as root's new last child, matching root's own
+// existing per-child indentation convention (copied from the current last
+// child's Leading, since KiCad's own top-level children are consistently
+// indented the same way) rather than a hardcoded guess. root.Trailing (the
+// whitespace between the last child and root's own closing paren) is
+// untouched -- it already correctly represents that gap regardless of which
+// node is last, so nothing about it needs to change (see serializer.go:
+// Leading+content for each child is written before Trailing, so this is the
+// entire edit). Falls back to "\n  " only for the degenerate case of a
+// board with zero indexed... zero children at all.
+func AppendChild(root, child *Node) {
+	if len(root.Children) > 0 {
+		child.Leading = root.Children[len(root.Children)-1].Leading
+	} else {
+		child.Leading = "\n  "
+	}
+	root.Children = append(root.Children, child)
+}

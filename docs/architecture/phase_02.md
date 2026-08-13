@@ -19,6 +19,23 @@ a real invocation or a real file does not get guessed into a spec.
 
 ## Δ1. Object Lifecycle Protocol
 
+**Partially implemented, 2026-08-13.** `CREATE_TRACE`, `CREATE_VIA`, and `DELETE_OBJECT` are built,
+tested, and wired end to end (`internal/kicad/create.go`+`delete.go`+`read.go`,
+`internal/session/structural.go`, `internal/ws/router.go`), including undo/redo across creation and
+crash-recovery replay reconstructing the exact server-assigned UUID
+(`TestT6RecoveryReplayRestoresCreateAndDelete`). **Not yet built**: `CREATE_FOOTPRINT` (needs the
+hosted footprint library, R-LIB-1, not built yet), `CREATE_ZONE` (needs the in-house fill algorithm,
+OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, and `EDIT_OBJECT` (deferred to whichever phase-2 PCB-editing
+work first needs a concrete field to edit, e.g. tier-1 trace/via editing — matching this section's
+own framing that EDIT_OBJECT "doesn't need per-type parameter shapes" once there's something real to
+edit). One real finding that changed this section's own insertion-order proposal: real corpus data
+(medium.kicad_pcb) shows segment/via nodes are **not** grouped into one contiguous run each — they're
+interleaved throughout the file (by net/history, not by type). "Append to the end of that object
+type's contiguous run" doesn't apply cleanly when no such single run exists, so the actual rule
+implemented is simpler and still satisfies R-DAT-3: every new top-level node is appended as the last
+child of the whole `kicad_pcb` list, full stop (`kicad.AppendChild`) — still this platform's own
+single, consistent, self-diff-minimal rule, just not partitioned by type.
+
 Phase 1's protocol (architecture §6.4-§6.5) has exactly three mutation actions, each targeting an
 *existing* object by UUID, with no notion of an object appearing or disappearing. This phase's
 single largest architectural change is generalizing that to arbitrary create/delete/edit.

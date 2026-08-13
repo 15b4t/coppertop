@@ -318,8 +318,16 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 // dispatches on the logged action to decide whether to call Session.Apply
 // or Session.Undo/Redo, and logging "MOVE_COMPONENT" instead of "UNDO"
 // would silently corrupt the undo/redo stacks on recovery replay (T-6).
+//
+// CREATE_TRACE/CREATE_VIA are a third shape (architecture Δ1): the request
+// carries no target_uuid (the client doesn't know it yet), so a fresh one
+// is server-assigned here and reported back two ways -- in resolved's
+// TargetUUID (ACK/PATCH, so clients learn it) and in logTargetUUID (the
+// session_commands row), so replay reconstructs the identical UUID instead
+// of inventing a new one each time the log is replayed.
 func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, error) {
 	resolved := env
+	logTargetUUID := env.TargetUUID
 	switch env.Action {
 	case ActionUndo:
 		targetUUID, action, params, err := r.sess.Undo()
@@ -353,6 +361,36 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := r.sess.Apply(env.TargetUUID, session.FlipCommand{}); err != nil {
 			return Envelope{}, err
 		}
+	case ActionCreateTrace:
+		var p CreateTraceParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateSegment(newUUID, session.CreateSegmentParams{
+			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer, Net: p.Net,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
+	case ActionCreateVia:
+		var p CreateViaParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateVia(newUUID, session.CreateViaParams{
+			X: p.X, Y: p.Y, Size: p.Size, Drill: p.Drill, Layer1: p.Layer1, Layer2: p.Layer2, Net: p.Net,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
+	case ActionDeleteObject:
+		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
+			return Envelope{}, err
+		}
 	default:
 		return Envelope{}, errInvalidParams
 	}
@@ -361,7 +399,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), env.TargetUUID, params, r.sess.DocVersion); err != nil {
+	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion); err != nil {
 		return Envelope{}, err
 	}
 	return resolved, nil

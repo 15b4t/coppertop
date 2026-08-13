@@ -9,35 +9,80 @@ import "strings"
 type Index map[string]*Node
 
 // BuildIndex walks root (a parsed kicad_pcb list) and indexes every
-// footprint by its identity value. Verified against real corpus files
-// (backend/testdata/boards/SOURCES.md): KiCad 9.0 writes a footprint's
-// identity as (uuid "..."), quoted; KiCad 7 has no (uuid ...) node at all
-// and instead identifies the footprint with (tstamp ...), bare/unquoted.
-// Both are checked, uuid first.
+// footprint by its identity value. Built once during ingest so mutation
+// lookup is O(1); ref is never used as a key, since reference designators
+// are not unique (REF**, duplicates are legal). Footprint-only: Phase 1's
+// MOVE/ROTATE/FLIP are only ever valid against a footprint, and existing
+// code (e.g. Flip's own corpus tests) assumes every entry in this index is
+// one. Phase 2's broader object lifecycle protocol (architecture Δ1), which
+// needs to reach segment/via/etc. by UUID too, uses BuildFullIndex instead.
 func BuildIndex(root *Node) Index {
 	idx := make(Index)
 	for _, c := range root.Children {
 		if c.Kind != KindList || c.Head() != "footprint" {
 			continue
 		}
-		if id := FootprintUUID(c); id != "" {
+		if id := NodeIdentity(c); id != "" {
 			idx[id] = c
 		}
 	}
 	return idx
 }
 
-// FootprintUUID returns a single footprint node's identity value, or "" if
-// it has none. See BuildIndex's doc comment for the uuid/tstamp fallback.
-func FootprintUUID(footprint *Node) string {
-	idNode := footprint.Child("uuid")
+// fullyIndexedTopLevelKinds are the top-level node types Phase 2's object
+// lifecycle protocol (architecture Δ1) can target by UUID via
+// BuildFullIndex. Confirmed against real corpus files that segment/via
+// carry the same identity-field convention as footprint (backend/testdata/
+// boards/SOURCES.md): (uuid "...") quoted on KiCad 9.0, (tstamp ...) bare on
+// KiCad 7. zone/gr_text/gr_line etc. are not yet indexed -- added when
+// CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land.
+var fullyIndexedTopLevelKinds = map[string]bool{
+	"footprint": true,
+	"segment":   true,
+	"via":       true,
+}
+
+// BuildFullIndex is BuildIndex extended to every object type the object
+// lifecycle protocol (architecture Δ1) can create/delete/edit, not just
+// footprints. Session uses this (not BuildIndex) for its own Index field,
+// since DELETE_OBJECT/EDIT_OBJECT must be able to target any of them, while
+// MOVE_COMPONENT/ROTATE_COMPONENT/FLIP_COMPONENT still separately verify
+// their target is actually a footprint before proceeding (a via has its own
+// (at ...) node too, so without that check a MOVE_COMPONENT sent against a
+// via's UUID would silently succeed at the wrong semantic).
+func BuildFullIndex(root *Node) Index {
+	idx := make(Index)
+	for _, c := range root.Children {
+		if c.Kind != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
+			continue
+		}
+		if id := NodeIdentity(c); id != "" {
+			idx[id] = c
+		}
+	}
+	return idx
+}
+
+// NodeIdentity returns a top-level node's identity value (its (uuid ...) or
+// (tstamp ...) child), or "" if it has neither. Generalizes FootprintUUID's
+// original uuid/tstamp fallback to any indexed node type, since segment and
+// via nodes use the identical convention.
+func NodeIdentity(n *Node) string {
+	idNode := n.Child("uuid")
 	if idNode == nil {
-		idNode = footprint.Child("tstamp")
+		idNode = n.Child("tstamp")
 	}
 	if idNode == nil || len(idNode.Children) < 2 {
 		return ""
 	}
 	return atomValue(idNode.Children[1])
+}
+
+// FootprintUUID returns a single footprint node's identity value, or "" if
+// it has none. Kept as its own name (internal/view reads it specifically
+// for footprint metadata) but is now just NodeIdentity under the hood.
+func FootprintUUID(footprint *Node) string {
+	return NodeIdentity(footprint)
 }
 
 // FootprintLocked reports whether a footprint's own (locked) attribute is

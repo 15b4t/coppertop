@@ -45,6 +45,24 @@ func replayOne(s *Session, e ReplayEntry) error {
 		return s.Apply(e.TargetUUID, RotateCommand{Angle: p.Angle})
 	case ActionFlipComponent:
 		return s.Apply(e.TargetUUID, FlipCommand{})
+	case ActionCreateTrace:
+		// e.TargetUUID is the server-assigned identity already recorded at
+		// the time this was first applied (architecture Δ1) -- replay
+		// reuses it rather than generating a fresh one, so the
+		// reconstructed tree is byte-identical to the original.
+		var p CreateSegmentParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.CreateSegment(e.TargetUUID, p)
+	case ActionCreateVia:
+		var p CreateViaParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.CreateVia(e.TargetUUID, p)
+	case ActionDeleteObject:
+		return s.DeleteObject(e.TargetUUID)
 	case ActionUndo:
 		_, _, _, err := s.Undo()
 		return err

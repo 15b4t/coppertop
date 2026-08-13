@@ -7,13 +7,19 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
 
-// undoEntry pairs an inverse command with the footprint it targets. The
-// spec's §5.1 pseudocode types the stacks as []Command, but a Command alone
-// can't identify which footprint to apply itself to, so each stack entry
-// carries the target UUID alongside the command.
+// undoEntry is one entry on the undo/redo stack. Exactly one of cmd or
+// structural is set: cmd is Phase 1's original atom-level edit against an
+// existing footprint (MOVE/ROTATE/FLIP) -- the spec's §5.1 pseudocode types
+// the stacks as []Command, but a Command alone can't identify which
+// footprint to apply itself to, so each entry also carries the target
+// UUID; structural is Phase 2's node insertion/removal (CREATE_TRACE/
+// CREATE_VIA/DELETE_OBJECT, architecture Δ1), a fundamentally different
+// shape of inverse since it changes the tree's shape rather than an
+// existing node's field values (see structural.go).
 type undoEntry struct {
 	targetUUID string
 	cmd        Command
+	structural *structuralOp
 }
 
 // Session is the authoritative per-project state: the parsed document, the
@@ -32,13 +38,15 @@ type Session struct {
 }
 
 // New builds a Session from a freshly parsed document, indexing every
-// footprint by UUID (§5.3).
+// footprint, segment, and via by UUID (§5.3; architecture Δ1 extends the
+// index beyond footprints for the object lifecycle protocol's generic
+// DELETE_OBJECT/EDIT_OBJECT).
 func New(id, projectID string, doc *kicad.Document) *Session {
 	return &Session{
 		ID:        id,
 		ProjectID: projectID,
 		Doc:       doc,
-		Index:     kicad.BuildIndex(doc.Root),
+		Index:     kicad.BuildFullIndex(doc.Root),
 	}
 }
 
@@ -53,16 +61,19 @@ func (s *Session) Snapshot() (serialized string, docVersion uint64) {
 	return kicad.Serialize(s.Doc), s.DocVersion
 }
 
-// Apply validates the target exists and isn't locked, applies cmd, and
-// advances doc_version (§5.5). It does not append to session_commands or
-// send ACK -- the caller must do the log write before acknowledging, per
-// the fixed mutation order.
+// Apply validates the target exists, is actually a footprint (MOVE/ROTATE/
+// FLIP are only ever valid against one -- a via also has its own (at ...)
+// node, so without this check a MOVE_COMPONENT sent against a via's UUID
+// would silently succeed at the wrong semantic, architecture Δ1), and isn't
+// locked, applies cmd, and advances doc_version (§5.5). It does not append
+// to session_commands or send ACK -- the caller must do the log write
+// before acknowledging, per the fixed mutation order.
 func (s *Session) Apply(targetUUID string, cmd Command) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	footprint, ok := s.Index[targetUUID]
-	if !ok {
+	if !ok || footprint.Head() != "footprint" {
 		return ErrUnknownTarget
 	}
 	if kicad.FootprintLocked(footprint) {
@@ -80,14 +91,15 @@ func (s *Session) Apply(targetUUID string, cmd Command) error {
 	return nil
 }
 
-// Undo applies the most recent inverse command, moving it to the redo
-// stack, and advances doc_version. Unlike Apply (a client-initiated
-// mutation, whose action/target/params the client already knows because it
-// sent them), the caller has no way to know what UNDO actually changed
-// without being told -- action and params report the resulting state
-// (e.g. undoing a move reports ActionMoveComponent with the restored x/y)
-// so the caller can build a real ACK/PATCH instead of an empty one the
-// client can't act on.
+// Undo applies the most recent inverse entry (whichever kind it is; see
+// undoEntry), moving it to the redo stack, and advances doc_version.
+// Unlike Apply (a client-initiated mutation, whose action/target/params the
+// client already knows because it sent them), the caller has no way to
+// know what UNDO actually changed without being told -- action and params
+// report the resulting state (e.g. undoing a move reports
+// ActionMoveComponent with the restored x/y; undoing a create reports
+// ActionDeleteObject) so the caller can build a real ACK/PATCH instead of
+// an empty one the client can't act on.
 func (s *Session) Undo() (targetUUID, action string, params json.RawMessage, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -97,28 +109,16 @@ func (s *Session) Undo() (targetUUID, action string, params json.RawMessage, err
 	}
 	entry := s.undoStack[len(s.undoStack)-1]
 
-	footprint, ok := s.Index[entry.targetUUID]
-	if !ok {
-		return "", "", nil, ErrUnknownTarget
-	}
-	redoCmd, err := entry.cmd.Apply(footprint)
+	reverse, action, targetUUID, params, err := s.applyEntryLocked(entry)
 	if err != nil {
 		return "", "", nil, err
 	}
-
 	s.undoStack = s.undoStack[:len(s.undoStack)-1]
-	s.redoStack = append(s.redoStack, undoEntry{targetUUID: entry.targetUUID, cmd: redoCmd})
-	s.DocVersion++
-
-	action = entry.cmd.ActionName()
-	params, err = resultParams(action, footprint)
-	if err != nil {
-		return "", "", nil, err
-	}
-	return entry.targetUUID, action, params, nil
+	s.redoStack = append(s.redoStack, reverse)
+	return targetUUID, action, params, nil
 }
 
-// Redo re-applies the most recently undone command, moving it back to the
+// Redo re-applies the most recently undone entry, moving it back to the
 // undo stack, and advances doc_version. Same reporting rationale as Undo.
 func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err error) {
 	s.mu.Lock()
@@ -129,25 +129,39 @@ func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err
 	}
 	entry := s.redoStack[len(s.redoStack)-1]
 
-	footprint, ok := s.Index[entry.targetUUID]
-	if !ok {
-		return "", "", nil, ErrUnknownTarget
-	}
-	undoCmd, err := entry.cmd.Apply(footprint)
+	reverse, action, targetUUID, params, err := s.applyEntryLocked(entry)
 	if err != nil {
 		return "", "", nil, err
 	}
-
 	s.redoStack = s.redoStack[:len(s.redoStack)-1]
-	s.undoStack = append(s.undoStack, undoEntry{targetUUID: entry.targetUUID, cmd: undoCmd})
+	s.undoStack = append(s.undoStack, reverse)
+	return targetUUID, action, params, nil
+}
+
+// applyEntryLocked applies entry and returns the entry that would reverse
+// THIS application (so Undo and Redo can share this), plus what to report.
+// Must be called with s.mu already held.
+func (s *Session) applyEntryLocked(entry undoEntry) (reverse undoEntry, action, targetUUID string, params json.RawMessage, err error) {
+	if entry.structural != nil {
+		return s.applyStructuralLocked(entry)
+	}
+
+	footprint, ok := s.Index[entry.targetUUID]
+	if !ok {
+		return undoEntry{}, "", "", nil, ErrUnknownTarget
+	}
+	redoCmd, err := entry.cmd.Apply(footprint)
+	if err != nil {
+		return undoEntry{}, "", "", nil, err
+	}
 	s.DocVersion++
 
 	action = entry.cmd.ActionName()
 	params, err = resultParams(action, footprint)
 	if err != nil {
-		return "", "", nil, err
+		return undoEntry{}, "", "", nil, err
 	}
-	return entry.targetUUID, action, params, nil
+	return undoEntry{targetUUID: entry.targetUUID, cmd: redoCmd}, action, entry.targetUUID, params, nil
 }
 
 // resultParams reads a footprint's CURRENT state into the same parameter

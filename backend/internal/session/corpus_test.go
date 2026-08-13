@@ -40,14 +40,16 @@ func TestT2MutationDiffScoping(t *testing.T) {
 			}
 			s := New("t2", "t2", doc)
 
-			// Locked footprints are legitimately unmutatable (Session.Apply
-			// rejects them, see TestApplyLockedFootprintRejected) and real
-			// corpus boards have some -- excluded from the candidate pool so
-			// this test's random picks always land on a footprint MOVE/ROTATE
-			// can actually apply to.
+			// s.Index now covers footprint/segment/via (architecture Δ1's
+			// BuildFullIndex), but MOVE/ROTATE only ever apply to a
+			// footprint -- and locked footprints are legitimately
+			// unmutatable (Session.Apply rejects them, see
+			// TestApplyLockedFootprintRejected) -- both excluded from the
+			// candidate pool so this test's random picks always land on a
+			// footprint MOVE/ROTATE can actually apply to.
 			uuids := make([]string, 0, len(s.Index))
 			for u, fp := range s.Index {
-				if kicad.FootprintLocked(fp) {
+				if fp.Head() != "footprint" || kicad.FootprintLocked(fp) {
 					continue
 				}
 				uuids = append(uuids, u)

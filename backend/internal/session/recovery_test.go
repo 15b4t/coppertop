@@ -122,3 +122,112 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 		t.Errorf("recovered AST differs from live AST:\n  want: %q\n  got:  %q", want, got)
 	}
 }
+
+// TestT6RecoveryReplayRestoresCreateAndDelete extends T-6 to architecture
+// Δ1's object lifecycle protocol: the server-assigned UUID a CREATE_TRACE
+// produces must be exactly reconstructed on replay (from the target_uuid
+// column, not re-generated), and an UNDO of a create must replay back to
+// "the node is gone" correctly too.
+func TestT6RecoveryReplayRestoresCreateAndDelete(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping Postgres-backed recovery test")
+	}
+	ctx := context.Background()
+
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var projectID string
+	err = pool.QueryRow(ctx, `
+		INSERT INTO projects (name, source_uri, kicad_version, generator)
+		VALUES ('t6-lifecycle-test', 'file:///dev/null', '20241229', 'pcbnew')
+		RETURNING id
+	`).Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert test project: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+	})
+
+	log := store.NewCommandLog(pool)
+	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
+
+	liveDoc, err := kicad.Parse(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := New("live", projectID, liveDoc)
+
+	var seq uint64
+	appendLog := func(action, target string, params json.RawMessage) {
+		t.Helper()
+		seq++
+		if err := log.Append(ctx, projectID, seq, action, target, params, live.DocVersion); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+	}
+
+	segID := kicad.NewUUID()
+	segParams := mustJSON(t, CreateSegmentParams{StartX: 1, StartY: 2, EndX: 3, EndY: 4, Width: 0.25, Layer: "F.Cu", Net: 1})
+	if err := live.CreateSegment(segID, CreateSegmentParams{StartX: 1, StartY: 2, EndX: 3, EndY: 4, Width: 0.25, Layer: "F.Cu", Net: 1}); err != nil {
+		t.Fatalf("CreateSegment: %v", err)
+	}
+	appendLog(ActionCreateTrace, segID, segParams)
+
+	viaID := kicad.NewUUID()
+	viaParams := mustJSON(t, CreateViaParams{X: 5, Y: 6, Size: 0.6, Drill: 0.3, Layer1: "F.Cu", Layer2: "B.Cu", Net: 1})
+	if err := live.CreateVia(viaID, CreateViaParams{X: 5, Y: 6, Size: 0.6, Drill: 0.3, Layer1: "F.Cu", Layer2: "B.Cu", Net: 1}); err != nil {
+		t.Fatalf("CreateVia: %v", err)
+	}
+	appendLog(ActionCreateVia, viaID, viaParams)
+
+	if err := live.DeleteObject(segID); err != nil {
+		t.Fatalf("DeleteObject: %v", err)
+	}
+	appendLog(ActionDeleteObject, segID, json.RawMessage("{}"))
+
+	// UNDO the delete (segment comes back), logged the same way the real
+	// router logs UNDO: original action name, no target_uuid, no params --
+	// replay must reconstruct the segment's re-insertion via the session's
+	// own undo stack, not from anything stored in this log entry.
+	if _, _, _, err := live.Undo(); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	appendLog(ActionUndo, "", json.RawMessage("{}"))
+
+	recoveredDoc, err := kicad.Parse(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered := New("recovered", projectID, recoveredDoc)
+
+	logged, err := log.Fetch(ctx, projectID)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	entries := make([]ReplayEntry, len(logged))
+	for i, lc := range logged {
+		entries[i] = ReplayEntry{Action: lc.Action, TargetUUID: lc.TargetUUID, Params: lc.Params}
+	}
+	if err := Replay(recovered, entries); err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+
+	if recovered.DocVersion != live.DocVersion {
+		t.Errorf("recovered DocVersion = %d, want %d (live)", recovered.DocVersion, live.DocVersion)
+	}
+	if _, ok := recovered.Index[segID]; !ok {
+		t.Error("recovered session does not have the segment re-inserted by undo")
+	}
+	if _, ok := recovered.Index[viaID]; !ok {
+		t.Error("recovered session does not have the via")
+	}
+	if got, want := kicad.Serialize(recovered.Doc), kicad.Serialize(live.Doc); got != want {
+		t.Errorf("recovered AST differs from live AST:\n  want: %q\n  got:  %q", want, got)
+	}
+}
