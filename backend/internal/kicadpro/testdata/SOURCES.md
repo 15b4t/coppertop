@@ -11,6 +11,16 @@ of using real vendor example files for local test verification.
 - `electric.kicad_pro`: `/usr/share/kicad/demos/electric/electric.kicad_pro`
 - `arduino_uno.kicad_pro`: `/usr/share/kicad/template/Arduino_Uno/Arduino_Uno.kicad_pro`
 - `pspice.kicad_pro`: `/usr/share/kicad/demos/simulation/pspice/pspice.kicad_pro`
+- `blank_project.kicad_pro`: `/usr/share/kicad/template/kicad.kicad_pro` (owned by the `kicad`
+  Debian package per `dpkg -S`, not `kicad-templates` — this is the literal file KiCad's own "New
+  Project" wizard seeds an empty project directory from: `net_settings.classes` is `[]`, no net
+  class exists until pcbnew or this platform's own net-class editor adds one). This package embeds
+  it (via `go:embed`, see `blank.go`) as the real, verified starting point for a project uploaded
+  as a bare `.kicad_pcb` with no accompanying `.kicad_pro` — rather than fabricating plausible
+  "Default" net-class numbers no source file actually attests to (real corpus check, `2026-08-14`:
+  18 distinct real "Default" class value-sets found across the installed demos/templates, e.g.
+  `track_width` ranging 0.2–0.635mm — confirming these are per-project user/tool state, not a fixed
+  compiled-in constant safe to copy in as a stand-in).
 
 License: GPL-3+ (KiCad project, `Source: https://gitlab.com/kicad/code/kicad.git`,
 per `/usr/share/doc/kicad-demos/copyright`).

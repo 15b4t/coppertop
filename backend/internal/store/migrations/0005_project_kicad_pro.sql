@@ -1,0 +1,22 @@
+-- Phase 2 architecture Δ2's promised follow-up: the first real step of the
+-- multi-file project-directory model (.kicad_pro/.kicad_sch/.kicad_pcb),
+-- narrowly scoped to what's needed to unblock net-class/design-rules
+-- editing (docs/plan/phase_02.md §4.2). pro_uri mirrors source_uri's own
+-- shape (a content-addressed blob key, store.BlobKey/ParseBlobKey), nullable
+-- because most projects today were uploaded as a bare .kicad_pcb with no
+-- accompanying .kicad_pro at all -- NULL means "not yet associated", not
+-- "empty file". pro_bytes mirrors source_bytes's role: recorded at write
+-- time so a project delete can release exactly the right quota bytes
+-- without re-reading the blob.
+--
+-- Deliberately NOT revisioned (no file_role='pro' row in `revisions` yet):
+-- net-class edits overwrite the account's one current .kicad_pro blob
+-- directly, the same way a project's source_uri is a single current
+-- pointer. This means R-DAT-5's "zip of the real project directory at any
+-- revision" does not yet include .kicad_pro history -- a disclosed,
+-- narrower scope than the full multi-file model architecture Δ2 sketched,
+-- chosen because the full per-revision pairing is real, separate scope
+-- (which revision of the .kicad_pcb was a given .kicad_pro state
+-- associated with) that isn't required to make net-class editing work.
+ALTER TABLE projects ADD COLUMN pro_uri TEXT;
+ALTER TABLE projects ADD COLUMN pro_bytes BIGINT NOT NULL DEFAULT 0;

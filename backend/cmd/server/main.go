@@ -100,6 +100,13 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
 	mux.HandleFunc("GET /api/projects/{id}/export/svg", handleExportSVG(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/drc", handleDRC(sandbox, pool, registry, authSvc, limits))
+	mux.HandleFunc("GET /api/projects/{id}/net-classes", handleGetNetClasses(pool, blobStore, authSvc))
+	mux.HandleFunc("POST /api/projects/{id}/net-classes", handleCreateNetClass(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("PATCH /api/projects/{id}/net-classes/{name}", handleEditNetClass(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("DELETE /api/projects/{id}/net-classes/{name}", handleDeleteNetClass(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/net-class-patterns", handleCreateNetClassPattern(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("DELETE /api/projects/{id}/net-class-patterns/{index}", handleDeleteNetClassPattern(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("PUT /api/projects/{id}/design-rule-presets", handleSetDesignRulePresets(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})

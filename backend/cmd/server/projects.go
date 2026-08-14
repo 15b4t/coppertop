@@ -169,9 +169,11 @@ func handleDeleteProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limits 
 
 		var sourceURI string
 		var sourceBytes int64
+		var proURI *string
+		var proBytes int64
 		if err := pool.QueryRow(r.Context(),
-			`SELECT source_uri, source_bytes FROM projects WHERE id = $1`, projectID,
-		).Scan(&sourceURI, &sourceBytes); err != nil {
+			`SELECT source_uri, source_bytes, pro_uri, pro_bytes FROM projects WHERE id = $1`, projectID,
+		).Scan(&sourceURI, &sourceBytes, &proURI, &proBytes); err != nil {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
@@ -201,6 +203,12 @@ func handleDeleteProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limits 
 			_ = limits.Quota.ReleaseStorage(bg, accountID, int64(checkpoint.Bytes))
 		}
 		_ = limits.Quota.ReleaseStorage(bg, accountID, sourceBytes)
+		if proURI != nil {
+			if hash, ok := store.ParseBlobKey(*proURI); ok {
+				_ = blobStore.Release(bg, hash)
+			}
+			_ = limits.Quota.ReleaseStorage(bg, accountID, proBytes)
+		}
 		_ = limits.Quota.ReleaseProjectSlot(bg, accountID)
 		reg.evict(projectID)
 
