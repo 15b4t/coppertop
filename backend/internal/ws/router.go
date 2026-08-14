@@ -455,7 +455,10 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, errInvalidParams
 		}
-		if err := r.sess.EditObject(env.TargetUUID, session.EditObjectParams{Width: p.Width, Size: p.Size, Drill: p.Drill}); err != nil {
+		if err := r.sess.EditObject(env.TargetUUID, session.EditObjectParams{
+			Width: p.Width, Size: p.Size, Drill: p.Drill,
+			Text: p.Text, Height: p.Height, Thickness: p.Thickness, Clearance: p.Clearance,
+		}); err != nil {
 			return Envelope{}, err
 		}
 	default:

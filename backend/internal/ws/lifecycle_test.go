@@ -330,6 +330,46 @@ func TestEditObjectEndToEnd(t *testing.T) {
 	}
 }
 
+// TestEditObjectTextFieldsEndToEnd is a regression test for a real gap this
+// session found: ws.EditObjectParams originally mirrored only session.
+// EditObjectParams's ORIGINAL (segment/via-only) field set, silently
+// dropping Text/Height/Thickness/Clearance even after session.EditObject
+// gained gr_line/gr_text/zone support -- every EDIT_OBJECT over the wire
+// for those kinds NACK'd invalid_params (session/edit.go's gr_text case
+// requires at least one of the three) despite the feature being fully
+// built and tested one layer down. Exercises the exact path a browser
+// client would use.
+func TestEditObjectTextFieldsEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn)
+	drainBoardLoad(t, conn)
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_TEXT",
+		"parameters": map[string]any{"text": "REV A", "x": 1.0, "y": 2.0, "layer": "F.SilkS", "height": 1.0, "thickness": 0.1},
+	})
+	createAck := readFrame(t, conn)
+	newUUID, _ := createAck["target_uuid"].(string)
+	if newUUID == "" {
+		t.Fatal("create ACK missing target_uuid")
+	}
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 2, "doc_version": 1, "action": "EDIT_OBJECT",
+		"target_uuid": newUUID,
+		"parameters":  map[string]any{"text": "REV B", "height": 1.5, "thickness": 0.2},
+	})
+	editAck := readFrame(t, conn)
+	if editAck["type"] != "ACK" || editAck["action"] != "EDIT_OBJECT" {
+		t.Fatalf("edit ack = %v, want type ACK action EDIT_OBJECT (was this NACK'd? that's the regression)", editAck)
+	}
+	params, _ := editAck["parameters"].(map[string]any)
+	if params["text"] != "REV B" {
+		t.Errorf("ack parameters = %v, want text REV B", params)
+	}
+}
+
 func TestDeleteObjectUnknownTargetNacks(t *testing.T) {
 	srv := newRouterTestServer(t)
 	conn := connectClient(t, srv)

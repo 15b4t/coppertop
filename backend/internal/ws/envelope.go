@@ -144,9 +144,13 @@ type CreateTextParams struct {
 // session.EditObjectParams's field shape/JSON tags exactly (see
 // CreateTraceParams's doc comment for why this package keeps its own copy).
 type EditObjectParams struct {
-	Width *float64 `json:"width,omitempty"`
-	Size  *float64 `json:"size,omitempty"`
-	Drill *float64 `json:"drill,omitempty"`
+	Width     *float64 `json:"width,omitempty"`
+	Size      *float64 `json:"size,omitempty"`
+	Drill     *float64 `json:"drill,omitempty"`
+	Text      *string  `json:"text,omitempty"`
+	Height    *float64 `json:"height,omitempty"`
+	Thickness *float64 `json:"thickness,omitempty"`
+	Clearance *float64 `json:"clearance,omitempty"`
 }
 
 // NackReason is the closed set of NACK reasons (§6.6). Every value must have
