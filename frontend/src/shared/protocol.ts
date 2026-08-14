@@ -19,6 +19,10 @@ export type Action =
   // generically, matching backend/internal/ws/envelope.go.
   | "CREATE_TRACE"
   | "CREATE_VIA"
+  | "CREATE_FOOTPRINT"
+  | "CREATE_ZONE"
+  | "CREATE_GRAPHIC"
+  | "CREATE_TEXT"
   | "DELETE_OBJECT"
   | "EDIT_OBJECT";
 
@@ -57,15 +61,79 @@ export interface CreateViaParams {
   net: number;
 }
 
+// CreateFootprintParams is Envelope.parameters for CREATE_FOOTPRINT. Mirrors
+// backend/internal/ws/envelope.go's CreateFootprintParams. layer is
+// optional; this first cut only supports "F.Cu" (session.ErrUnsupportedLayer
+// otherwise) -- see RoutingPanel/FootprintPanel's own doc comment.
+export interface CreateFootprintParams {
+  footprint_id: string;
+  x: number;
+  y: number;
+  angle?: number;
+  layer?: string;
+}
+
+// ZonePoint is one (x, y) zone outline vertex, wire shape.
+export interface ZonePoint {
+  x: number;
+  y: number;
+}
+
+// CreateZoneParams is Envelope.parameters for CREATE_ZONE. Mirrors
+// backend/internal/ws/envelope.go's CreateZoneParams field-for-field.
+export interface CreateZoneParams {
+  layer: string;
+  net: number;
+  net_name: string;
+  outline: ZonePoint[];
+  connect_pads_solid: boolean;
+  clearance: number;
+  min_thickness: number;
+  thermal_gap: number;
+  thermal_bridge_width: number;
+  min_island_area: number;
+  hatch_edge: number;
+  priority: number;
+}
+
+// CreateGraphicParams is Envelope.parameters for CREATE_GRAPHIC (a
+// board-level gr_line -- board outline editing on Edge.Cuts uses this same
+// action).
+export interface CreateGraphicParams {
+  start_x: number;
+  start_y: number;
+  end_x: number;
+  end_y: number;
+  width: number;
+  layer: string;
+}
+
+// CreateTextParams is Envelope.parameters for CREATE_TEXT (a board-level
+// gr_text, e.g. a silkscreen label).
+export interface CreateTextParams {
+  text: string;
+  x: number;
+  y: number;
+  angle?: number;
+  layer: string;
+  height: number;
+  thickness: number;
+}
+
 // EditObjectParams is Envelope.parameters for EDIT_OBJECT. Mirrors
 // backend/internal/ws/envelope.go's EditObjectParams: width applies to a
-// segment, size/drill to a via -- the server dispatches on the target
-// node's own kind (session.EditObject), so this stays one generic shape
-// rather than a discriminated union.
+// segment/gr_line, size/drill to a via, text/height/thickness to a gr_text,
+// clearance to a zone -- the server dispatches on the target node's own
+// kind (session.EditObject), so this stays one generic shape rather than a
+// discriminated union.
 export interface EditObjectParams {
   width?: number;
   size?: number;
   drill?: number;
+  text?: string;
+  height?: number;
+  thickness?: number;
+  clearance?: number;
 }
 
 export type EnvelopeParams =
@@ -73,6 +141,10 @@ export type EnvelopeParams =
   | RotateComponentParams
   | CreateTraceParams
   | CreateViaParams
+  | CreateFootprintParams
+  | CreateZoneParams
+  | CreateGraphicParams
+  | CreateTextParams
   | EditObjectParams
   | Record<string, never>;
 

@@ -1,0 +1,168 @@
+import { useEffect, useState } from "react";
+import type { PCBViewerEngine, ToolMode } from "../../engine/engine";
+import { PanelSection } from "./PanelSection";
+
+export interface ZonePanelProps {
+  engine: PCBViewerEngine | null;
+}
+
+/**
+ * CREATE_ZONE (architecture Δ1) on top of the canvas: click to place each
+ * outline vertex, click near the first vertex (or press Enter) to close
+ * and send the polygon -- engine.ts's handleZoneClick/finishZoneDraw own
+ * the actual gesture; this panel just holds the fill parameters the next
+ * CREATE_ZONE will use, the same "panel drives settings, engine drives the
+ * gesture" split RoutingPanel already established.
+ *
+ * Disclosed gap: an existing zone (this session's or one already in the
+ * uploaded file) has no canvas hit-test yet -- see engine.ts's
+ * SelectedKind doc comment -- so there is no way to select/edit/delete a
+ * zone from here once it's created. Run the DRC panel after drawing a zone
+ * near footprints: CREATE_ZONE's fill only clears same-layer vias/traces,
+ * not footprint pads yet (backend/internal/session/create_zone.go's own
+ * disclosed scope).
+ */
+export function ZonePanel({ engine }: ZonePanelProps) {
+  const [mode, setMode] = useState<ToolMode>("select");
+  const [writeAccess, setWriteAccess] = useState(false);
+  const [layer, setLayer] = useState<"F.Cu" | "B.Cu">("F.Cu");
+  const [net, setNet] = useState(0);
+  const [netName, setNetName] = useState("");
+  const [clearance, setClearance] = useState(0.2);
+  const [minThickness, setMinThickness] = useState(0.15);
+  const [thermalGap, setThermalGap] = useState(0.2);
+  const [thermalBridgeWidth, setThermalBridgeWidth] = useState(0.4);
+  const [connectPadsSolid, setConnectPadsSolid] = useState(false);
+
+  useEffect(() => {
+    if (!engine) return undefined;
+    const refreshMode = () => setMode(engine.currentToolMode);
+    const refreshAccess = () => setWriteAccess(engine.hasWriteAccess);
+    refreshMode();
+    refreshAccess();
+    const unsubs = [engine.events.on("toolModeChanged", setMode), engine.events.on("leaseChanged", setWriteAccess)];
+    return () => unsubs.forEach((unsub) => unsub());
+  }, [engine]);
+
+  useEffect(() => {
+    engine?.setZoneDrawSettings({ layer, net, netName, clearance, minThickness, thermalGap, thermalBridgeWidth, connectPadsSolid });
+  }, [engine, layer, net, netName, clearance, minThickness, thermalGap, thermalBridgeWidth, connectPadsSolid]);
+
+  const disabled = !engine || !writeAccess;
+  const active = mode === "zone";
+
+  return (
+    <PanelSection title="Zone Tool" badge="Phase 2">
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => engine?.setToolMode(active ? "select" : "zone")}
+          className={`rounded px-1.5 py-1 text-xs ${
+            active ? "bg-blue-700 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+          } disabled:pointer-events-none disabled:opacity-30`}
+        >
+          {active ? "Drawing zone… (click to add points)" : "Draw Zone"}
+        </button>
+
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Layer
+          <select
+            value={layer}
+            disabled={disabled}
+            onChange={(e) => setLayer(e.target.value as "F.Cu" | "B.Cu")}
+            className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-100 disabled:opacity-40"
+          >
+            <option value="F.Cu">F.Cu</option>
+            <option value="B.Cu">B.Cu</option>
+          </select>
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Net number
+          <input
+            type="number"
+            min={0}
+            value={net}
+            disabled={disabled}
+            onChange={(e) => setNet(Number(e.target.value))}
+            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Net name
+          <input
+            type="text"
+            value={netName}
+            disabled={disabled}
+            onChange={(e) => setNetName(e.target.value)}
+            className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Clearance (mm)
+          <input
+            type="number"
+            step={0.05}
+            min={0}
+            value={clearance}
+            disabled={disabled}
+            onChange={(e) => setClearance(Number(e.target.value))}
+            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Min thickness (mm)
+          <input
+            type="number"
+            step={0.05}
+            min={0.05}
+            value={minThickness}
+            disabled={disabled}
+            onChange={(e) => setMinThickness(Number(e.target.value))}
+            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Thermal gap (mm)
+          <input
+            type="number"
+            step={0.05}
+            min={0}
+            value={thermalGap}
+            disabled={disabled}
+            onChange={(e) => setThermalGap(Number(e.target.value))}
+            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-neutral-400">
+          Thermal bridge width (mm)
+          <input
+            type="number"
+            step={0.05}
+            min={0.05}
+            value={thermalBridgeWidth}
+            disabled={disabled}
+            onChange={(e) => setThermalBridgeWidth(Number(e.target.value))}
+            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-neutral-400">
+          <input
+            type="checkbox"
+            checked={connectPadsSolid}
+            disabled={disabled}
+            onChange={(e) => setConnectPadsSolid(e.target.checked)}
+          />
+          Connect pads solid (no thermal relief)
+        </label>
+
+        <p className="text-[11px] text-neutral-500">
+          Click to place each corner; click near the first point again, or press Enter, to close and fill. Esc
+          cancels. Fill uses this platform&rsquo;s own in-house geometry engine and clears same-layer vias/traces --
+          not footprint pads yet, so run DRC after drawing a zone near footprints. Existing zones aren&rsquo;t yet
+          selectable or editable from the canvas.
+        </p>
+      </div>
+    </PanelSection>
+  );
+}

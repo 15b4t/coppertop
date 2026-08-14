@@ -7,13 +7,16 @@ import {
   bakeFootprintGeometry,
   bakeFootprintMarkers,
   bakeFootprintText,
+  bakeGraphicHighlight,
   bakeGraphics,
   bakeSegmentHighlight,
   bakeSelectionHighlight,
+  bakeTextHighlight,
   bakeTraces,
   bakeVias,
   bakeViaHighlight,
   computeFootprintBBox,
+  graphicBBox,
   mirrorFootprintGeometry,
   parseArcs,
   parseGraphics,
@@ -22,7 +25,9 @@ import {
   parseTraces,
   parseVias,
   segmentBBox,
+  textBBox,
   viaBBox,
+  type GraphicsSegment,
   type Segment,
   type Via,
   type Pad,
@@ -36,24 +41,34 @@ import type {
   Action,
   BoardLoadMeta,
   ControlFrame,
+  CreateGraphicParams,
+  CreateTextParams,
   CreateTraceParams,
   CreateViaParams,
   EditObjectParams,
   FootprintMeta,
   NackReason,
+  TextItem,
   Zone,
 } from "../shared/protocol";
 
 /** Which pointer gesture the canvas is currently interpreting (Δ1's object
  * lifecycle protocol on top of Phase 1's footprint-only select/drag). Tool
  * state lives in the engine, not React, per §4.1 -- Toolbar/RoutingPanel
- * only ever call setToolMode and read it back via toolModeChanged. */
-export type ToolMode = "select" | "trace" | "via";
+ * only ever call setToolMode and read it back via toolModeChanged.
+ * "zone"/"footprint"/"graphic"/"text" are this session's addition (Δ1's
+ * remaining CREATE_* types) -- see ZonePanel/FootprintPanel/
+ * GraphicTextPanel. */
+export type ToolMode = "select" | "trace" | "via" | "zone" | "footprint" | "graphic" | "text";
 
 /** What kind of object is currently selected -- disambiguates a footprint
- * (draggable, has MOVE/ROTATE/FLIP) from a segment/via (no move mutation
- * exists for either; only EDIT_OBJECT/DELETE_OBJECT apply). */
-export type SelectedKind = "footprint" | "segment" | "via";
+ * (draggable, has MOVE/ROTATE/FLIP) from a segment/via/graphic/text (no
+ * move mutation exists for any of them; only EDIT_OBJECT/DELETE_OBJECT
+ * apply). A zone is deliberately NOT one of these: this first cut has no
+ * canvas hit-test for a filled polygon, so an existing zone can be created
+ * but not yet selected/edited/deleted from the canvas (disclosed gap, see
+ * ZonePanel's own doc comment). */
+export type SelectedKind = "footprint" | "segment" | "via" | "graphic" | "text";
 
 /** A trace segment created (or restored by undo/redo) THIS session, keyed
  * by its server-assigned UUID. Real, load-bearing limitation, not an
@@ -92,6 +107,51 @@ interface RoutingSettings {
 }
 
 const DEFAULT_ROUTING_SETTINGS: RoutingSettings = { width: 0.25, layer: "F.Cu", viaSize: 0.6, viaDrill: 0.3 };
+
+/** Client-side defaults for CREATE_ZONE's parameters (ZonePanel). Net/
+ * net_name default to unconnected (0/""), matching RoutingSettings' own
+ * "hand-drawn objects are unconnected" convention -- there is still no
+ * net-class model driving these (same RoutingSettings note above). */
+interface ZoneDrawSettings {
+  layer: "F.Cu" | "B.Cu";
+  net: number;
+  netName: string;
+  clearance: number;
+  minThickness: number;
+  thermalGap: number;
+  thermalBridgeWidth: number;
+  connectPadsSolid: boolean;
+}
+
+const DEFAULT_ZONE_SETTINGS: ZoneDrawSettings = {
+  layer: "F.Cu",
+  net: 0,
+  netName: "",
+  clearance: 0.2,
+  minThickness: 0.15,
+  thermalGap: 0.2,
+  thermalBridgeWidth: 0.4,
+  connectPadsSolid: false,
+};
+
+/** Client-side defaults for CREATE_GRAPHIC (GraphicTextPanel's outline
+ * tool). Scoped to Edge.Cuts only -- see beginGraphicDraw's doc comment for
+ * why the layer itself isn't a user-facing setting here. */
+interface GraphicDrawSettings {
+  width: number;
+}
+
+const DEFAULT_GRAPHIC_SETTINGS: GraphicDrawSettings = { width: 0.15 };
+
+/** Client-side defaults for CREATE_TEXT (GraphicTextPanel's text tool). */
+interface TextPlaceSettings {
+  text: string;
+  layer: "F.SilkS" | "B.SilkS";
+  height: number;
+  thickness: number;
+}
+
+const DEFAULT_TEXT_SETTINGS: TextPlaceSettings = { text: "TEXT", layer: "F.SilkS", height: 1, thickness: 0.15 };
 
 /** Maps a via's two copper layers to §6.3's layer_mask enum (0=F.Cu,
  * 1=B.Cu, 2=inner, 3=all copper/through-hole). Every via this client can
@@ -304,6 +364,54 @@ export class PCBViewerEngine {
    * sent, never after. */
   private readonly routingGridMm = 0.1;
 
+  // --- Δ1 object lifecycle protocol: zone/footprint/graphic/text tools --
+
+  /** Every CREATE_GRAPHIC this session has produced (or undo/redo has
+   * restored), keyed by server-assigned UUID -- same "no UUID exists in
+   * the uploaded file's buffer" limitation as SessionSegment, applied to
+   * board-outline graphics. */
+  private sessionGraphics = new Map<string, GraphicsSegment>();
+  /** Every CREATE_TEXT this session has produced (or undo/redo has
+   * restored), keyed by server-assigned UUID -- same limitation, applied
+   * to board-level text. Unlike segments/vias/graphics, board_texts on
+   * BoardLoadMeta is already a plain array (not a binary buffer), but a
+   * session-created one still needs its own UUID-keyed tracking so it can
+   * be selected/edited/deleted the same way. */
+  private sessionTexts = new Map<string, TextItem>();
+  private zoneDrawSettings: ZoneDrawSettings = { ...DEFAULT_ZONE_SETTINGS };
+  private graphicDrawSettings: GraphicDrawSettings = { ...DEFAULT_GRAPHIC_SETTINGS };
+  private textPlaceSettings: TextPlaceSettings = { ...DEFAULT_TEXT_SETTINGS };
+  /** The footprint library ID (footprintlib's "Library:Name") armed for
+   * the next canvas click while toolMode is "footprint" -- null means the
+   * tool is active but nothing has been picked from FootprintPanel's
+   * search results yet, so a click does nothing. */
+  private footprintToPlace: string | null = null;
+  /** Non-null between pointerdown and pointerup while the footprint tool
+   * is active and armed -- same "no drag, just a snapped placement point"
+   * role as viaPlacementPoint. */
+  private footprintPlacementPoint: Point | null = null;
+  /** Non-null while the zone tool has at least one vertex placed --
+   * click adds a vertex; clicking near the first vertex again (or Enter)
+   * closes the polygon and sends CREATE_ZONE (§6.5's "one mutation per
+   * gesture", extended here to "one mutation per polygon" since a zone
+   * outline is inherently multi-point, unlike a trace's single segment). */
+  private zoneDraw: { points: Point[] } | null = null;
+  /** The in-progress polygon + closing rubber-band line shown while
+   * zoneDraw is active -- same non-baked, redrawn-on-pointermove role as
+   * tracePreviewLayer. */
+  private zonePreviewLayer: Graphics | null = null;
+  /** Non-null while the outline (CREATE_GRAPHIC) tool has a start point
+   * placed -- same shape/role as traceDraw, scoped to Edge.Cuts. */
+  private graphicDraw: { start: Point } | null = null;
+  private graphicPreviewLayer: Graphics | null = null;
+  /** Non-null between pointerdown and pointerup while the text tool is
+   * active -- same "no drag, just a snapped placement point" role as
+   * viaPlacementPoint. */
+  private textPlacementPoint: Point | null = null;
+  /** Set by connect(); reconnectForFreshData() reuses it to reopen the
+   * same project's socket. */
+  private wsUrl: string | null = null;
+
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
   private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
   private readonly canvas: HTMLCanvasElement;
@@ -356,6 +464,7 @@ export class PCBViewerEngine {
   }
 
   connect(url: string): void {
+    this.wsUrl = url;
     void this.ready.then((ok) => {
       if (!ok || this.destroyed) return;
       this.protocol = new ProtocolClient({
@@ -386,11 +495,37 @@ export class PCBViewerEngine {
     // created earlier in the same session.
     this.sessionSegments.clear();
     this.sessionVias.clear();
-    if (this.selectedKind === "segment" || this.selectedKind === "via") {
+    this.sessionGraphics.clear();
+    this.sessionTexts.clear();
+    if (
+      this.selectedKind === "segment" ||
+      this.selectedKind === "via" ||
+      this.selectedKind === "graphic" ||
+      this.selectedKind === "text"
+    ) {
       this.selectedUuid = null;
       this.selectedKind = null;
       this.events.emit("selectionChanged", []);
     }
+  }
+
+  /** Reopens the same project's socket, the same round trip a server-
+   * initiated RESYNC would trigger (handleBoardLoadMeta already treats
+   * every session-created object as "already real" once it's reflected in
+   * a fresh BOARD_LOAD -- see its own doc comment). Used after CREATE_ZONE/
+   * CREATE_FOOTPRINT specifically: their real rendering depends on server-
+   * computed binary buffer data (a triangulated zone fill; a footprint's
+   * pad/silk geometry, sliced from the shared pads/silk buffers by index)
+   * that the ACK's own scalar parameters can't provide -- unlike CREATE_
+   * TRACE/CREATE_VIA/CREATE_GRAPHIC/CREATE_TEXT, whose bake inputs are
+   * exactly the scalars the ACK already carries. unlike a real preview,
+   * this is a genuine reload: momentarily shows the connecting state
+   * (StatusBar), then the new object renders with its real, correct
+   * geometry once BOARD_LOAD_END arrives. */
+  private reconnectForFreshData(): void {
+    if (!this.wsUrl || this.destroyed) return;
+    this.protocol?.disconnect();
+    this.connect(this.wsUrl);
   }
 
   private handleBoardLoadEnd(docVersion: number): void {
@@ -406,6 +541,14 @@ export class PCBViewerEngine {
         this.events.emit("docVersionChanged", frame.doc_version);
         const hadPendingRollback = this.pendingRollback?.seq === frame.seq;
         if (hadPendingRollback) this.pendingRollback = null;
+        // CREATE_ZONE/CREATE_FOOTPRINT need a fresh BOARD_LOAD to render
+        // correctly -- see reconnectForFreshData's doc comment. Checked
+        // before the generic apply-and-rebake path below since there is
+        // nothing useful to apply locally for either.
+        if (frame.action === "CREATE_ZONE" || frame.action === "CREATE_FOOTPRINT") {
+          this.reconnectForFreshData();
+          break;
+        }
         // MOVE/ROTATE/FLIP already applied their own result optimistically
         // (moveSelected/rotateSelected set pendingRollback for exactly the
         // seq this ACK answers); re-applying it here would just be a
@@ -420,8 +563,12 @@ export class PCBViewerEngine {
       }
       case "PATCH":
         this.docVersion = frame.doc_version;
-        this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters);
         this.events.emit("docVersionChanged", frame.doc_version);
+        if (frame.action === "CREATE_ZONE" || frame.action === "CREATE_FOOTPRINT") {
+          this.reconnectForFreshData();
+          break;
+        }
+        this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters);
         this.rebake();
         break;
       case "NACK":
@@ -532,12 +679,53 @@ export class PCBViewerEngine {
         });
         break;
       }
+      case "CREATE_GRAPHIC": {
+        const p = parameters as CreateGraphicParams;
+        this.sessionGraphics.set(targetUuid, {
+          x1: p.start_x,
+          y1: p.start_y,
+          x2: p.end_x,
+          y2: p.end_y,
+          width: p.width,
+          kind: 1, // real "gr_line" kind (§6.3) -- this tool never creates a gr_arc
+        });
+        break;
+      }
+      case "CREATE_TEXT": {
+        const p = parameters as CreateTextParams;
+        this.sessionTexts.set(targetUuid, {
+          text: p.text,
+          at: [p.x, p.y, p.angle ?? 0],
+          height: p.height,
+          thickness: p.thickness,
+          layer: p.layer,
+          mirror: p.layer.startsWith("B."),
+        });
+        break;
+      }
       case "DELETE_OBJECT": {
         const wasSegment = this.sessionSegments.delete(targetUuid);
         const wasVia = !wasSegment && this.sessionVias.delete(targetUuid);
-        if (!wasSegment && !wasVia && this.meta) {
+        const wasGraphic = !wasSegment && !wasVia && this.sessionGraphics.delete(targetUuid);
+        const wasText = !wasSegment && !wasVia && !wasGraphic && this.sessionTexts.delete(targetUuid);
+        let wasFootprint = false;
+        if (!wasSegment && !wasVia && !wasGraphic && !wasText && this.meta) {
           const idx = this.meta.footprints.findIndex((f) => f.uuid === targetUuid);
-          if (idx >= 0) this.meta.footprints.splice(idx, 1);
+          if (idx >= 0) {
+            this.meta.footprints.splice(idx, 1);
+            wasFootprint = true;
+          }
+        }
+        if (!wasSegment && !wasVia && !wasGraphic && !wasText && !wasFootprint) {
+          // Not a locally-tracked kind -- almost certainly a zone (this
+          // first cut has no canvas selection/tracking for those at all,
+          // see SelectedKind's doc comment), so there is nothing local to
+          // remove. A reconnect is the only way to reflect its removal
+          // (e.g. an UNDO of a CREATE_ZONE, reported as DELETE_OBJECT the
+          // same way TestCreateTraceThenUndoThenRedoOverTheWire documents
+          // for traces).
+          this.reconnectForFreshData();
+          return;
         }
         if (this.selectedUuid === targetUuid) {
           this.selectedUuid = null;
@@ -554,6 +742,14 @@ export class PCBViewerEngine {
         if (via) {
           if (p.size !== undefined) via.diameter = p.size;
           if (p.drill !== undefined) via.drill = p.drill;
+        }
+        const graphic = this.sessionGraphics.get(targetUuid);
+        if (graphic && p.width !== undefined) graphic.width = p.width;
+        const text = this.sessionTexts.get(targetUuid);
+        if (text) {
+          if (p.text !== undefined) text.text = p.text;
+          if (p.height !== undefined) text.height = p.height;
+          if (p.thickness !== undefined) text.thickness = p.thickness;
         }
         break;
       }
@@ -588,8 +784,11 @@ export class PCBViewerEngine {
     this.decodedSilk = silkBuf ? parseSilk(silkBuf) : [];
 
     // Board outline first (§4.2 layer order: outline/zones under copper).
-    if (graphicsBuf) {
-      this.outlineLayer = bakeGraphics(parseGraphics(graphicsBuf));
+    // Session-created graphics (CREATE_GRAPHIC, Δ1) are merged in the same
+    // way session-created traces/vias are below -- see that comment.
+    const graphics = [...(graphicsBuf ? parseGraphics(graphicsBuf) : []), ...this.sessionGraphics.values()];
+    if (graphics.length > 0) {
+      this.outlineLayer = bakeGraphics(graphics);
       this.world.addChild(this.outlineLayer);
     }
     this.addOrRebuildZoneLayer();
@@ -615,7 +814,10 @@ export class PCBViewerEngine {
     this.rebakeMarkers();
     this.rebakeCourtyard();
     for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
-    for (const t of bakeBoardText(this.meta.board_texts)) this.world.addChild(t);
+    // Session-created text (CREATE_TEXT, Δ1) merged the same way as
+    // session-created graphics above.
+    const boardTexts = [...this.meta.board_texts, ...this.sessionTexts.values()];
+    for (const t of bakeBoardText(boardTexts)) this.world.addChild(t);
     // Topmost: the selection highlight should read clearly over everything.
     this.rebakeSelectionHighlight();
     this.applyLayerVisibility();
@@ -626,6 +828,8 @@ export class PCBViewerEngine {
       this.decodedSilk,
       this.sessionSegments,
       this.sessionVias,
+      this.sessionGraphics,
+      this.sessionTexts,
     );
     // Only the first bake of a given board gets auto-fit; a mutation's
     // rebake (moveSelected, PATCH, NACK rollback) must never reset the
@@ -774,6 +978,20 @@ export class PCBViewerEngine {
       this.world.addChild(this.selectionLayer);
       return;
     }
+    if (this.selectedKind === "graphic") {
+      const g = this.sessionGraphics.get(this.selectedUuid);
+      if (!g) return;
+      this.selectionLayer = bakeGraphicHighlight(g);
+      this.world.addChild(this.selectionLayer);
+      return;
+    }
+    if (this.selectedKind === "text") {
+      const t = this.sessionTexts.get(this.selectedUuid);
+      if (!t) return;
+      this.selectionLayer = bakeTextHighlight(t);
+      this.world.addChild(this.selectionLayer);
+      return;
+    }
     if (!this.meta) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
     if (!fp) return;
@@ -812,27 +1030,53 @@ export class PCBViewerEngine {
     );
   }
 
+  /** DrcPanel entry point: pans (never rezooms) so world point (x, y) is
+   * centered on screen -- "jump to this violation" without the jarring
+   * scale jump a full fitToView would cause. */
+  centerOn(x: number, y: number): void {
+    const screen = this.app.screen;
+    this.world.position.set(screen.width / 2 - x * this.world.scale.x, screen.height / 2 - y * this.world.scale.y);
+  }
+
   /** Resolves which kind of object a hit-test uuid refers to. Footprints
-   * are the fallback: everything the hit grid can return is either a
-   * session-tracked segment/via or a footprint (buildHitGrid's own entries
-   * only ever come from those three sources). */
+   * are the fallback: everything the hit grid can return is a session-
+   * tracked segment/via/graphic/text or a footprint (buildHitGrid's own
+   * entries only ever come from those five sources). */
   private kindOf(uuid: string): SelectedKind {
     if (this.sessionSegments.has(uuid)) return "segment";
     if (this.sessionVias.has(uuid)) return "via";
+    if (this.sessionGraphics.has(uuid)) return "graphic";
+    if (this.sessionTexts.has(uuid)) return "text";
     return "footprint";
   }
 
   private onPointerDown(ev: FederatedPointerEvent): void {
     const local = this.world.toLocal(ev.global);
 
-    // Δ1's routing tools take over the gesture entirely while active --
-    // drawing a new trace/via, not selecting/dragging an existing one.
+    // Δ1's tools take over the gesture entirely while active -- creating a
+    // new object, not selecting/dragging an existing one.
     if (this.toolMode === "trace") {
       if (this.writeAccess) this.beginTraceDraw(local);
       return;
     }
     if (this.toolMode === "via") {
       if (this.writeAccess) this.viaPlacementPoint = this.snapPoint(local);
+      return;
+    }
+    if (this.toolMode === "zone") {
+      if (this.writeAccess) this.handleZoneClick(local);
+      return;
+    }
+    if (this.toolMode === "footprint") {
+      if (this.writeAccess && this.footprintToPlace) this.footprintPlacementPoint = this.snapPoint(local);
+      return;
+    }
+    if (this.toolMode === "graphic") {
+      if (this.writeAccess) this.beginGraphicDraw(local);
+      return;
+    }
+    if (this.toolMode === "text") {
+      if (this.writeAccess) this.textPlacementPoint = this.snapPoint(local);
       return;
     }
 
@@ -914,6 +1158,19 @@ export class PCBViewerEngine {
         .stroke({ width: this.routingSettings.width, color: KICAD_THEME.copperFront, alpha: 0.6 });
       return;
     }
+    if (this.graphicDraw && this.graphicPreviewLayer) {
+      const end = this.snapPoint(this.world.toLocal(ev.global));
+      this.graphicPreviewLayer.clear();
+      this.graphicPreviewLayer
+        .moveTo(this.graphicDraw.start.x, this.graphicDraw.start.y)
+        .lineTo(end.x, end.y)
+        .stroke({ width: this.graphicDrawSettings.width, color: KICAD_THEME.edgeCuts, alpha: 0.7 });
+      return;
+    }
+    if (this.zoneDraw && this.zonePreviewLayer) {
+      this.redrawZonePreview(this.snapPoint(this.world.toLocal(ev.global)));
+      return;
+    }
     if (this.drag && this.hotGeometry) {
       const local = this.world.toLocal(ev.global);
       this.hotGeometry.position.set(
@@ -960,8 +1217,106 @@ export class PCBViewerEngine {
     this.world.addChild(this.tracePreviewLayer);
   }
 
-  /** Snaps to the routing grid (§4.4's convention, applied to the routing
-   * tools -- see routingGridMm's doc comment). */
+  /** Starts an outline (CREATE_GRAPHIC) draw -- same shape as
+   * beginTraceDraw, scoped to Edge.Cuts. Layer isn't a GraphicDrawSettings
+   * field because this first cut's board-outline tool is Edge.Cuts-only:
+   * the server's "graphics" buffer (architecture Δ1/§6.3) only ever
+   * populates from Edge.Cuts gr_line/gr_arc nodes (backend/internal/view/
+   * buffers.go), so a gr_line drawn on any other layer would be created
+   * successfully but silently never render for anyone, including a
+   * reconnect of this same client -- an honesty problem worse than not
+   * offering the choice. */
+  private beginGraphicDraw(local: Point): void {
+    this.graphicDraw = { start: this.snapPoint(local) };
+    this.graphicPreviewLayer = new Graphics();
+    this.world.addChild(this.graphicPreviewLayer);
+  }
+
+  /** Adds one vertex to the in-progress zone outline (or starts a new one),
+   * closing and sending the polygon if this click landed near the first
+   * vertex with at least 3 points already placed -- KiCad's own "click the
+   * start point again to close" convention. Enter (onKeyDown) is the other
+   * way to close, for a click that's hard to land exactly on the first
+   * vertex at low zoom. */
+  private handleZoneClick(local: Point): void {
+    const snapped = this.snapPoint(local);
+    if (!this.zoneDraw) {
+      this.zoneDraw = { points: [snapped] };
+      this.zonePreviewLayer = new Graphics();
+      this.world.addChild(this.zonePreviewLayer);
+      this.redrawZonePreview(snapped);
+      return;
+    }
+    const first = this.zoneDraw.points[0];
+    const closeThresholdWorld = 6 / this.world.scale.x; // ~6 screen px, at current zoom
+    const dx = snapped.x - first.x;
+    const dy = snapped.y - first.y;
+    const nearFirst = Math.hypot(dx, dy) <= closeThresholdWorld;
+    if (this.zoneDraw.points.length >= 3 && nearFirst) {
+      this.finishZoneDraw();
+      return;
+    }
+    this.zoneDraw.points.push(snapped);
+    this.redrawZonePreview(snapped);
+  }
+
+  /** Redraws the zone-in-progress outline plus a closing rubber-band line
+   * to cursor, and a small dot at each already-placed vertex so the user
+   * can see where clicks landed. Purely visual, like tracePreviewLayer --
+   * never baked/sent. */
+  private redrawZonePreview(cursor: Point): void {
+    if (!this.zoneDraw || !this.zonePreviewLayer) return;
+    const pts = this.zoneDraw.points;
+    const layer = this.zonePreviewLayer;
+    layer.clear();
+    layer.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) layer.lineTo(pts[i].x, pts[i].y);
+    layer.lineTo(cursor.x, cursor.y);
+    layer.closePath();
+    layer.stroke({ width: 0.1, color: KICAD_THEME.copperFront, alpha: 0.5 });
+    for (const p of pts) layer.circle(p.x, p.y, 0.2).fill({ color: KICAD_THEME.copperFront, alpha: 0.9 });
+  }
+
+  /** Closes the in-progress zone outline and sends one CREATE_ZONE for the
+   * whole polygon (§6.5's "one mutation per gesture", extended here to "one
+   * mutation per polygon"). Called from handleZoneClick (click near the
+   * first vertex) or onKeyDown (Enter). Fewer than 3 points is simply
+   * discarded -- not a valid polygon, and KiCad itself refuses to close one
+   * this small too. */
+  private finishZoneDraw(): void {
+    const points = this.zoneDraw?.points ?? [];
+    this.zoneDraw = null;
+    if (this.zonePreviewLayer) {
+      this.world.removeChild(this.zonePreviewLayer);
+      this.zonePreviewLayer.destroy();
+      this.zonePreviewLayer = null;
+    }
+    if (points.length < 3 || !this.protocol || !this.writeAccess) return;
+    const s = this.zoneDrawSettings;
+    this.protocol.send(
+      "CREATE_ZONE",
+      undefined,
+      {
+        layer: s.layer,
+        net: s.net,
+        net_name: s.netName,
+        outline: points.map((p) => ({ x: p.x, y: p.y })),
+        connect_pads_solid: s.connectPadsSolid,
+        clearance: s.clearance,
+        min_thickness: s.minThickness,
+        thermal_gap: s.thermalGap,
+        thermal_bridge_width: s.thermalBridgeWidth,
+        min_island_area: 0,
+        hatch_edge: 0.5,
+        priority: 0,
+      },
+      this.docVersion,
+    );
+  }
+
+  /** Snaps to the routing grid (§4.4's convention, applied to every Δ1
+   * creation tool, not just the original routing ones -- routingGridMm's
+   * doc comment). */
   private snapPoint(p: Point): Point {
     return { x: snap(p.x, this.routingGridMm), y: snap(p.y, this.routingGridMm) };
   }
@@ -1021,6 +1376,52 @@ export class PCBViewerEngine {
             layer2: "B.Cu",
             net: 0,
           },
+          this.docVersion,
+        );
+      }
+      return;
+    }
+    if (this.graphicDraw) {
+      const start = this.graphicDraw.start;
+      const end = this.snapPoint(this.world.toLocal(ev.global));
+      this.graphicDraw = null;
+      if (this.graphicPreviewLayer) {
+        this.world.removeChild(this.graphicPreviewLayer);
+        this.graphicPreviewLayer.destroy();
+        this.graphicPreviewLayer = null;
+      }
+      if ((start.x !== end.x || start.y !== end.y) && this.protocol && this.writeAccess) {
+        this.protocol.send(
+          "CREATE_GRAPHIC",
+          undefined,
+          { start_x: start.x, start_y: start.y, end_x: end.x, end_y: end.y, width: this.graphicDrawSettings.width, layer: "Edge.Cuts" },
+          this.docVersion,
+        );
+      }
+      return;
+    }
+    if (this.textPlacementPoint) {
+      const p = this.textPlacementPoint;
+      this.textPlacementPoint = null;
+      if (this.protocol && this.writeAccess) {
+        const s = this.textPlaceSettings;
+        this.protocol.send(
+          "CREATE_TEXT",
+          undefined,
+          { text: s.text, x: p.x, y: p.y, layer: s.layer, height: s.height, thickness: s.thickness },
+          this.docVersion,
+        );
+      }
+      return;
+    }
+    if (this.footprintPlacementPoint) {
+      const p = this.footprintPlacementPoint;
+      this.footprintPlacementPoint = null;
+      if (this.protocol && this.writeAccess && this.footprintToPlace) {
+        this.protocol.send(
+          "CREATE_FOOTPRINT",
+          undefined,
+          { footprint_id: this.footprintToPlace, x: p.x, y: p.y, layer: "F.Cu" },
           this.docVersion,
         );
       }
@@ -1161,9 +1562,9 @@ export class PCBViewerEngine {
     this.events.emit("toolModeChanged", mode);
   }
 
-  /** Cancels whatever the trace/via tool has in progress, without changing
-   * toolMode itself -- used by setToolMode (switching tools) and the Escape
-   * key (staying in the tool but discarding the current draw). */
+  /** Cancels whatever the active creation tool has in progress, without
+   * changing toolMode itself -- used by setToolMode (switching tools) and
+   * the Escape key (staying in the tool but discarding the current draw). */
   private cancelActiveTool(): void {
     this.traceDraw = null;
     if (this.tracePreviewLayer) {
@@ -1172,6 +1573,20 @@ export class PCBViewerEngine {
       this.tracePreviewLayer = null;
     }
     this.viaPlacementPoint = null;
+    this.graphicDraw = null;
+    if (this.graphicPreviewLayer) {
+      this.world.removeChild(this.graphicPreviewLayer);
+      this.graphicPreviewLayer.destroy();
+      this.graphicPreviewLayer = null;
+    }
+    this.zoneDraw = null;
+    if (this.zonePreviewLayer) {
+      this.world.removeChild(this.zonePreviewLayer);
+      this.zonePreviewLayer.destroy();
+      this.zonePreviewLayer = null;
+    }
+    this.footprintPlacementPoint = null;
+    this.textPlacementPoint = null;
   }
 
   /** RoutingPanel entry point: updates the width/layer/via-size/via-drill
@@ -1185,15 +1600,60 @@ export class PCBViewerEngine {
     return this.routingSettings;
   }
 
+  /** ZonePanel entry point: updates the settings the NEXT CREATE_ZONE
+   * (finishZoneDraw) will use. */
+  setZoneDrawSettings(partial: Partial<ZoneDrawSettings>): void {
+    this.zoneDrawSettings = { ...this.zoneDrawSettings, ...partial };
+  }
+
+  getZoneDrawSettings(): ZoneDrawSettings {
+    return this.zoneDrawSettings;
+  }
+
+  /** GraphicTextPanel entry point: updates the outline-line width the NEXT
+   * CREATE_GRAPHIC will use. */
+  setGraphicDrawSettings(partial: Partial<GraphicDrawSettings>): void {
+    this.graphicDrawSettings = { ...this.graphicDrawSettings, ...partial };
+  }
+
+  getGraphicDrawSettings(): GraphicDrawSettings {
+    return this.graphicDrawSettings;
+  }
+
+  /** GraphicTextPanel entry point: updates the text/layer/height/thickness
+   * the NEXT CREATE_TEXT will use. */
+  setTextPlaceSettings(partial: Partial<TextPlaceSettings>): void {
+    this.textPlaceSettings = { ...this.textPlaceSettings, ...partial };
+  }
+
+  getTextPlaceSettings(): TextPlaceSettings {
+    return this.textPlaceSettings;
+  }
+
+  /** FootprintPanel entry point: arms (or disarms, via null) the footprint
+   * library ID the next canvas click while toolMode is "footprint" will
+   * place. Doesn't itself change toolMode -- FootprintPanel calls
+   * setToolMode("footprint") separately, matching every other tool's own
+   * "the panel drives both together" convention. */
+  setFootprintToPlace(footprintId: string | null): void {
+    this.footprintToPlace = footprintId;
+  }
+
+  getFootprintToPlace(): string | null {
+    return this.footprintToPlace;
+  }
+
   /** InspectorPanel entry point: the currently selected object's live data,
    * whichever kind it is. Returns null if nothing is selected, or if a
-   * previously-selected segment/via has since been deleted (or lost, e.g.
-   * by a RESYNC -- see SessionSegment's doc comment) out from under the
-   * selection. */
+   * previously-selected segment/via/graphic/text has since been deleted
+   * (or lost, e.g. by a RESYNC -- see SessionSegment's doc comment) out
+   * from under the selection. */
   getSelectedObject():
     | { kind: "footprint"; uuid: string; footprint: FootprintMeta }
     | { kind: "segment"; uuid: string; segment: SessionSegment }
     | { kind: "via"; uuid: string; via: SessionVia }
+    | { kind: "graphic"; uuid: string; graphic: GraphicsSegment }
+    | { kind: "text"; uuid: string; text: TextItem }
     | null {
     if (!this.selectedUuid || !this.selectedKind) return null;
     if (this.selectedKind === "segment") {
@@ -1204,19 +1664,35 @@ export class PCBViewerEngine {
       const via = this.sessionVias.get(this.selectedUuid);
       return via ? { kind: "via", uuid: this.selectedUuid, via } : null;
     }
+    if (this.selectedKind === "graphic") {
+      const graphic = this.sessionGraphics.get(this.selectedUuid);
+      return graphic ? { kind: "graphic", uuid: this.selectedUuid, graphic } : null;
+    }
+    if (this.selectedKind === "text") {
+      const text = this.sessionTexts.get(this.selectedUuid);
+      return text ? { kind: "text", uuid: this.selectedUuid, text } : null;
+    }
     const footprint = this.meta?.footprints.find((f) => f.uuid === this.selectedUuid);
     return footprint ? { kind: "footprint", uuid: this.selectedUuid, footprint } : null;
   }
 
   /** InspectorPanel entry point: sends EDIT_OBJECT for the current
-   * selection (a segment's width, or a via's size/drill -- architecture
-   * Δ1, backend/internal/session/edit.go's own dispatch on node kind).
-   * Non-optimistic like the rest of Δ1's create/delete handling here: the
-   * input simply reflects the server's resolved value once ACK/PATCH
-   * arrives via applyPatchToLocalMeta, rather than tracking a rollback. */
+   * selection (a segment/graphic's width, a via's size/drill, or a text's
+   * text/height/thickness -- architecture Δ1, backend/internal/session/
+   * edit.go's own dispatch on node kind). Non-optimistic like the rest of
+   * Δ1's create/delete handling here: the input simply reflects the
+   * server's resolved value once ACK/PATCH arrives via
+   * applyPatchToLocalMeta, rather than tracking a rollback. */
   editSelectedObject(params: EditObjectParams): void {
     if (!this.selectedUuid || !this.protocol || !this.writeAccess) return;
-    if (this.selectedKind !== "segment" && this.selectedKind !== "via") return;
+    if (
+      this.selectedKind !== "segment" &&
+      this.selectedKind !== "via" &&
+      this.selectedKind !== "graphic" &&
+      this.selectedKind !== "text"
+    ) {
+      return;
+    }
     this.protocol.send("EDIT_OBJECT", this.selectedUuid, params, this.docVersion);
   }
 
@@ -1295,11 +1771,20 @@ export class PCBViewerEngine {
         ev.preventDefault();
         break;
       case "escape":
-        // Discards an in-progress trace/via draw without leaving the tool
-        // (KiCad's own Escape behavior for an active drawing command),
-        // then returns to the select tool.
+        // Discards an in-progress trace/via/zone/graphic/text draw without
+        // leaving the tool (KiCad's own Escape behavior for an active
+        // drawing command), then returns to the select tool.
         this.setToolMode("select");
         ev.preventDefault();
+        break;
+      case "enter":
+        // Closes the in-progress zone polygon (handleZoneClick's own doc
+        // comment on why this exists alongside "click near the first
+        // vertex") -- a no-op for every other tool.
+        if (this.zoneDraw) {
+          this.finishZoneDraw();
+          ev.preventDefault();
+        }
         break;
     }
   }
@@ -1326,6 +1811,8 @@ function buildHitGrid(
   silk: SilkSegment[],
   segments: Map<string, Segment>,
   vias: Map<string, Via>,
+  graphics: Map<string, GraphicsSegment>,
+  texts: Map<string, TextItem>,
 ): SpatialGrid {
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
@@ -1339,6 +1826,14 @@ function buildHitGrid(
   i = 0;
   for (const [uuid, via] of vias) {
     entries.push({ uuid, bbox: viaBBox(via), layerOrder: 200_000 + i++ });
+  }
+  i = 0;
+  for (const [uuid, g] of graphics) {
+    entries.push({ uuid, bbox: graphicBBox(g), layerOrder: 300_000 + i++ });
+  }
+  i = 0;
+  for (const [uuid, t] of texts) {
+    entries.push({ uuid, bbox: textBBox(t), layerOrder: 400_000 + i++ });
   }
   return new SpatialGrid(entries);
 }

@@ -325,6 +325,58 @@ export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_
   return g;
 }
 
+/** World-space bounding box of one board-level graphic segment (Δ1's
+ * CREATE_GRAPHIC tool, this session's addition), padded by half its width --
+ * same purpose as segmentBBox, for a session-created graphic's hit-test
+ * entry (engine.ts's buildHitGrid). */
+export function graphicBBox(seg: GraphicsSegment): BBox {
+  const pad = Math.max(seg.width, 0.05) / 2;
+  return {
+    minX: Math.min(seg.x1, seg.x2) - pad,
+    maxX: Math.max(seg.x1, seg.x2) + pad,
+    minY: Math.min(seg.y1, seg.y2) - pad,
+    maxY: Math.max(seg.y1, seg.y2) + pad,
+  };
+}
+
+/** Selection outline for a board-level graphic segment, the Δ1 tool
+ * counterpart to bakeSegmentHighlight. */
+export function bakeGraphicHighlight(seg: GraphicsSegment, color: number = KICAD_THEME.selection): Graphics {
+  const g = new Graphics();
+  g.moveTo(seg.x1, seg.y1)
+    .lineTo(seg.x2, seg.y2)
+    .stroke({ width: Math.max(seg.width, 0.05) + 0.2, color, alpha: 0.9 });
+  return g;
+}
+
+/** World-space bounding box of one board-level text item -- an
+ * approximation, not real glyph metrics (bakeTextItem's own doc comment:
+ * this engine renders text with a cached PixiJS bitmap font, not KiCad's
+ * stroke font, so exact glyph widths were never available here). Width is
+ * estimated from KiCad's own stroke-font average advance width, ~0.8x the
+ * character height (verified against several real gr_text items across the
+ * corpus at a glance, not a precise metric -- good enough for a click
+ * target, not for rendering). Height is padded by the stroke thickness. */
+export function textBBox(item: TextItem): BBox {
+  const [x, y] = item.at;
+  const charWidth = item.height * 0.8;
+  const halfWidth = (item.text.length * charWidth) / 2;
+  const halfHeight = item.height / 2 + item.thickness;
+  return { minX: x - halfWidth, maxX: x + halfWidth, minY: y - halfHeight, maxY: y + halfHeight };
+}
+
+/** Selection outline for a board-level text item: a dashed-looking (plain,
+ * for simplicity) rectangle around its approximate bbox (textBBox) -- text
+ * has no single "stroke a path" shape the way a line/via does, so this is
+ * the practical equivalent for the Δ1 object-lifecycle protocol's
+ * selection highlight. */
+export function bakeTextHighlight(item: TextItem, color: number = KICAD_THEME.selection): Graphics {
+  const b = textBBox(item);
+  const g = new Graphics();
+  g.rect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY).stroke({ width: 0.1, color, alpha: 0.9 });
+  return g;
+}
+
 /**
  * Bakes copper trace arcs as straight start-end chords, not the true
  * curve. Neither corpus board has a real copper (arc ...) node to verify

@@ -81,6 +81,29 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
             onCommitDrill={(drill) => engine?.editSelectedObject({ drill })}
           />
         )}
+        {selected.kind === "graphic" && (
+          <GraphicFields
+            key={selected.uuid}
+            uuid={selected.uuid}
+            width={selected.graphic.width}
+            writeAccess={writeAccess}
+            onCommitWidth={(width) => engine?.editSelectedObject({ width })}
+          />
+        )}
+        {selected.kind === "text" && (
+          <TextFields
+            key={selected.uuid}
+            uuid={selected.uuid}
+            text={selected.text.text}
+            layer={selected.text.layer}
+            height={selected.text.height}
+            thickness={selected.text.thickness}
+            writeAccess={writeAccess}
+            onCommitText={(text) => engine?.editSelectedObject({ text })}
+            onCommitHeight={(height) => engine?.editSelectedObject({ height })}
+            onCommitThickness={(thickness) => engine?.editSelectedObject({ thickness })}
+          />
+        )}
         <button
           type="button"
           disabled={!writeAccess}
@@ -212,6 +235,118 @@ function ViaFields({ uuid, size, drill, writeAccess, onCommitSize, onCommitDrill
           onBlur={(e) => {
             const v = Number(e.target.value);
             if (Number.isFinite(v) && v > 0 && v !== drill) onCommitDrill(v);
+          }}
+          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+        />
+      </label>
+    </>
+  );
+}
+
+interface GraphicFieldsProps {
+  uuid: string;
+  width: number;
+  writeAccess: boolean;
+  onCommitWidth: (width: number) => void;
+}
+
+// Same uncontrolled/key={uuid} discipline as SegmentFields -- see its own
+// doc comment.
+function GraphicFields({ uuid, width, writeAccess, onCommitWidth }: GraphicFieldsProps) {
+  return (
+    <>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-neutral-500">Type</dt>
+        <dd className="text-neutral-200">Board outline (Edge.Cuts)</dd>
+        <dt className="text-neutral-500">UUID</dt>
+        <dd className="truncate text-neutral-500" title={uuid}>
+          {uuid}
+        </dd>
+      </dl>
+      <label className="flex items-center justify-between text-xs text-neutral-400">
+        Width (mm)
+        <input
+          type="number"
+          step={0.05}
+          min={0.05}
+          defaultValue={width}
+          disabled={!writeAccess}
+          onBlur={(e) => {
+            const v = Number(e.target.value);
+            if (Number.isFinite(v) && v > 0 && v !== width) onCommitWidth(v);
+          }}
+          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+        />
+      </label>
+    </>
+  );
+}
+
+interface TextFieldsProps {
+  uuid: string;
+  text: string;
+  layer: string;
+  height: number;
+  thickness: number;
+  writeAccess: boolean;
+  onCommitText: (text: string) => void;
+  onCommitHeight: (height: number) => void;
+  onCommitThickness: (thickness: number) => void;
+}
+
+// Same uncontrolled/key={uuid} discipline as SegmentFields -- see its own
+// doc comment.
+function TextFields({ uuid, text, layer, height, thickness, writeAccess, onCommitText, onCommitHeight, onCommitThickness }: TextFieldsProps) {
+  return (
+    <>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-neutral-500">Type</dt>
+        <dd className="text-neutral-200">Board text</dd>
+        <dt className="text-neutral-500">Layer</dt>
+        <dd className="text-neutral-200">{layer}</dd>
+        <dt className="text-neutral-500">UUID</dt>
+        <dd className="truncate text-neutral-500" title={uuid}>
+          {uuid}
+        </dd>
+      </dl>
+      <label className="flex items-center justify-between text-xs text-neutral-400">
+        Text
+        <input
+          type="text"
+          defaultValue={text}
+          disabled={!writeAccess}
+          onBlur={(e) => {
+            if (e.target.value !== text) onCommitText(e.target.value);
+          }}
+          className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+        />
+      </label>
+      <label className="flex items-center justify-between text-xs text-neutral-400">
+        Height (mm)
+        <input
+          type="number"
+          step={0.1}
+          min={0.1}
+          defaultValue={height}
+          disabled={!writeAccess}
+          onBlur={(e) => {
+            const v = Number(e.target.value);
+            if (Number.isFinite(v) && v > 0 && v !== height) onCommitHeight(v);
+          }}
+          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+        />
+      </label>
+      <label className="flex items-center justify-between text-xs text-neutral-400">
+        Thickness (mm)
+        <input
+          type="number"
+          step={0.05}
+          min={0.05}
+          defaultValue={thickness}
+          disabled={!writeAccess}
+          onBlur={(e) => {
+            const v = Number(e.target.value);
+            if (Number.isFinite(v) && v > 0 && v !== thickness) onCommitThickness(v);
           }}
           className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
         />

@@ -44,7 +44,7 @@ export function PCBEditor({ project, onExit }: PCBEditorProps) {
     <div className="flex h-screen w-screen flex-col">
       <Toolbar engine={engine} project={project} onExit={onExit} />
       <div className="flex min-h-0 flex-1">
-        <Sidebar engine={engine} />
+        <Sidebar engine={engine} projectId={project.id} />
         <main className="relative flex-1">
           <canvas ref={canvasRef} className="h-full w-full" />
           {engine && <StatusBar engine={engine} />}

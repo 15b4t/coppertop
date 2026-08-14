@@ -271,6 +271,183 @@ export async function downloadRevision(projectId: string, revision: number): Pro
   }
 }
 
+// --- Footprint library (backend/cmd/server/footprints.go) ------------
+
+export interface FootprintSearchResult {
+  id: string;
+  library: string;
+  name: string;
+  description: string;
+  tags: string[];
+  pad_count: number;
+}
+
+/** Searches (or, for an empty query, browses) the hosted footprint library
+ * for FootprintPanel's placement tool. Not project-scoped -- the library is
+ * shared, static, seeded data (see footprints.go's own doc comment). */
+export async function searchFootprints(query: string): Promise<FootprintSearchResult[]> {
+  const qs = query ? `?q=${encodeURIComponent(query)}` : "";
+  const resp = await authedFetch(`/api/footprints/search${qs}`);
+  await throwIfNotOk(resp, "search footprints");
+  return (await resp.json()) as FootprintSearchResult[];
+}
+
+// --- Net classes / design rules (backend/cmd/server/netclasses.go) ---
+//
+// Deliberately separate from the WS object-lifecycle protocol (protocol.ts):
+// a project's .kicad_pro is a different file with its own package
+// (internal/kicadpro), edited here as plain, immediately-persisted HTTP
+// resources, not AST mutations inside an open PCB editing session -- see
+// netclasses.go's own doc comment. There is no undo/redo for these edits.
+
+export interface NetClass {
+  name: string;
+  clearance: number;
+  track_width: number;
+  via_diameter: number;
+  via_drill: number;
+  microvia_diameter: number;
+  microvia_drill: number;
+  diff_pair_width: number;
+  diff_pair_gap: number;
+  diff_pair_via_gap: number;
+  bus_width: number;
+  wire_width: number;
+}
+
+export interface NetClassPattern {
+  netclass: string;
+  pattern: string;
+}
+
+export interface ViaPreset {
+  diameter: number;
+  drill: number;
+}
+
+export interface NetClassesResponse {
+  has_project_file: boolean;
+  classes: NetClass[];
+  patterns: NetClassPattern[];
+  track_width_presets: number[];
+  via_presets: ViaPreset[];
+}
+
+export async function getNetClasses(projectId: string): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-classes`);
+  await throwIfNotOk(resp, "get net classes");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+/** Creates a new net class. fields carries only the numeric fields the
+ * caller wants set (unset ones simply don't exist on the new class yet --
+ * matches kicadpro.AddNetClass's own "never invents a value" discipline,
+ * see backend testdata/SOURCES.md). */
+export async function createNetClass(
+  projectId: string,
+  name: string,
+  fields: Partial<Omit<NetClass, "name">>,
+): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-classes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, fields }),
+  });
+  await throwIfNotOk(resp, "create net class");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+/** Edits one or more fields of an existing net class; unspecified fields
+ * are left completely untouched server-side (kicadpro.SetNetClassField's
+ * own per-field discipline). */
+export async function editNetClass(
+  projectId: string,
+  name: string,
+  fields: Partial<Omit<NetClass, "name">>,
+): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-classes/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(fields),
+  });
+  await throwIfNotOk(resp, "edit net class");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+export async function deleteNetClass(projectId: string, name: string): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-classes/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+  await throwIfNotOk(resp, "delete net class");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+export async function createNetClassPattern(
+  projectId: string,
+  netclass: string,
+  pattern: string,
+): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-class-patterns`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ netclass, pattern }),
+  });
+  await throwIfNotOk(resp, "create net class pattern");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+export async function deleteNetClassPattern(projectId: string, index: number): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/net-class-patterns/${index}`, { method: "DELETE" });
+  await throwIfNotOk(resp, "delete net class pattern");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+export async function setDesignRulePresets(
+  projectId: string,
+  presets: { track_widths?: number[]; via_presets?: ViaPreset[] },
+): Promise<NetClassesResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/design-rule-presets`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(presets),
+  });
+  await throwIfNotOk(resp, "set design rule presets");
+  return (await resp.json()) as NetClassesResponse;
+}
+
+// --- DRC (backend/cmd/server/drc.go) ----------------------------------
+
+export interface DrcViolationItem {
+  description: string;
+  uuid: string;
+  on_canvas: boolean;
+  pos: { x: number; y: number };
+}
+
+export interface DrcViolation {
+  description: string;
+  severity: string;
+  type: string;
+  items: DrcViolationItem[];
+}
+
+export interface DrcResponse {
+  build_used: string;
+  kicad_version: string;
+  violations: DrcViolation[];
+  unconnected_items: DrcViolation[];
+}
+
+/** Runs a real kicad-cli DRC pass against the project's current live state
+ * (architecture Δ3) -- can take up to ~90s on a large board (batchTimeout's
+ * own comment in export.go, based on a real measured ~42s run), so callers
+ * should show a loading state, not assume this resolves quickly. */
+export async function runDRC(projectId: string): Promise<DrcResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/drc`, { method: "POST" });
+  await throwIfNotOk(resp, "run DRC");
+  return (await resp.json()) as DrcResponse;
+}
+
 /** api_key is a query param, not a header: browsers can't set custom
  * headers on a WebSocket handshake. internal/auth.Service.FromWSRequest
  * accepts a `session_token` query param specifically for this route (its

@@ -4,14 +4,17 @@ import {
   bakeFootprintCourtyard,
   bakeFootprintGeometry,
   bakeFootprintMarkers,
+  bakeGraphicHighlight,
   bakeGraphics,
   bakeSegmentHighlight,
   bakeSelectionHighlight,
+  bakeTextHighlight,
   bakeTraces,
   bakeVias,
   bakeViaHighlight,
   computeFootprintBBox,
   computeTextPlacement,
+  graphicBBox,
   mirrorFootprintGeometry,
   parseArcs,
   parseGraphics,
@@ -20,6 +23,7 @@ import {
   parseTraces,
   parseVias,
   segmentBBox,
+  textBBox,
   viaBBox,
 } from "./bake";
 import type { DecodedBuffer } from "./protocol";
@@ -268,6 +272,36 @@ describe("bakeSegmentHighlight / bakeViaHighlight", () => {
     const [via] = parseVias(buffer(6, [1, 1, 0.5, 0.2, 0, 3]));
     expect(bakeSegmentHighlight(seg)).toBeDefined();
     expect(bakeViaHighlight(via)).toBeDefined();
+  });
+});
+
+describe("graphicBBox", () => {
+  it("covers the segment's path padded by half its width", () => {
+    const [seg] = parseGraphics(buffer(6, [0, 0, 10, 0, 0.1, 1]));
+    expectBBoxCloseTo(graphicBBox(seg), { minX: -0.05, minY: -0.05, maxX: 10.05, maxY: 0.05 });
+  });
+});
+
+describe("textBBox", () => {
+  it("is centered on the text's anchor point, sized by height and length", () => {
+    const item: TextItem = { text: "REV A", at: [5, 5, 0], height: 1, thickness: 0.1, layer: "F.SilkS", mirror: false };
+    const b = textBBox(item);
+    expect(b.minX).toBeLessThan(5);
+    expect(b.maxX).toBeGreaterThan(5);
+    expect(b.minY).toBeLessThan(5);
+    expect(b.maxY).toBeGreaterThan(5);
+    // Longer text should produce a wider bbox for the same height.
+    const longer = textBBox({ ...item, text: "REV A LONGER STRING" });
+    expect(longer.maxX - longer.minX).toBeGreaterThan(b.maxX - b.minX);
+  });
+});
+
+describe("bakeGraphicHighlight / bakeTextHighlight", () => {
+  it("build a Graphics without throwing", () => {
+    const [seg] = parseGraphics(buffer(6, [0, 0, 1, 1, 0.1, 1]));
+    const item: TextItem = { text: "X", at: [0, 0, 0], height: 1, thickness: 0.1, layer: "F.SilkS", mirror: false };
+    expect(bakeGraphicHighlight(seg)).toBeDefined();
+    expect(bakeTextHighlight(item)).toBeDefined();
   });
 });
 
