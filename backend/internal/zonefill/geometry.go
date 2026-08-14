@@ -92,27 +92,27 @@ func (r Ring) CW() Ring {
 	return out
 }
 
-// Bounds returns the axis-aligned bounding box of r as (min, max) corners.
-func (r Ring) Bounds() (min, max Point) {
+// Bounds returns the axis-aligned bounding box of r as (lo, hi) corners.
+func (r Ring) Bounds() (lo, hi Point) {
 	if len(r) == 0 {
 		return Point{}, Point{}
 	}
-	min, max = r[0], r[0]
+	lo, hi = r[0], r[0]
 	for _, p := range r[1:] {
-		if p.X < min.X {
-			min.X = p.X
+		if p.X < lo.X {
+			lo.X = p.X
 		}
-		if p.Y < min.Y {
-			min.Y = p.Y
+		if p.Y < lo.Y {
+			lo.Y = p.Y
 		}
-		if p.X > max.X {
-			max.X = p.X
+		if p.X > hi.X {
+			hi.X = p.X
 		}
-		if p.Y > max.Y {
-			max.Y = p.Y
+		if p.Y > hi.Y {
+			hi.Y = p.Y
 		}
 	}
-	return min, max
+	return lo, hi
 }
 
 // Centroid returns the ring's area-weighted centroid (not simply the

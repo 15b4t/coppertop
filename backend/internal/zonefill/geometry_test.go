@@ -58,9 +58,9 @@ func ringEqual(a, b Ring) bool {
 
 func TestRingBounds(t *testing.T) {
 	sq := squareRing()
-	min, max := sq.Bounds()
-	if min != (Point{0, 0}) || max != (Point{10, 10}) {
-		t.Fatalf("Bounds() = %v, %v", min, max)
+	lo, hi := sq.Bounds()
+	if lo != (Point{0, 0}) || hi != (Point{10, 10}) {
+		t.Fatalf("Bounds() = %v, %v", lo, hi)
 	}
 }
 

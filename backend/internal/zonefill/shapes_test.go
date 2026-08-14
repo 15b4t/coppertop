@@ -18,9 +18,9 @@ func TestCircleRing(t *testing.T) {
 	if got := c.AbsArea(); math.Abs(got-wantArea)/wantArea > 0.003 {
 		t.Fatalf("area = %v, want ~%v", got, wantArea)
 	}
-	min, max := c.Bounds()
-	if math.Abs(min.X-3) > 0.01 || math.Abs(max.X-7) > 0.01 {
-		t.Fatalf("bounds = %v..%v, want ~3..7", min, max)
+	minPt, maxPt := c.Bounds()
+	if math.Abs(minPt.X-3) > 0.01 || math.Abs(maxPt.X-7) > 0.01 {
+		t.Fatalf("bounds = %v..%v, want ~3..7", minPt, maxPt)
 	}
 }
 
@@ -36,17 +36,17 @@ func TestRectRing(t *testing.T) {
 	if got := r.AbsArea(); math.Abs(got-8) > 1e-9 {
 		t.Fatalf("area = %v, want 8", got)
 	}
-	min, max := r.Bounds()
-	if min != (Point{-2, -1}) || max != (Point{2, 1}) {
-		t.Fatalf("bounds = %v..%v", min, max)
+	minPt, maxPt := r.Bounds()
+	if minPt != (Point{-2, -1}) || maxPt != (Point{2, 1}) {
+		t.Fatalf("bounds = %v..%v", minPt, maxPt)
 	}
 }
 
 func TestRectRingRotation(t *testing.T) {
 	// A 4x2 rect rotated 90 degrees should have a 2x4 bounding box.
 	r := RectRing(Point{0, 0}, 4, 2, 90)
-	min, max := r.Bounds()
-	w, h := max.X-min.X, max.Y-min.Y
+	minPt, maxPt := r.Bounds()
+	w, h := maxPt.X-minPt.X, maxPt.Y-minPt.Y
 	if math.Abs(w-2) > 1e-6 || math.Abs(h-4) > 1e-6 {
 		t.Fatalf("rotated bbox = %v x %v, want 2 x 4", w, h)
 	}

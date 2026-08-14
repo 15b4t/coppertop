@@ -35,9 +35,14 @@ const (
 type ShapeKind int
 
 const (
+	// ShapeCircle uses Obstacle.Center/Radius.
 	ShapeCircle ShapeKind = iota
+	// ShapeRect uses Obstacle.Center/Width/Height/RotationDeg.
 	ShapeRect
+	// ShapeRoundRect uses ShapeRect's fields plus Obstacle.CornerRadius.
 	ShapeRoundRect
+	// ShapeOval uses the same fields as ShapeRect (CornerRadius is
+	// derived automatically as half the shorter side).
 	ShapeOval
 	// ShapePolygon uses Obstacle.Polygon verbatim (already positioned in
 	// board coordinates) — for custom pad shapes or another zone's real

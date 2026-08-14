@@ -57,10 +57,10 @@ func RoundRectRing(center Point, width, height, cornerRadius, rotationDeg float6
 	// Build the four rounded corners as quarter-circle arcs around the
 	// four inset corner centers, going CCW starting from the bottom-right.
 	corners := []struct{ cx, cy, startDeg float64 }{
-		{hw - r, hh - r, 0},    // bottom-right (local coords: +Y is "down" but this is a local, unrotated shape space; the visual sense doesn't matter for correctness)
-		{-hw + r, hh - r, 90},  // bottom-left
+		{hw - r, hh - r, 0},     // bottom-right (local coords: +Y is "down" but this is a local, unrotated shape space; the visual sense doesn't matter for correctness)
+		{-hw + r, hh - r, 90},   // bottom-left
 		{-hw + r, -hh + r, 180}, // top-left
-		{hw - r, -hh + r, 270}, // top-right
+		{hw - r, -hh + r, 270},  // top-right
 	}
 	var local Ring
 	for _, c := range corners {
