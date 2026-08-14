@@ -131,6 +131,30 @@ func TestNewSegmentIsIndexedByIdentity(t *testing.T) {
 	}
 }
 
+// TestBuildFullIndexIndexesPreExistingZonesAndGraphics confirms the real
+// completeness gap fullyIndexedTopLevelKinds' own doc comment used to flag
+// is actually fixed: a zone/gr_line/gr_text that already existed in an
+// *uploaded* board (medium.kicad_pcb has 89 real filled zones and many
+// real gr_line/gr_text nodes, not ones this session created) must be
+// indexed by BuildFullIndex, the same way session.New's Index is built --
+// otherwise DELETE_OBJECT/EDIT_OBJECT against a pre-existing zone/graphic/
+// text would fail with ErrUnknownTarget despite CREATE_ZONE/CREATE_GRAPHIC/
+// CREATE_TEXT existing.
+func TestBuildFullIndexIndexesPreExistingZonesAndGraphics(t *testing.T) {
+	doc := parseCorpusBoard(t, "medium.kicad_pcb")
+	idx := BuildFullIndex(doc.Root)
+
+	foundKinds := map[string]bool{}
+	for _, n := range idx {
+		foundKinds[n.Head()] = true
+	}
+	for _, kind := range []string{"zone", "gr_line", "gr_text"} {
+		if !foundKinds[kind] {
+			t.Errorf("BuildFullIndex against medium.kicad_pcb has no indexed %q node, want at least one (this corpus board has real ones)", kind)
+		}
+	}
+}
+
 func TestNewViaRoundTripsAfterDelete(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	original := Serialize(doc)

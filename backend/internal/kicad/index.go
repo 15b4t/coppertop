@@ -31,15 +31,23 @@ func BuildIndex(root *Node) Index {
 
 // fullyIndexedTopLevelKinds are the top-level node types Phase 2's object
 // lifecycle protocol (architecture Δ1) can target by UUID via
-// BuildFullIndex. Confirmed against real corpus files that segment/via
-// carry the same identity-field convention as footprint (backend/testdata/
-// boards/SOURCES.md): (uuid "...") quoted on KiCad 9.0, (tstamp ...) bare on
-// KiCad 7. zone/gr_text/gr_line etc. are not yet indexed -- added when
-// CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land.
+// BuildFullIndex. Confirmed against real corpus files that segment/via/
+// zone/gr_line/gr_text all carry the same identity-field convention as
+// footprint (backend/testdata/boards/SOURCES.md): (uuid "...") quoted on
+// KiCad 9.0, (tstamp ...) bare on KiCad 7. zone/gr_line/gr_text were added
+// once CREATE_ZONE/CREATE_GRAPHIC/CREATE_TEXT landed -- without this, a
+// zone/graphic/text that already existed in an *uploaded* board (as
+// opposed to one created this session, which Create* adds to Session.Index
+// directly) would be untargetable by DELETE_OBJECT/EDIT_OBJECT: a real
+// completeness gap this map's own prior comment had already flagged as
+// "added when CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land."
 var fullyIndexedTopLevelKinds = map[string]bool{
 	"footprint": true,
 	"segment":   true,
 	"via":       true,
+	"zone":      true,
+	"gr_line":   true,
+	"gr_text":   true,
 }
 
 // BuildFullIndex is BuildIndex extended to every object type the object

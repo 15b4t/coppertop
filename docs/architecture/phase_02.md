@@ -69,8 +69,27 @@ arbitrary user-supplied string content into a quoted S-expression atom, which Ph
 real newline as the literal `\n` two-character sequence, verified against a real multi-line
 `(gr_text "by\n@lucysrausch\n...")` node in `medium.kicad_pcb` — confirmed round-trip-safe through
 the real lexer with a test that serializes, re-parses from scratch, and reads the text back exactly
-(quotes, backslash, and a newline all in one string). **Not yet built**: `EDIT_OBJECT` for any
-type beyond segment/via. One real
+(quotes, backslash, and a newline all in one string).
+
+**`EDIT_OBJECT` extended 2026-08-14** to `gr_line` (width, nested under `stroke`), `gr_text`
+(text/height/thickness — text is a new `*string` field on `EditObjectParams`, the first
+non-numeric EDIT_OBJECT field), and `zone` (clearance). Required two new generic `internal/kicad`
+primitives beyond the existing direct-child-only `SetSingleValue`: `SetNestedValue`/
+`RestoreNestedValue` (descend a path of child-list heads, e.g. `["stroke","width"]` or
+`["effects","font","size"]`, and set/restore a specific argument index — needed because a `(size H
+H)` node has two identical arguments that both need updating for CREATE_TEXT's square-font-size
+convention) and `SetTextValue`/`RestoreTextValue` (the text-content counterpart, using
+`QuoteString`/exact-raw-text restore instead of number formatting). **A real, separately-found
+completeness gap fixed alongside this**: `fullyIndexedTopLevelKinds` (the set `BuildFullIndex`
+consults when loading an *uploaded* board) still only listed `footprint`/`segment`/`via` even
+after `CREATE_ZONE`/`CREATE_GRAPHIC`/`CREATE_TEXT` landed — meaning a zone/graphic/text that
+already existed in an uploaded file (not one created this session, which `Create*` indexes
+directly) was untargetable by `DELETE_OBJECT`/`EDIT_OBJECT` at all. Fixed by adding
+`zone`/`gr_line`/`gr_text` to that set, verified against `medium.kicad_pcb`'s own real pre-existing
+zones/graphics/text (`TestBuildFullIndexIndexesPreExistingZonesAndGraphics`), not just
+this-session-created fixtures.
+
+One real
 finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
 JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
 files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the

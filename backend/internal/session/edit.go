@@ -8,22 +8,28 @@ import (
 )
 
 // EditObjectParams is the client-facing (and replay-facing) shape for
-// EDIT_OBJECT (architecture Δ1). Exactly one shape applies depending on the
-// target's actual node type: Width for a segment, Size and/or Drill for a
-// via -- kept generic ("stays type-agnostic... doesn't need per-type
-// parameter shapes", per Δ1's own framing) by having the same struct cover
-// every currently-editable type rather than a discriminated union.
+// EDIT_OBJECT (architecture Δ1). Exactly one subset of fields applies
+// depending on the target's actual node type -- kept generic ("stays
+// type-agnostic... doesn't need per-type parameter shapes", per Δ1's own
+// framing) by having one struct cover every currently-editable type rather
+// than a discriminated union. Text is a *string (not a float) since
+// gr_text's content isn't a number -- see editFieldsCommand.Apply's
+// "gr_text" case.
 type EditObjectParams struct {
-	Width *float64 `json:"width,omitempty"`
-	Size  *float64 `json:"size,omitempty"`
-	Drill *float64 `json:"drill,omitempty"`
+	Width     *float64 `json:"width,omitempty"`
+	Size      *float64 `json:"size,omitempty"`
+	Drill     *float64 `json:"drill,omitempty"`
+	Text      *string  `json:"text,omitempty"`
+	Height    *float64 `json:"height,omitempty"`
+	Thickness *float64 `json:"thickness,omitempty"`
+	Clearance *float64 `json:"clearance,omitempty"`
 }
 
-// EditObject edits an existing segment or via's fields, generic over UUID
-// (any indexed node type, unlike Apply which is footprint-only). Locked
-// footprints would be refused the same way DeleteObject refuses them, but
-// EDIT_OBJECT has no footprint-editable fields yet, so that branch is
-// currently unreachable -- kept for when it does.
+// EditObject edits an existing object's fields, generic over UUID (any
+// indexed node type, unlike Apply which is footprint-only). Locked
+// footprints are refused the same way DeleteObject refuses them -- kept
+// even though EDIT_OBJECT has no footprint-editable fields yet, so it's
+// already correct once one is added.
 func (s *Session) EditObject(targetUUID string, p EditObjectParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -47,20 +53,27 @@ func (s *Session) EditObject(targetUUID string, p EditObjectParams) error {
 	return nil
 }
 
-// fieldValue is one (child-list-name, value-to-set) pair -- the unit
-// editFieldsCommand.Apply operates on.
+// fieldValue is one nested-node edit -- path is the sequence of child-list
+// heads to descend (e.g. []string{"stroke", "width"} for a gr_line's
+// width, or just []string{"width"} for a segment's own direct child,
+// which SetNestedValue treats identically to the old direct-child-only
+// SetSingleValue). argIndex selects which Children[i] of the found node to
+// set -- almost always 1 (KiCad's single-value convention), except a
+// (size H H) node's two identical arguments, which need argIndex 1 and 2
+// set to the same height via two separate fieldValue entries.
 type fieldValue struct {
-	head  string
-	value float64
+	path     []string
+	argIndex int
+	value    float64
 }
 
-// fieldRaw is one (child-list-name, exact-previous-raw-text) pair --
-// restoreFieldsCommand's unit, kept separate from fieldValue because an
-// inverse must restore the *exact* prior text (never a reformatted float),
-// the same discipline restorePositionCommand uses for footprints.
+// fieldRaw is fieldValue's captured-inverse counterpart: the exact prior
+// raw text, restored verbatim (never reformatted through float64) the same
+// discipline restorePositionCommand uses for footprints.
 type fieldRaw struct {
-	head string
-	raw  string
+	path     []string
+	argIndex int
+	raw      string
 }
 
 // editFieldsCommand is the user-initiated form of EDIT_OBJECT. It
@@ -74,35 +87,74 @@ func (c editFieldsCommand) ActionName() string { return ActionEditObject }
 
 func (c editFieldsCommand) Apply(node *kicad.Node) (Command, error) {
 	var edits []fieldValue
+	var textEdit *string
+
 	switch node.Head() {
 	case "segment":
 		if c.p.Width == nil {
 			return nil, fmt.Errorf("session: EDIT_OBJECT on a segment requires width")
 		}
-		edits = []fieldValue{{head: "width", value: *c.p.Width}}
+		edits = []fieldValue{{path: []string{"width"}, argIndex: 1, value: *c.p.Width}}
 	case "via":
 		if c.p.Size == nil && c.p.Drill == nil {
 			return nil, fmt.Errorf("session: EDIT_OBJECT on a via requires size and/or drill")
 		}
 		if c.p.Size != nil {
-			edits = append(edits, fieldValue{head: "size", value: *c.p.Size})
+			edits = append(edits, fieldValue{path: []string{"size"}, argIndex: 1, value: *c.p.Size})
 		}
 		if c.p.Drill != nil {
-			edits = append(edits, fieldValue{head: "drill", value: *c.p.Drill})
+			edits = append(edits, fieldValue{path: []string{"drill"}, argIndex: 1, value: *c.p.Drill})
 		}
+	case "gr_line":
+		if c.p.Width == nil {
+			return nil, fmt.Errorf("session: EDIT_OBJECT on a gr_line requires width")
+		}
+		edits = []fieldValue{{path: []string{"stroke", "width"}, argIndex: 1, value: *c.p.Width}}
+	case "gr_text":
+		if c.p.Text == nil && c.p.Height == nil && c.p.Thickness == nil {
+			return nil, fmt.Errorf("session: EDIT_OBJECT on a gr_text requires text, height, and/or thickness")
+		}
+		if c.p.Height != nil {
+			// (size H H): both arguments set to the same value -- KiCad's
+			// square-font-size convention this platform's own NewText
+			// already writes (kicad/create.go).
+			edits = append(edits,
+				fieldValue{path: []string{"effects", "font", "size"}, argIndex: 1, value: *c.p.Height},
+				fieldValue{path: []string{"effects", "font", "size"}, argIndex: 2, value: *c.p.Height},
+			)
+		}
+		if c.p.Thickness != nil {
+			edits = append(edits, fieldValue{path: []string{"effects", "font", "thickness"}, argIndex: 1, value: *c.p.Thickness})
+		}
+		textEdit = c.p.Text
+	case "zone":
+		if c.p.Clearance == nil {
+			return nil, fmt.Errorf("session: EDIT_OBJECT on a zone requires clearance")
+		}
+		edits = []fieldValue{{path: []string{"connect_pads", "clearance"}, argIndex: 1, value: *c.p.Clearance}}
 	default:
 		return nil, fmt.Errorf("session: EDIT_OBJECT not supported for node kind %q", node.Head())
 	}
 
 	prev := make([]fieldRaw, len(edits))
 	for i, e := range edits {
-		p, err := kicad.SetSingleValue(node, e.head, e.value)
+		p, err := kicad.SetNestedValue(node, e.path, e.argIndex, e.value)
 		if err != nil {
 			return nil, err
 		}
-		prev[i] = fieldRaw{head: e.head, raw: p}
+		prev[i] = fieldRaw{path: e.path, argIndex: e.argIndex, raw: p}
 	}
-	return restoreFieldsCommand{fields: prev}, nil
+
+	var prevText *string
+	if textEdit != nil {
+		p, err := kicad.SetTextValue(node, *textEdit)
+		if err != nil {
+			return nil, err
+		}
+		prevText = &p
+	}
+
+	return restoreFieldsCommand{fields: prev, text: prevText}, nil
 }
 
 // restoreFieldsCommand is the inverse of editFieldsCommand (and of itself,
@@ -111,6 +163,7 @@ func (c editFieldsCommand) Apply(node *kicad.Node) (Command, error) {
 // footprints.
 type restoreFieldsCommand struct {
 	fields []fieldRaw
+	text   *string // previous raw (already-quoted) text, if a text edit happened
 }
 
 func (c restoreFieldsCommand) ActionName() string { return ActionEditObject }
@@ -118,16 +171,32 @@ func (c restoreFieldsCommand) ActionName() string { return ActionEditObject }
 func (c restoreFieldsCommand) Apply(node *kicad.Node) (Command, error) {
 	redo := make([]fieldRaw, len(c.fields))
 	for i, f := range c.fields {
-		child := node.Child(f.head)
-		if child == nil || len(child.Children) < 2 {
-			return nil, fmt.Errorf("session: %s has no (%s ...) node", node.Head(), f.head)
+		child, err := kicad.DescendPath(node, f.path)
+		if err != nil {
+			return nil, err
 		}
-		redo[i] = fieldRaw{head: f.head, raw: child.Children[1].Raw}
-		if err := kicad.RestoreSingleValue(node, f.head, f.raw); err != nil {
+		if len(child.Children) <= f.argIndex {
+			return nil, fmt.Errorf("session: %s has no argument %d along path %v", node.Head(), f.argIndex, f.path)
+		}
+		redo[i] = fieldRaw{path: f.path, argIndex: f.argIndex, raw: child.Children[f.argIndex].Raw}
+		if err := kicad.RestoreNestedValue(node, f.path, f.argIndex, f.raw); err != nil {
 			return nil, err
 		}
 	}
-	return restoreFieldsCommand{fields: redo}, nil
+
+	var redoText *string
+	if c.text != nil {
+		if len(node.Children) < 2 {
+			return nil, fmt.Errorf("session: %s missing its text argument", node.Head())
+		}
+		cur := node.Children[1].Raw
+		redoText = &cur
+		if err := kicad.RestoreTextValue(node, *c.text); err != nil {
+			return nil, err
+		}
+	}
+
+	return restoreFieldsCommand{fields: redo, text: redoText}, nil
 }
 
 // editObjectResultParams reads node's CURRENT field values back into an
@@ -148,6 +217,24 @@ func editObjectResultParams(node *kicad.Node) (json.RawMessage, error) {
 			return nil, err
 		}
 		return json.Marshal(EditObjectParams{Size: &size, Drill: &drill})
+	case "gr_line":
+		_, _, _, _, width, _, err := kicad.GraphicFields(node)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(EditObjectParams{Width: &width})
+	case "gr_text":
+		text, _, _, _, _, height, thickness, err := kicad.TextFields(node)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(EditObjectParams{Text: &text, Height: &height, Thickness: &thickness})
+	case "zone":
+		p, err := zoneFields(node)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(EditObjectParams{Clearance: &p.Clearance})
 	default:
 		return nil, fmt.Errorf("session: EDIT_OBJECT result reporting not supported for node kind %q", node.Head())
 	}

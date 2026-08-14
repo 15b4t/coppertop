@@ -46,6 +46,78 @@ func RestoreSingleValue(node *Node, head, prevRaw string) error {
 	return nil
 }
 
+// DescendPath walks node via successive Child(name) calls -- e.g. path
+// []string{"stroke", "width"} on a gr_line finds the (width W) node nested
+// inside its (stroke ...) list, which SetSingleValue's direct-child-only
+// lookup can't reach.
+func DescendPath(node *Node, path []string) (*Node, error) {
+	cur := node
+	for _, name := range path {
+		cur = cur.Child(name)
+		if cur == nil {
+			return nil, fmt.Errorf("kicad: %s has no (%s ...) node along path %v", node.Head(), name, path)
+		}
+	}
+	return cur, nil
+}
+
+// SetNestedValue generalizes SetSingleValue to a value that isn't node's
+// own direct child (e.g. a gr_line's width, nested under stroke; a
+// gr_text's font size/thickness, nested under effects.font) and to a node
+// that may carry more than one value argument (argIndex selects which
+// Children[argIndex] to set -- e.g. a (size H H) node needs both its
+// height and width arguments set to the same value for CREATE_TEXT's
+// square font size convention, two separate SetNestedValue calls with
+// argIndex 1 and 2 against the same path).
+func SetNestedValue(node *Node, path []string, argIndex int, f float64) (prevRaw string, err error) {
+	target, err := DescendPath(node, path)
+	if err != nil {
+		return "", err
+	}
+	if len(target.Children) <= argIndex {
+		return "", fmt.Errorf("kicad: %s: node at path %v has no argument %d", node.Head(), path, argIndex)
+	}
+	prevRaw = target.Children[argIndex].Raw
+	target.Children[argIndex].Raw = formatNumber(f)
+	return prevRaw, nil
+}
+
+// RestoreNestedValue is SetNestedValue's inverse, restoring the exact
+// previous raw text rather than reformatting through float64.
+func RestoreNestedValue(node *Node, path []string, argIndex int, prevRaw string) error {
+	target, err := DescendPath(node, path)
+	if err != nil {
+		return err
+	}
+	if len(target.Children) <= argIndex {
+		return fmt.Errorf("kicad: %s: node at path %v has no argument %d", node.Head(), path, argIndex)
+	}
+	target.Children[argIndex].Raw = prevRaw
+	return nil
+}
+
+// SetTextValue rewrites a gr_text node's own text argument (Children[1])
+// to text, escaped via QuoteString, returning the previous raw (still
+// quoted/escaped) text for an exact-restore inverse.
+func SetTextValue(node *Node, text string) (prevRaw string, err error) {
+	if len(node.Children) < 2 {
+		return "", fmt.Errorf("kicad: %s missing its text argument", node.Head())
+	}
+	prevRaw = node.Children[1].Raw
+	node.Children[1].Raw = QuoteString(text)
+	return prevRaw, nil
+}
+
+// RestoreTextValue sets a gr_text node's text argument back to the exact
+// previous raw (already-quoted) text.
+func RestoreTextValue(node *Node, prevRaw string) error {
+	if len(node.Children) < 2 {
+		return fmt.Errorf("kicad: %s missing its text argument", node.Head())
+	}
+	node.Children[1].Raw = prevRaw
+	return nil
+}
+
 // AtPosition reads a footprint's (at x y [angle]) node. angle is 0 when the
 // third argument is omitted, matching KiCad's own convention of eliding a
 // zero angle.
