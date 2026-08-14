@@ -420,6 +420,32 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
+	case ActionCreateGraphic:
+		var p CreateGraphicParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateGraphic(newUUID, session.CreateGraphicParams{
+			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
+	case ActionCreateText:
+		var p CreateTextParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateText(newUUID, session.CreateTextParams{
+			Text: p.Text, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer, Height: p.Height, Thickness: p.Thickness,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
 	case ActionDeleteObject:
 		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
 			return Envelope{}, err

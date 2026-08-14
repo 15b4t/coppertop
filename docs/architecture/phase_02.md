@@ -58,9 +58,19 @@ created/filled zone introduces — run it after creating a zone near footprints.
 end to end: a zone created by this platform, serialized, loads cleanly in real `kicad/kicad:9.0` and
 DRCs successfully (one benign warning, "Legacy zone fill strategy is not supported anymore... best
 effort conversion," which the *real corpus zones this code's shape is modeled on* also trigger when
-opened by the newer KiCad — not a defect introduced by this implementation). **Not yet built**:
-`CREATE_TEXT`/`CREATE_GRAPHIC`, board outline editing, and `EDIT_OBJECT` for any type beyond
-segment/via. One real
+opened by the newer KiCad — not a defect introduced by this implementation). **`CREATE_GRAPHIC`/`CREATE_TEXT` added 2026-08-14`** — straight-segment board graphics
+(`gr_line`, verified real shape) and board-level text (`gr_text`), following the same pattern as
+CREATE_TRACE/CREATE_VIA. Board outline editing on Edge.Cuts uses `CREATE_GRAPHIC` directly (an
+outline segment is just a `gr_line` on that layer) — no separate action was needed. Curved outline
+segments (`gr_arc`) are a disclosed, not-yet-built gap (straight-segment-only outlines for now).
+`CREATE_TEXT` required a genuinely new piece of machinery this project didn't have before: writing
+arbitrary user-supplied string content into a quoted S-expression atom, which Phase 1 never needed
+(only numbers were ever patched). `kicad.QuoteString`/`unquoteKiCadString` escape `\`, `"`, and a
+real newline as the literal `\n` two-character sequence, verified against a real multi-line
+`(gr_text "by\n@lucysrausch\n...")` node in `medium.kicad_pcb` — confirmed round-trip-safe through
+the real lexer with a test that serializes, re-parses from scratch, and reads the text back exactly
+(quotes, backslash, and a newline all in one string). **Not yet built**: `EDIT_OBJECT` for any
+type beyond segment/via. One real
 finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
 JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
 files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the

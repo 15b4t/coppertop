@@ -23,6 +23,8 @@ const (
 	ActionCreateVia       Action = "CREATE_VIA"
 	ActionCreateFootprint Action = "CREATE_FOOTPRINT"
 	ActionCreateZone      Action = "CREATE_ZONE"
+	ActionCreateGraphic   Action = "CREATE_GRAPHIC"
+	ActionCreateText      Action = "CREATE_TEXT"
 	ActionDeleteObject    Action = "DELETE_OBJECT"
 	ActionEditObject      Action = "EDIT_OBJECT"
 )
@@ -112,6 +114,30 @@ type CreateZoneParams struct {
 	MinIslandArea      float64     `json:"min_island_area"`
 	HatchEdge          float64     `json:"hatch_edge"`
 	Priority           int         `json:"priority"`
+}
+
+// CreateGraphicParams is Envelope.Parameters for ActionCreateGraphic (a
+// board-level gr_line -- board outline editing on Edge.Cuts uses this same
+// action).
+type CreateGraphicParams struct {
+	StartX float64 `json:"start_x"`
+	StartY float64 `json:"start_y"`
+	EndX   float64 `json:"end_x"`
+	EndY   float64 `json:"end_y"`
+	Width  float64 `json:"width"`
+	Layer  string  `json:"layer"`
+}
+
+// CreateTextParams is Envelope.Parameters for ActionCreateText (a
+// board-level gr_text, e.g. a silkscreen label).
+type CreateTextParams struct {
+	Text      string  `json:"text"`
+	X         float64 `json:"x"`
+	Y         float64 `json:"y"`
+	Angle     float64 `json:"angle,omitempty"`
+	Layer     string  `json:"layer"`
+	Height    float64 `json:"height"`
+	Thickness float64 `json:"thickness"`
 }
 
 // EditObjectParams is Envelope.Parameters for ActionEditObject. Mirrors

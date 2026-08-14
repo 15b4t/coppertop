@@ -19,6 +19,8 @@ const (
 	ActionCreateVia       = "CREATE_VIA"
 	ActionCreateFootprint = "CREATE_FOOTPRINT"
 	ActionCreateZone      = "CREATE_ZONE"
+	ActionCreateGraphic   = "CREATE_GRAPHIC"
+	ActionCreateText      = "CREATE_TEXT"
 	ActionDeleteObject    = "DELETE_OBJECT"
 	ActionEditObject      = "EDIT_OBJECT"
 )

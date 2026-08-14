@@ -91,6 +91,71 @@ func (s *Session) CreateVia(identity string, p CreateViaParams) error {
 	return nil
 }
 
+// CreateGraphicParams is the client-facing (and replay-facing) shape for
+// CREATE_GRAPHIC. This first cut covers straight segments only (a
+// (gr_line ...) node) -- board outline editing on Edge.Cuts uses this same
+// action, since an outline segment is just a gr_line on that layer.
+// Curved outline segments (gr_arc) are a disclosed, not-yet-built gap.
+type CreateGraphicParams struct {
+	StartX float64 `json:"start_x"`
+	StartY float64 `json:"start_y"`
+	EndX   float64 `json:"end_x"`
+	EndY   float64 `json:"end_y"`
+	Width  float64 `json:"width"`
+	Layer  string  `json:"layer"`
+}
+
+// CreateGraphic creates a new board-level graphic line (a gr_line, e.g. an
+// Edge.Cuts board-outline segment or silkscreen line) under identity, same
+// discipline as CreateSegment.
+func (s *Session) CreateGraphic(identity string, p CreateGraphicParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	style := kicad.DetectIdentityStyle(s.Doc.Root)
+	node := kicad.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style)
+	kicad.AppendChild(s.Doc.Root, node)
+	s.Index[identity] = node
+
+	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
+	s.redoStack = nil
+	s.DocVersion++
+	return nil
+}
+
+// CreateTextParams is the client-facing (and replay-facing) shape for
+// CREATE_TEXT (a board-level gr_text -- e.g. a silkscreen label, not a
+// footprint's own reference/value field).
+type CreateTextParams struct {
+	Text      string  `json:"text"`
+	X         float64 `json:"x"`
+	Y         float64 `json:"y"`
+	Angle     float64 `json:"angle"`
+	Layer     string  `json:"layer"`
+	Height    float64 `json:"height"`
+	Thickness float64 `json:"thickness"`
+}
+
+// CreateText creates a new board-level text object under identity, same
+// discipline as CreateSegment. Text content is escaped via
+// kicad.QuoteString -- arbitrary user text may contain quotes/backslashes/
+// newlines, verified against a real multi-line gr_text in the corpus
+// (kicad/create.go's QuoteString doc comment).
+func (s *Session) CreateText(identity string, p CreateTextParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	style := kicad.DetectIdentityStyle(s.Doc.Root)
+	node := kicad.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style)
+	kicad.AppendChild(s.Doc.Root, node)
+	s.Index[identity] = node
+
+	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
+	s.redoStack = nil
+	s.DocVersion++
+	return nil
+}
+
 // DeleteObject removes the node identified by targetUUID -- any of
 // footprint, segment, or via (architecture Δ1's generic delete; more types
 // join as CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land). Locked footprints
@@ -189,6 +254,20 @@ func createActionAndParams(node *kicad.Node) (action string, params json.RawMess
 		}
 		b, err := json.Marshal(p)
 		return ActionCreateZone, b, err
+	case "gr_line":
+		startX, startY, endX, endY, width, layer, err := kicad.GraphicFields(node)
+		if err != nil {
+			return "", nil, err
+		}
+		b, err := json.Marshal(CreateGraphicParams{StartX: startX, StartY: startY, EndX: endX, EndY: endY, Width: width, Layer: layer})
+		return ActionCreateGraphic, b, err
+	case "gr_text":
+		text, x, y, angle, layer, height, thickness, err := kicad.TextFields(node)
+		if err != nil {
+			return "", nil, err
+		}
+		b, err := json.Marshal(CreateTextParams{Text: text, X: x, Y: y, Angle: angle, Layer: layer, Height: height, Thickness: thickness})
+		return ActionCreateText, b, err
 	default:
 		return "", nil, fmt.Errorf("session: unsupported node kind %q for structural re-insertion", node.Head())
 	}

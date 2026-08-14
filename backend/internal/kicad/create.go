@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // NewUUID returns a fresh random RFC 4122 v4 UUID, lowercase hex,
@@ -151,6 +152,76 @@ func NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity 
 		layersPair(layer1, layer2),
 		singleValue("net", strconv.Itoa(net)),
 		identityChild(style, identity),
+	}}
+}
+
+// QuoteString encodes s as a KiCad quoted-atom string literal: backslash
+// and double-quote are escaped (\\, \"), and a real newline is written as
+// the literal two-character escape "\n" -- verified against a real
+// multi-line (gr_text "by\n@lucysrausch\n...") node in
+// backend/testdata/boards/medium.kicad_pcb, which stores exactly this
+// two-character escape rather than a raw newline byte. This is the only
+// place this project constructs a quoted atom from arbitrary (not
+// UUID/number) text -- every other identityChild/singleValue call site
+// passes content that can't contain a quote or backslash.
+func QuoteString(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	s = strings.ReplaceAll(s, "\n", `\n`)
+	return `"` + s + `"`
+}
+
+// NewGraphic constructs a new (gr_line ...) board-level graphic node,
+// matching the real, verified shape (backend/testdata/boards/
+// medium.kicad_pcb): "(gr_line (start X Y) (end X Y) (stroke (width W)
+// (type solid)) (layer L) (tstamp|uuid ID))". Board outline editing
+// (Edge.Cuts) uses this same constructor -- an outline segment is just a
+// gr_line on that layer, the same real file-format fact this project's own
+// architecture doc already establishes for the read path (architecture
+// §6.3). Curved outlines (gr_arc) are a disclosed, not-yet-built gap here.
+func NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle) *Node {
+	stroke := &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: "stroke"},
+		singleValue("width", formatNumber(width)),
+		{Kind: KindList, Leading: " ", Children: []*Node{
+			{Kind: KindAtom, Raw: "type"},
+			{Kind: KindAtom, Raw: "solid", Leading: " "},
+		}},
+	}}
+	return &Node{Kind: KindList, Children: []*Node{
+		{Kind: KindAtom, Raw: "gr_line"},
+		xyPair("start", startX, startY),
+		xyPair("end", endX, endY),
+		stroke,
+		singleValue("layer", `"`+layer+`"`),
+		identityChild(style, identity),
+	}}
+}
+
+// NewText constructs a new (gr_text ...) board-level text node, matching
+// the real, verified shape (medium.kicad_pcb): "(gr_text "TEXT" (at X Y
+// [ANGLE]) (layer L) (tstamp|uuid ID) (effects (font (size H H) (thickness
+// T))))". text is escaped via QuoteString.
+func NewText(text string, x, y, angle float64, layer string, height, thickness float64, identity string, style IdentityStyle) *Node {
+	effects := &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: "effects"},
+		{Kind: KindList, Leading: " ", Children: []*Node{
+			{Kind: KindAtom, Raw: "font"},
+			{Kind: KindList, Leading: " ", Children: []*Node{
+				{Kind: KindAtom, Raw: "size"},
+				{Kind: KindAtom, Raw: formatNumber(height), Leading: " "},
+				{Kind: KindAtom, Raw: formatNumber(height), Leading: " "},
+			}},
+			singleValue("thickness", formatNumber(thickness)),
+		}},
+	}}
+	return &Node{Kind: KindList, Children: []*Node{
+		{Kind: KindAtom, Raw: "gr_text"},
+		{Kind: KindAtom, Raw: QuoteString(text), Leading: " "},
+		NewAtNode(x, y, angle),
+		singleValue("layer", `"`+layer+`"`),
+		identityChild(style, identity),
+		effects,
 	}}
 }
 

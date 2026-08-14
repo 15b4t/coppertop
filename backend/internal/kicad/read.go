@@ -3,6 +3,7 @@ package kicad
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 func parseFloatArg(list *Node, argIndex int, context string) (float64, error) {
@@ -86,4 +87,110 @@ func ViaFields(via *Node) (x, y, size, drill float64, layer1, layer2 string, net
 	}
 	net = netVal
 	return x, y, size, drill, layer1, layer2, net, nil
+}
+
+// GraphicFields reads a (gr_line (start X Y) (end X Y) (stroke (width W)
+// ...) (layer L) (uuid|tstamp ID)) node's current field values, the
+// read-side counterpart to NewGraphic.
+func GraphicFields(gr *Node) (startX, startY, endX, endY, width float64, layer string, err error) {
+	start := gr.Child("start")
+	end := gr.Child("end")
+	stroke := gr.Child("stroke")
+	layerNode := gr.Child("layer")
+	if start == nil || end == nil || stroke == nil || layerNode == nil {
+		return 0, 0, 0, 0, 0, "", fmt.Errorf("kicad: gr_line missing a required field")
+	}
+	widthNode := stroke.Child("width")
+	if widthNode == nil {
+		return 0, 0, 0, 0, 0, "", fmt.Errorf("kicad: gr_line.stroke missing width")
+	}
+	if startX, err = parseFloatArg(start, 1, "gr_line.start"); err != nil {
+		return
+	}
+	if startY, err = parseFloatArg(start, 2, "gr_line.start"); err != nil {
+		return
+	}
+	if endX, err = parseFloatArg(end, 1, "gr_line.end"); err != nil {
+		return
+	}
+	if endY, err = parseFloatArg(end, 2, "gr_line.end"); err != nil {
+		return
+	}
+	if width, err = parseFloatArg(widthNode, 1, "gr_line.stroke.width"); err != nil {
+		return
+	}
+	layer = atomValue(layerNode.Children[1])
+	return startX, startY, endX, endY, width, layer, nil
+}
+
+// TextFields reads a (gr_text "TEXT" (at X Y [ANGLE]) (layer L)
+// (uuid|tstamp ID) (effects (font (size H H) (thickness T)))) node's
+// current field values, the read-side counterpart to NewText. text is
+// returned decoded (backslash-escapes resolved), the inverse of
+// QuoteString.
+func TextFields(gr *Node) (text string, x, y, angle float64, layer string, height, thickness float64, err error) {
+	if len(gr.Children) < 2 {
+		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text missing its text argument")
+	}
+	text = unquoteKiCadString(gr.Children[1].Raw)
+
+	at := gr.Child("at")
+	layerNode := gr.Child("layer")
+	effects := gr.Child("effects")
+	if at == nil || layerNode == nil || effects == nil {
+		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text missing a required field")
+	}
+	font := effects.Child("font")
+	if font == nil {
+		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text.effects missing font")
+	}
+	sizeNode := font.Child("size")
+	thicknessNode := font.Child("thickness")
+	if sizeNode == nil || thicknessNode == nil {
+		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text.effects.font missing size/thickness")
+	}
+	if x, err = parseFloatArg(at, 1, "gr_text.at"); err != nil {
+		return
+	}
+	if y, err = parseFloatArg(at, 2, "gr_text.at"); err != nil {
+		return
+	}
+	if len(at.Children) >= 4 {
+		if angle, err = parseFloatArg(at, 3, "gr_text.at"); err != nil {
+			return
+		}
+	}
+	if height, err = parseFloatArg(sizeNode, 1, "gr_text.effects.font.size"); err != nil {
+		return
+	}
+	if thickness, err = parseFloatArg(thicknessNode, 1, "gr_text.effects.font.thickness"); err != nil {
+		return
+	}
+	layer = atomValue(layerNode.Children[1])
+	return text, x, y, angle, layer, height, thickness, nil
+}
+
+// unquoteKiCadString decodes a raw quoted-atom string literal, the inverse
+// of QuoteString: strips the surrounding quotes and resolves \\, \", and
+// \n back to their literal characters.
+func unquoteKiCadString(raw string) string {
+	s := raw
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			switch s[i] {
+			case 'n':
+				b.WriteByte('\n')
+			default:
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }

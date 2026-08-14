@@ -96,6 +96,18 @@ func replayOne(s *Session, e ReplayEntry) error {
 			return err
 		}
 		return s.CreateZone(e.TargetUUID, p)
+	case ActionCreateGraphic:
+		var p CreateGraphicParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.CreateGraphic(e.TargetUUID, p)
+	case ActionCreateText:
+		var p CreateTextParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.CreateText(e.TargetUUID, p)
 	case ActionDeleteObject:
 		return s.DeleteObject(e.TargetUUID)
 	case ActionEditObject:

@@ -175,6 +175,47 @@ func TestCreateZoneEndToEnd(t *testing.T) {
 	}
 }
 
+// TestCreateGraphicEndToEnd exercises CREATE_GRAPHIC (board outline
+// editing on Edge.Cuts uses this same action) over a real WS connection.
+func TestCreateGraphicEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn)
+	drainBoardLoad(t, conn)
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_GRAPHIC",
+		"parameters": map[string]any{"start_x": 0.0, "start_y": 0.0, "end_x": 10.0, "end_y": 0.0, "width": 0.1, "layer": "Edge.Cuts"},
+	})
+	ack := readFrame(t, conn)
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_GRAPHIC" {
+		t.Fatalf("ack = %v, want type ACK action CREATE_GRAPHIC", ack)
+	}
+	if ack["target_uuid"] == "" || ack["target_uuid"] == nil {
+		t.Fatal("ACK did not carry a server-assigned target_uuid")
+	}
+}
+
+// TestCreateTextEndToEnd exercises CREATE_TEXT over a real WS connection.
+func TestCreateTextEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+	conn := connectClient(t, srv)
+	readFrame(t, conn)
+	drainBoardLoad(t, conn)
+
+	sendEnvelope(t, conn, map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_TEXT",
+		"parameters": map[string]any{"text": "REV B", "x": 10.0, "y": 5.0, "layer": "F.SilkS", "height": 1.5, "thickness": 0.2},
+	})
+	ack := readFrame(t, conn)
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_TEXT" {
+		t.Fatalf("ack = %v, want type ACK action CREATE_TEXT", ack)
+	}
+	if ack["target_uuid"] == "" || ack["target_uuid"] == nil {
+		t.Fatal("ACK did not carry a server-assigned target_uuid")
+	}
+}
+
 func TestCreateViaEndToEnd(t *testing.T) {
 	srv := newRouterTestServer(t)
 	writer := connectClient(t, srv)
