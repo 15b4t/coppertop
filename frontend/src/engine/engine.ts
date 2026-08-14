@@ -457,6 +457,24 @@ export class PCBViewerEngine {
         backgroundColor: KICAD_THEME.background,
       })
       .then(() => {
+        // Under React 18 StrictMode's dev-mode mount -> unmount -> mount
+        // cycle, destroy() can run (synchronously, right after
+        // construction) *before* this callback -- app.init() is still
+        // pending at that point. Without this guard, this callback still
+        // fires afterward (a promise chain doesn't care that destroy() was
+        // called) and attaches wheel/keydown/contextlost/contextrestored
+        // listeners onto a canvas for an instance that's already torn
+        // down -- permanently, since destroy() only removes listeners it
+        // believes it already added. The contextlost one is the one that
+        // actually bites: it later fires `this.app.ticker.stop()` against
+        // an Application whose own (correctly deferred) `app.destroy()`
+        // call already ran, throwing "Cannot read properties of null
+        // (reading 'stop')" -- found live, not guessed, chasing a real
+        // console pageerror. Returning true (not false) still lets
+        // destroy()'s own `this.ready.then(...)` release the real
+        // Application/GL resources it created; only the listener wiring
+        // is skipped.
+        if (this.destroyed) return true;
         this.app.stage.addChild(this.world);
         this.app.stage.eventMode = "static";
         this.app.stage.hitArea = this.app.screen;
@@ -1793,8 +1811,25 @@ export class PCBViewerEngine {
     // resolves (never rejects -- see the constructor's own .catch()), so
     // just wait for it before tearing down, the same way connect() already
     // does.
+    //
+    // app.destroy() with NO argument (removeView defaults to false) is
+    // deliberate, not an oversight: `removeView: true` makes PixiJS itself
+    // rip the <canvas> element out of its parent DOM node. PCBEditor.tsx's
+    // JSX owns that canvas -- React created it, React's own unmount is what
+    // should eventually remove it, never this engine reaching into the DOM
+    // React thinks it's managing. Under StrictMode's dev-mode mount ->
+    // unmount -> mount cycle React reuses the *same* canvas DOM node across
+    // the synthetic unmount (it doesn't get recreated), so a `true` here
+    // would permanently detach the one-and-only canvas from the document
+    // the instant the first (StrictMode-simulated) instance's destroy()
+    // ran -- the second, surviving PCBViewerEngine then renders correctly
+    // into a canvas that is simply no longer part of the visible page.
+    // Every symptom of that matches exactly: 100% reproducible in dev mode,
+    // zero console errors (nothing throws -- the canvas just isn't there),
+    // and it was found by tracing a real "blank canvas, no errors" report
+    // to `canvasExists: false` in a live page, not guessed.
     void this.ready.then((ok) => {
-      if (ok) this.app.destroy(true);
+      if (ok) this.app.destroy();
     });
   }
 
