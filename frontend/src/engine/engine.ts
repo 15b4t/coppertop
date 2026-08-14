@@ -243,6 +243,27 @@ class EngineEventBus {
  *   moveSelected's doc comment), which is cheaper and is what NACK rolls
  *   back from (§6.6).
  */
+
+/**
+ * Serializes PixiViewerEngine construction/teardown per canvas element.
+ *
+ * React 18 StrictMode's dev-mode mount -> unmount -> mount cycle
+ * constructs a *second* engine against the very same canvas synchronously,
+ * before the first engine's own app.init()/app.destroy() have settled --
+ * two independent PixiJS Applications each calling canvas.getContext(...)
+ * on the SAME canvas element races real WebGL context creation and (later)
+ * forced context loss against each other. Which one "wins" is
+ * scheduler-dependent: sometimes the survivor
+ * gets a working context and renders fine, sometimes its context gets
+ * stomped by the other Application's init or destroy landing at the wrong
+ * moment -- producing exactly the unpredictable "blank canvas, no errors"
+ * (or, before destroy()'s own removeView fix, a shader-error storm)
+ * reports this was chased down from. Making every new engine's app.init()
+ * wait for the *previous* engine's app.destroy() to fully complete on that
+ * same canvas removes the race at its source instead of patching whichever
+ * downstream symptom happened to be reproducible.
+ */
+const canvasLifecycle = new WeakMap<HTMLCanvasElement, Promise<void>>();
 export class PCBViewerEngine {
   readonly events = new EngineEventBus();
   private readonly app: Application;
@@ -447,15 +468,24 @@ export class PCBViewerEngine {
     this.canvas = canvas;
     this.app = new Application();
     this.world = new Container();
-    this.ready = this.app
-      .init({
-        canvas,
-        resizeTo: canvas.parentElement ?? window,
-        antialias: true,
-        // Real KiCad PCB editor background (LAYER_PCB_BACKGROUND, theme.ts)
-        // -- not plain black.
-        backgroundColor: KICAD_THEME.background,
-      })
+    // See canvasLifecycle's own doc comment: waiting for any prior
+    // engine's teardown on this exact canvas before calling app.init()
+    // is what actually prevents two Applications from racing over the
+    // same canvas's WebGL context. Resolves immediately (Promise.resolve())
+    // when nothing was ever torn down on this canvas before -- the normal,
+    // non-StrictMode case.
+    const priorTeardown = canvasLifecycle.get(canvas) ?? Promise.resolve();
+    this.ready = priorTeardown
+      .then(() =>
+        this.app.init({
+          canvas,
+          resizeTo: canvas.parentElement ?? window,
+          antialias: true,
+          // Real KiCad PCB editor background (LAYER_PCB_BACKGROUND,
+          // theme.ts) -- not plain black.
+          backgroundColor: KICAD_THEME.background,
+        }),
+      )
       .then(() => {
         // Under React 18 StrictMode's dev-mode mount -> unmount -> mount
         // cycle, destroy() can run (synchronously, right after
@@ -1828,9 +1858,15 @@ export class PCBViewerEngine {
     // zero console errors (nothing throws -- the canvas just isn't there),
     // and it was found by tracing a real "blank canvas, no errors" report
     // to `canvasExists: false` in a live page, not guessed.
-    void this.ready.then((ok) => {
+    // Registered in canvasLifecycle (see its own doc comment) so a new
+    // engine constructed on this exact canvas -- StrictMode's dev-mode
+    // remount is the real-world case -- waits for app.destroy() to
+    // actually finish before calling app.init() itself, instead of racing
+    // it for the same canvas's WebGL context.
+    const teardown = this.ready.then((ok) => {
       if (ok) this.app.destroy();
     });
+    canvasLifecycle.set(this.canvas, teardown);
   }
 
   /**
