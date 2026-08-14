@@ -14,31 +14,42 @@ Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents �
 success criteria, open questions). These are the contract; if this file disagrees with them, they
 win and this file needs fixing.
 
-**Current implementation phase: Phase 1 complete; Phase 2 backend substantially further along, Phase
-2 frontend started (auth/dashboard/trace-via tools, not the rest).** Built and tested
-(`docs/plan/phase_02.md` §4.1-§4.2): real accounts/sessions/password reset (`internal/auth`,
-dev-stub email via `internal/mail`), per-account storage quotas and two-tier rate limiting
-(`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed storage with
-event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2), project CRUD
-(list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON reader/writer
-(`internal/kicadpro`, resolving OQ-11), a `kicad-cli` batch-tooling sandbox with a
+**Current implementation phase: Phase 1 complete; Phase 2 backend and frontend both substantially
+complete** (`docs/plan/phase_02.md` §4.1-§4.2). Backend, built and tested: real accounts/sessions/
+password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account storage quotas
+and two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7),
+content-addressed storage with event-sourced revision reconstruction (`internal/store.BlobStore`,
+architecture Δ2), project CRUD (list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON
+reader/writer (`internal/kicadpro`, resolving OQ-11) now also driving **net-class/design-rules
+editing** (`GET/POST/PATCH/DELETE /api/projects/{id}/net-classes[/{name}]`,
+`/net-class-patterns[/{index}]`, `/design-rule-presets` — the rules *model* only, per
+`docs/plan/phase_02.md` §4.2; live enforcement is Phase 4; a project with no associated `.kicad_pro`
+starts from KiCad's own real, verified "blank project" template rather than a fabricated default —
+see `internal/kicadpro/testdata/SOURCES.md`), a `kicad-cli` batch-tooling sandbox with a
 version-capability model (`internal/batch`, architecture Δ3 — real KiCad 7.0.11 export operations
-plus a Docker-backed KiCad 9.0 build for real DRC/ERC, OQ-15/OQ-4/OQ-14 resolved), and the object
+plus a Docker-backed KiCad 9.0 build for real DRC/ERC, OQ-15/OQ-4/OQ-14 resolved), the object
 lifecycle protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
 `CREATE_GRAPHIC`/`CREATE_TEXT`/`DELETE_OBJECT`/`EDIT_OBJECT` with server-assigned identity and undo
 across creation, `internal/session`), an in-house zone-fill algorithm (`internal/zonefill`,
 resolving OQ-3), and a hosted footprint library seeded from real KiCad standard libraries
-(`internal/footprintlib`, R-LIB-1/2/4). Both end-of-phase spikes have reported
+(`internal/footprintlib`, R-LIB-1/2/4, now also exposed for search/browse via
+`GET /api/footprints/search`). Both end-of-phase spikes have reported
 (`docs/spikes/phase02_kicad_sch_spike.md`, `docs/spikes/phase02_tier2_latency_spike.md`). Frontend
-now has real auth/project-dashboard UI and trace/via draw-select-edit-delete tools on top of the
-existing engine, wired to the already-stable subset of the protocol. **Not yet built**: UI for the
-zone/footprint/text/graphic object types (backend is ready and tested, no browser UI exists for any
-of them yet), curved graphics (`gr_arc`/`gr_rect`/`gr_circle` at the board level), the multi-file
-`.kicad_pro` project-directory model and net-class/design-rules editing (blocked on that model —
-net classes live in `.kicad_pro`, not `.kicad_pcb`, confirmed against real files), layer stack
-configuration, and per-project local footprint libraries (R-LIB-3). `CREATE_ZONE`'s fill clears
-same-layer vias/segments only, not footprint pads yet (a disclosed gap — mitigated by running the
-now-real DRC endpoint, not silently left uncorrected). Phase 3 onward remain **planned, not
+now has real auth/project-dashboard UI, and browser tools for every object type the protocol
+supports: trace/via draw-select-edit-delete (unchanged from before), plus zone drawing (click-to-
+place polygon, in-house fill), footprint search-and-place (F.Cu only), board-outline/silkscreen-text
+drawing and placement, and a net-class/design-rules editor panel talking directly to the new
+`.kicad_pro` endpoints (not the WS protocol — no undo/redo for those edits, a disclosed scope
+narrowing). A previously-stubbed DRC sidebar panel is now wired to the real DRC endpoint, with
+violations mapped back to on-canvas jump-to-location. **Not yet built**: curved graphics
+(`gr_arc`/`gr_rect`/`gr_circle` at the board level — board outlines with rounded corners can't be
+fully represented), per-project local footprint libraries (R-LIB-3), layer stack configuration, and
+full per-revision persistence of a project's `.kicad_pro` (today it's a single current-state blob,
+like `source_uri`, not revisioned the way `.kicad_pcb` saves are — R-DAT-5's "zip of the project
+directory at any revision" doesn't yet cover it). `CREATE_ZONE`'s fill clears same-layer
+vias/segments only, not footprint pads yet (a disclosed gap — mitigated by running the DRC panel,
+not silently left uncorrected); an existing zone has no canvas hit-test yet, so it can be created
+but not selected/edited/deleted from the browser. Phase 3 onward remain **planned, not
 implemented**. Do not treat a later phase's plan document as already built. The project's central
 risk remains silently corrupting a user's board file. Correctness beats features, always, in every
 phase.

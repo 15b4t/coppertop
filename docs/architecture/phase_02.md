@@ -19,7 +19,8 @@ a real invocation or a real file does not get guessed into a spec.
 
 ## Δ1. Object Lifecycle Protocol
 
-**Partially implemented, 2026-08-13; `CREATE_FOOTPRINT` added 2026-08-14.** `CREATE_TRACE`,
+**Backend and frontend implemented, 2026-08-13/2026-08-14 (see this section's own frontend
+addendum below for the browser side).** `CREATE_TRACE`,
 `CREATE_VIA`, `CREATE_FOOTPRINT`, `DELETE_OBJECT`, and `EDIT_OBJECT` (segment width; via size/drill)
 are built, tested, and wired end to end (`internal/kicad/create.go`+`delete.go`+`read.go`+
 `mutate.go`'s `SetSingleValue`, `internal/session/structural.go`+`edit.go`+`create_footprint.go`,
@@ -92,10 +93,63 @@ this-session-created fixtures.
 One real
 finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
 JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
-files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the
-project-directory model (a project having an associated `.kicad_pro`) that Phase 2's project
-management work (§4.1) deliberately deferred (`docs/plan/phase_02.md`'s task-5-equivalent scope
-note), not just on nothing having built it yet. One real finding that changed this section's own insertion-order proposal: real corpus data
+files, `internal/kicadpro/testdata/`) — net-class/design-rules editing needed the project-directory
+model (a project having an associated `.kicad_pro`) that Phase 2's project management work (§4.1)
+had deliberately deferred. **Resolved 2026-08-14**: rather than build the full multi-file
+`project_revisions` model this section describes above (a materially larger, separate piece of
+work), a narrower `.kicad_pro` association was built specifically to unblock this one feature —
+see this document's own Δ2 addendum above for the storage model, and `docs/plan/phase_02.md` §4.2
+for the endpoints.
+
+**A real, independently-found protocol bug, fixed 2026-08-14**: `ws.EditObjectParams` (the wire
+decode struct `internal/ws/router.go`'s `ActionEditObject` case unmarshals into) still only had
+`Width`/`Size`/`Drill` — it was never extended when `session.EditObjectParams` gained
+`Text`/`Height`/`Thickness`/`Clearance` for the `gr_line`/`gr_text`/`zone` EDIT_OBJECT extension
+documented above. The result: every EDIT_OBJECT sent over a real WebSocket connection for those
+three node kinds silently NACK'd `invalid_params` (`session.EditObject`'s own gr_text case requires
+at least one of text/height/thickness to be non-nil), even though the feature was fully built and
+passing tests one layer down — the gap was invisible to `internal/session`'s own tests because they
+call `Session.EditObject` directly, never through the wire decode step. Found while building the
+frontend's text/graphic inspector fields (below), which is what actually exercises this path for the
+first time. Fixed by extending `ws.EditObjectParams` to match; a new end-to-end regression test
+(`TestEditObjectTextFieldsEndToEnd`, `internal/ws/lifecycle_test.go`) exercises exactly the path a
+browser client uses, not just the session-level API.
+
+**Frontend, 2026-08-14: every CREATE_* type this protocol supports now has a browser tool.**
+`ZonePanel` (click-to-place polygon vertices, close via click-near-first-vertex or Enter),
+`FootprintPanel` (search/browse the hosted library, arm-then-click-to-place), `GraphicTextPanel`
+(Edge.Cuts outline lines, board text placement), extending the existing `RoutingPanel` (trace/via)
+and `InspectorPanel` (now also shows/edits a selected graphic's width or a selected text's
+text/height/thickness). Two protocol-level facts drove real engine design decisions, not just UI:
+- `CREATE_ZONE`/`CREATE_FOOTPRINT`'s real rendering depends on server-computed binary buffer data
+  (a triangulated fill; pad/silk geometry sliced by index from the shared buffers) that their own
+  ACK's scalar parameters can't provide — unlike CREATE_TRACE/CREATE_VIA/CREATE_GRAPHIC/CREATE_TEXT,
+  whose bake inputs are exactly the scalars the ACK already carries. The engine (`engine.ts`'s
+  `reconnectForFreshData`) handles this by reopening the WS connection after either ACK, which
+  triggers exactly the same "objects created this session are already real AST nodes by the time of
+  a fresh BOARD_LOAD" path `handleBoardLoadMeta` already relies on for a server-initiated RESYNC —
+  not a new mechanism, just triggered client-side immediately instead of waiting for one.
+- The server's `graphics` render buffer (§6.3) only ever populates from Edge.Cuts `gr_line`/`gr_arc`
+  nodes (`internal/view/buffers.go`) — so the frontend's outline tool is deliberately scoped to
+  Edge.Cuts only, not a free layer choice, because a `gr_line` drawn on any other layer would create
+  successfully server-side but silently never render for anyone, including a reconnect of the same
+  client. This is a real backend limitation surfaced by building the frontend tool against it, not a
+  frontend-only design choice.
+
+**Disclosed frontend gap**: an existing zone (created this session or already in the uploaded file)
+has no canvas hit-test — `SelectedKind` deliberately excludes `"zone"` — so a zone can be created but
+not yet selected/edited/deleted from the browser. `internal/session`'s own `EditObject`/`DeleteObject`
+already support a zone by UUID; only the canvas-side hit-test/selection UI is missing.
+
+**DRC panel, 2026-08-14**: `DrcPanel` (previously an explicitly non-functional placeholder, dating
+to a Phase-1-scope note that predates this phase's real DRC endpoint) now calls
+`POST /api/projects/{id}/drc` and lists every violation, with `engine.centerOn` panning the canvas to
+an item's position when `on_canvas` is true. Not a full "select the object" experience (most
+violation kinds, e.g. a board-edge clearance issue, name no single object to select) — "jump to
+roughly where the problem is," consistent with what the endpoint's own `on_canvas` flag actually
+promises.
+
+One real finding that changed this section's own insertion-order proposal: real corpus data
 (medium.kicad_pcb) shows segment/via nodes are **not** grouped into one contiguous run each — they're
 interleaved throughout the file (by net/history, not by type). "Append to the end of that object
 type's contiguous run" doesn't apply cleanly when no such single run exists, so the actual rule
@@ -177,6 +231,25 @@ file roles described below are **not yet built** — deferred until Phase 3 actu
 second file per project; `file_role` exists as a column (always `'pcb'` today) so that lands as a
 data migration, not a schema redesign, when it's needed. `.kicad_pro` preservation (this section's own
 OQ-11) is implemented separately, as `internal/kicadpro` — see `docs/plan/phase_02.md`'s OQ-11 entry.
+
+**`.kicad_pro` association, implemented 2026-08-14 — narrower than the full multi-file model
+above, built specifically to unblock net-class/design-rules editing (§4.2).** `projects` gained
+`pro_uri`/`pro_bytes` (migration `0005_project_kicad_pro.sql`), mirroring `source_uri`/
+`source_bytes`'s own shape: a single current-state, content-addressed blob reference, nullable
+(`NULL` means "no `.kicad_pro` associated yet," not "empty file"). `cmd/server/netclasses.go`'s
+`loadProjectPro`/`saveProjectPro` read/replace it, following `handleSave`'s own reserve-before-write,
+release-after-success discipline. **Deliberately not revisioned**: there is no `file_role = 'pro'`
+row in `revisions` yet, so a `.kicad_pro` has no history of its own and R-DAT-5's "zip of the project
+directory at any revision" does not cover it — only the multi-file model's full `project_revisions`
+manifest (still not built) would close that gap correctly, and building a narrower one-off wasn't
+justified for this feature alone. A project uploaded as a bare `.kicad_pcb` (the common case today)
+has no `.kicad_pro` — rather than fabricate a plausible default net-class ("Default", clearance
+0.2mm, …), which real corpus checking found is genuinely per-project/per-tool-version state with no
+safe stand-in value (18 distinct real "Default" class value-sets found across this machine's
+installed KiCad demos/templates, `internal/kicadpro/testdata/SOURCES.md`), a lazily-materialized
+project starts from **`/usr/share/kicad/template/kicad.kicad_pro`**, the literal file KiCad's own
+"New Project" wizard seeds an empty project directory from (`net_settings.classes: []` — genuinely
+no net class exists until one is added), embedded verbatim via `internal/kicadpro/blank.go`.
 
 Phase 1 stores one file per project (`source.kicad_pcb`, `rev_{n}.kicad_pcb`), and — this is the
 part worth being honest about rather than carrying forward quietly — it does so **inefficiently**
