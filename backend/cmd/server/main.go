@@ -107,6 +107,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/projects/{id}/net-class-patterns", handleCreateNetClassPattern(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("DELETE /api/projects/{id}/net-class-patterns/{index}", handleDeleteNetClassPattern(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("PUT /api/projects/{id}/design-rule-presets", handleSetDesignRulePresets(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})
