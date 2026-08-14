@@ -129,6 +129,52 @@ func TestCreateFootprintUnknownIDNacksInvalidParams(t *testing.T) {
 	}
 }
 
+func createZoneEnvelope(seq, docVersion int) map[string]any {
+	return map[string]any{
+		"seq": seq, "doc_version": docVersion, "action": "CREATE_ZONE",
+		"parameters": map[string]any{
+			"layer": "F.Cu", "net": 0, "net_name": "",
+			"outline": []map[string]any{
+				{"x": 0.0, "y": 0.0}, {"x": 10.0, "y": 0.0}, {"x": 10.0, "y": 10.0}, {"x": 0.0, "y": 10.0},
+			},
+			"clearance": 0.2, "min_thickness": 0.1, "thermal_gap": 0.2, "thermal_bridge_width": 0.4,
+		},
+	}
+}
+
+// TestCreateZoneEndToEnd exercises CREATE_ZONE (architecture Δ1, OQ-3
+// resolved) over a real WS connection, same shape as
+// TestCreateTraceEndToEnd.
+func TestCreateZoneEndToEnd(t *testing.T) {
+	srv := newRouterTestServer(t)
+
+	writer := connectClient(t, srv)
+	readFrame(t, writer) // LEASE
+	drainBoardLoad(t, writer)
+
+	reader := connectClient(t, srv)
+	readFrame(t, reader) // LEASE
+	drainBoardLoad(t, reader)
+
+	sendEnvelope(t, writer, createZoneEnvelope(1, 0))
+	ack := readFrame(t, writer)
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_ZONE" {
+		t.Fatalf("ack = %v, want type ACK action CREATE_ZONE", ack)
+	}
+	newUUID, _ := ack["target_uuid"].(string)
+	if newUUID == "" {
+		t.Fatal("ACK did not carry a server-assigned target_uuid")
+	}
+
+	patch := readFrame(t, reader)
+	if patch["type"] != "PATCH" || patch["action"] != "CREATE_ZONE" {
+		t.Fatalf("patch = %v, want type PATCH action CREATE_ZONE", patch)
+	}
+	if patch["target_uuid"] != newUUID {
+		t.Errorf("patch target_uuid = %v, want %v (same as ACK)", patch["target_uuid"], newUUID)
+	}
+}
+
 func TestCreateViaEndToEnd(t *testing.T) {
 	srv := newRouterTestServer(t)
 	writer := connectClient(t, srv)

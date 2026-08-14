@@ -154,6 +154,99 @@ func NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity 
 	}}
 }
 
+// ZonePoint is one (xy X Y) vertex of a zone outline or filled-polygon ring.
+type ZonePoint struct{ X, Y float64 }
+
+// ptsNode builds a (pts (xy X Y) ...) child list, the real shape both
+// (polygon ...) and (filled_polygon ...) use for their point list
+// (backend/testdata/boards/medium.kicad_pcb).
+func ptsNode(points []ZonePoint) *Node {
+	pts := &Node{Kind: KindList, Leading: "\n      ", Children: []*Node{
+		{Kind: KindAtom, Raw: "pts"},
+	}}
+	for _, p := range points {
+		pts.Children = append(pts.Children, &Node{Kind: KindList, Leading: "\n        ", Children: []*Node{
+			{Kind: KindAtom, Raw: "xy"},
+			{Kind: KindAtom, Raw: formatNumber(p.X), Leading: " "},
+			{Kind: KindAtom, Raw: formatNumber(p.Y), Leading: " "},
+		}})
+	}
+	pts.Trailing = "\n      "
+	return pts
+}
+
+// NewZone constructs a new (zone ...) node matching the real, verified
+// shape (backend/testdata/boards/medium.kicad_pcb): "(zone (net N)
+// (net_name "NAME") (layer "L") (tstamp|uuid ID) (hatch edge H) (priority P)
+// (connect_pads MODE (clearance C)) (min_thickness T)
+// (filled_areas_thickness no) (fill yes (thermal_gap G)
+// (thermal_bridge_width W)) (polygon (pts ...)) (filled_polygon (layer "L")
+// (pts ...))*)". connectPadsSolid selects "yes" vs. thermal-relief-default
+// (omitted mode atom) for connect_pads, matching the two real forms this
+// project's corpus contains. filledRings is zero or more already-stitched
+// (keyhole, single-ring) fill regions -- see internal/session's zone
+// wiring for how a zonefill.Result's outer+holes regions become these.
+func NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint) *Node {
+	connectMode := &Node{Kind: KindList, Leading: " ", Children: []*Node{
+		{Kind: KindAtom, Raw: "connect_pads"},
+	}}
+	if connectPadsSolid {
+		connectMode.Children = append(connectMode.Children, &Node{Kind: KindAtom, Raw: "yes", Leading: " "})
+	}
+	connectMode.Children = append(connectMode.Children, singleValue("clearance", formatNumber(clearance)))
+
+	fill := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
+		{Kind: KindAtom, Raw: "fill"},
+		{Kind: KindAtom, Raw: "yes", Leading: " "},
+		singleValue("thermal_gap", formatNumber(thermalGap)),
+		singleValue("thermal_bridge_width", formatNumber(thermalBridgeWidth)),
+	}}
+
+	polygon := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
+		{Kind: KindAtom, Raw: "polygon"},
+		ptsNode(outline),
+	}}
+	polygon.Trailing = "\n    "
+
+	zone := &Node{Kind: KindList, Children: []*Node{
+		{Kind: KindAtom, Raw: "zone"},
+		singleValue("net", strconv.Itoa(net)),
+		singleValue("net_name", `"`+netName+`"`),
+		singleValue("layer", `"`+layer+`"`),
+		identityChild(style, identity),
+		{Kind: KindList, Leading: " ", Children: []*Node{
+			{Kind: KindAtom, Raw: "hatch"},
+			{Kind: KindAtom, Raw: "edge", Leading: " "},
+			{Kind: KindAtom, Raw: formatNumber(hatchEdge), Leading: " "},
+		}},
+		{Kind: KindList, Leading: "\n    ", Children: []*Node{
+			{Kind: KindAtom, Raw: "priority"},
+			{Kind: KindAtom, Raw: strconv.Itoa(priority), Leading: " "},
+		}},
+		{Kind: KindList, Leading: "\n    ", Children: connectMode.Children},
+		{Kind: KindList, Leading: "\n    ", Children: []*Node{
+			{Kind: KindAtom, Raw: "min_thickness"},
+			{Kind: KindAtom, Raw: formatNumber(minThickness), Leading: " "},
+		}},
+		fill,
+		polygon,
+	}}
+
+	for _, ring := range filledRings {
+		fp := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
+			{Kind: KindAtom, Raw: "filled_polygon"},
+			singleValue("layer", `"`+layer+`"`),
+		}}
+		pts := ptsNode(ring)
+		pts.Leading = "\n      "
+		fp.Children = append(fp.Children, pts)
+		fp.Trailing = "\n    "
+		zone.Children = append(zone.Children, fp)
+	}
+	zone.Trailing = "\n  "
+	return zone
+}
+
 // AppendChild appends child as root's new last child, matching root's own
 // existing per-child indentation convention (copied from the current last
 // child's Leading, since KiCad's own top-level children are consistently

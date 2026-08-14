@@ -22,6 +22,7 @@ const (
 	ActionCreateTrace     Action = "CREATE_TRACE"
 	ActionCreateVia       Action = "CREATE_VIA"
 	ActionCreateFootprint Action = "CREATE_FOOTPRINT"
+	ActionCreateZone      Action = "CREATE_ZONE"
 	ActionDeleteObject    Action = "DELETE_OBJECT"
 	ActionEditObject      Action = "EDIT_OBJECT"
 )
@@ -87,6 +88,30 @@ type CreateFootprintParams struct {
 	Y           float64 `json:"y"`
 	Angle       float64 `json:"angle,omitempty"`
 	Layer       string  `json:"layer,omitempty"`
+}
+
+// ZonePoint is one (x, y) vertex of a zone outline, wire shape.
+type ZonePoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// CreateZoneParams is Envelope.Parameters for ActionCreateZone. See
+// session.CreateZoneParams's doc comment for this first cut's scope
+// (fill clears same-layer vias/segments only, not footprint pads).
+type CreateZoneParams struct {
+	Layer              string      `json:"layer"`
+	Net                int         `json:"net"`
+	NetName            string      `json:"net_name"`
+	Outline            []ZonePoint `json:"outline"`
+	ConnectPadsSolid   bool        `json:"connect_pads_solid"`
+	Clearance          float64     `json:"clearance"`
+	MinThickness       float64     `json:"min_thickness"`
+	ThermalGap         float64     `json:"thermal_gap"`
+	ThermalBridgeWidth float64     `json:"thermal_bridge_width"`
+	MinIslandArea      float64     `json:"min_island_area"`
+	HatchEdge          float64     `json:"hatch_edge"`
+	Priority           int         `json:"priority"`
 }
 
 // EditObjectParams is Envelope.Parameters for ActionEditObject. Mirrors

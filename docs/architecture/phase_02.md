@@ -40,9 +40,27 @@ documented gap**: a footprint's sub-element (pad/text) identities are not record
 `session_commands` and are regenerated fresh on every replay, including crash recovery — nothing in
 this project keys a mutation or selection by a pad's own identity today, so this is not yet
 observable, but it is a real deviation from "replay reconstructs the identical tree" (see
-`internal/session/replay.go`'s own comment on this). **Not yet built**: `CREATE_ZONE` (needs the
-in-house fill algorithm, OQ-3), `CREATE_TEXT`/`CREATE_GRAPHIC`, board outline editing, and
-`EDIT_OBJECT` for any type beyond segment/via. One real
+`internal/session/replay.go`'s own comment on this). **`CREATE_ZONE` added 2026-08-14**, on top of the in-house zone-fill algorithm
+(`internal/zonefill`, OQ-3 resolved: implement in-house, verified against real corpus zones
+including `medium.kicad_pcb`'s actual filled-zone geometry — see that package's own doc comment and
+`fill_corpus_test.go`). `internal/session/create_zone.go` gathers same-layer obstacles from the
+board, calls `zonefill.Fill`, and keyhole-stitches the resulting outer+holes regions into the single
+ring real `(filled_polygon ...)` nodes use (KiCad's own on-disk format, confirmed against the
+corpus). **Disclosed scope of this first cut**: the fill clears same-layer **vias and copper
+segments only** — footprint **pads are not yet included as obstacles**. Correctly transforming a
+pad's local coordinates through its footprint's board position, angle, and front/back mirroring
+(architecture §5.5's `Flip` transform) needs dedicated verification against real rotated/mirrored
+corpus footprints that this pass didn't have time to do safely; getting a transform sign wrong would
+silently produce a *wrong* hole position, exactly the kind of guess this project's culture forbids.
+The mitigation is real, not hand-waved: the DRC endpoint (`POST /api/projects/{id}/drc`, this same
+document's Δ3) runs a real KiCad DRC pass and will flag any pad-clearance violation a freshly
+created/filled zone introduces — run it after creating a zone near footprints. Manually verified
+end to end: a zone created by this platform, serialized, loads cleanly in real `kicad/kicad:9.0` and
+DRCs successfully (one benign warning, "Legacy zone fill strategy is not supported anymore... best
+effort conversion," which the *real corpus zones this code's shape is modeled on* also trigger when
+opened by the newer KiCad — not a defect introduced by this implementation). **Not yet built**:
+`CREATE_TEXT`/`CREATE_GRAPHIC`, board outline editing, and `EDIT_OBJECT` for any type beyond
+segment/via. One real
 finding along the way: net classes (design rules editing, §4.2) turn out to live in `.kicad_pro`'s
 JSON (`net_settings.classes`), **not** in `.kicad_pcb` at all (verified against real `.kicad_pro`
 files, `internal/kicadpro/testdata/`) — net-class/design-rules editing is blocked on the

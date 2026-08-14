@@ -400,6 +400,26 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
+	case ActionCreateZone:
+		var p CreateZoneParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, errInvalidParams
+		}
+		outline := make([]session.ZonePoint, len(p.Outline))
+		for i, pt := range p.Outline {
+			outline[i] = session.ZonePoint{X: pt.X, Y: pt.Y}
+		}
+		newUUID := session.NewUUID()
+		if err := r.sess.CreateZone(newUUID, session.CreateZoneParams{
+			Layer: p.Layer, Net: p.Net, NetName: p.NetName, Outline: outline,
+			ConnectPadsSolid: p.ConnectPadsSolid, Clearance: p.Clearance, MinThickness: p.MinThickness,
+			ThermalGap: p.ThermalGap, ThermalBridgeWidth: p.ThermalBridgeWidth, MinIslandArea: p.MinIslandArea,
+			HatchEdge: p.HatchEdge, Priority: p.Priority,
+		}); err != nil {
+			return Envelope{}, err
+		}
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
 	case ActionDeleteObject:
 		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
 			return Envelope{}, err

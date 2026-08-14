@@ -182,6 +182,13 @@ func createActionAndParams(node *kicad.Node) (action string, params json.RawMess
 		}
 		b, err := json.Marshal(p)
 		return ActionCreateFootprint, b, err
+	case "zone":
+		p, err := zoneFields(node)
+		if err != nil {
+			return "", nil, err
+		}
+		b, err := json.Marshal(p)
+		return ActionCreateZone, b, err
 	default:
 		return "", nil, fmt.Errorf("session: unsupported node kind %q for structural re-insertion", node.Head())
 	}

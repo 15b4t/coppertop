@@ -82,6 +82,20 @@ func replayOne(s *Session, e ReplayEntry) error {
 			return err
 		}
 		return s.CreateFootprint(e.TargetUUID, p)
+	case ActionCreateZone:
+		// Same real, disclosed limitation as CREATE_FOOTPRINT's replay: this
+		// re-runs Fill() against whatever vias/segments exist in the
+		// document AT REPLAY TIME, which is deterministic to the extent
+		// replay always reaches the same intermediate board states in the
+		// same order (true for the linear session_commands log this
+		// replays), but the recomputed filled_polygon is not captured from
+		// -- and therefore cannot verify byte-exact against -- the original
+		// live call's own computed fill the way segment/via fields do.
+		var p CreateZoneParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.CreateZone(e.TargetUUID, p)
 	case ActionDeleteObject:
 		return s.DeleteObject(e.TargetUUID)
 	case ActionEditObject:

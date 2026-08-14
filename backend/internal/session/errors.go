@@ -25,5 +25,9 @@ var (
 	// from-scratch back-side layout.
 	ErrUnsupportedLayer = errors.New("session: create_footprint only supports F.Cu placement today")
 
+	// ErrInvalidZoneOutline maps to NACK{reason: "invalid_params"}: a zone
+	// outline needs at least 3 points to be a real polygon.
+	ErrInvalidZoneOutline = errors.New("session: zone outline needs at least 3 points")
+
 	errFootprintMissingAt = errors.New("session: footprint has no (at ...) node with x/y")
 )
