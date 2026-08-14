@@ -14,25 +14,34 @@ Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents �
 success criteria, open questions). These are the contract; if this file disagrees with them, they
 win and this file needs fixing.
 
-**Current implementation phase: Phase 1 complete; Phase 2 backend substantially in progress, Phase 2
-frontend not started.** Built and tested so far (`docs/plan/phase_02.md` §4.1-§4.2): real
-accounts/sessions/password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account
-storage quotas and two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7),
-content-addressed storage with event-sourced revision reconstruction (`internal/store.BlobStore`,
-architecture Δ2), project CRUD (list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON
-reader/writer (`internal/kicadpro`, resolving OQ-11), a `kicad-cli` batch-tooling sandbox with a
+**Current implementation phase: Phase 1 complete; Phase 2 backend substantially further along, Phase
+2 frontend started (auth/dashboard/trace-via tools, not the rest).** Built and tested
+(`docs/plan/phase_02.md` §4.1-§4.2): real accounts/sessions/password reset (`internal/auth`,
+dev-stub email via `internal/mail`), per-account storage quotas and two-tier rate limiting
+(`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed storage with
+event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2), project CRUD
+(list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON reader/writer
+(`internal/kicadpro`, resolving OQ-11), a `kicad-cli` batch-tooling sandbox with a
 version-capability model (`internal/batch`, architecture Δ3 — real KiCad 7.0.11 export operations
-verified end to end; DRC/ERC blocked on OQ-15, no newer KiCad installed yet), and the object
-lifecycle protocol's core (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`DELETE_OBJECT`/
-`EDIT_OBJECT` with server-assigned identity and undo across creation, `internal/session`). **Not yet
-built**: `CREATE_FOOTPRINT`/`CREATE_ZONE`/`CREATE_TEXT`/`CREATE_GRAPHIC`, the in-house zone-fill
-algorithm, net-class/design-rules editing (blocked on the project-directory model — net classes live
-in `.kicad_pro`, not `.kicad_pcb`, confirmed against real files), the footprint library, both
-end-of-phase spikes (`.kicad_sch` render, tier-2 latency), and **all of Phase 2's frontend** (no
-React/PixiJS work has been done for any of the above yet — every feature above is backend/protocol
-only, unreachable from a browser today). Phase 3 onward remain **planned, not implemented**. Do not
-treat a later phase's plan document as already built. The project's central risk remains silently
-corrupting a user's board file. Correctness beats features, always, in every phase.
+plus a Docker-backed KiCad 9.0 build for real DRC/ERC, OQ-15/OQ-4/OQ-14 resolved), and the object
+lifecycle protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
+`CREATE_GRAPHIC`/`CREATE_TEXT`/`DELETE_OBJECT`/`EDIT_OBJECT` with server-assigned identity and undo
+across creation, `internal/session`), an in-house zone-fill algorithm (`internal/zonefill`,
+resolving OQ-3), and a hosted footprint library seeded from real KiCad standard libraries
+(`internal/footprintlib`, R-LIB-1/2/4). Both end-of-phase spikes have reported
+(`docs/spikes/phase02_kicad_sch_spike.md`, `docs/spikes/phase02_tier2_latency_spike.md`). Frontend
+now has real auth/project-dashboard UI and trace/via draw-select-edit-delete tools on top of the
+existing engine, wired to the already-stable subset of the protocol. **Not yet built**: UI for the
+zone/footprint/text/graphic object types (backend is ready and tested, no browser UI exists for any
+of them yet), curved graphics (`gr_arc`/`gr_rect`/`gr_circle` at the board level), the multi-file
+`.kicad_pro` project-directory model and net-class/design-rules editing (blocked on that model —
+net classes live in `.kicad_pro`, not `.kicad_pcb`, confirmed against real files), layer stack
+configuration, and per-project local footprint libraries (R-LIB-3). `CREATE_ZONE`'s fill clears
+same-layer vias/segments only, not footprint pads yet (a disclosed gap — mitigated by running the
+now-real DRC endpoint, not silently left uncorrected). Phase 3 onward remain **planned, not
+implemented**. Do not treat a later phase's plan document as already built. The project's central
+risk remains silently corrupting a user's board file. Correctness beats features, always, in every
+phase.
 
 **The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning
 section). KiCad feature parity is explicitly not the goal in any phase; do not add scope on that
