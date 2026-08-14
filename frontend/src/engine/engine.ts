@@ -414,6 +414,20 @@ export class PCBViewerEngine {
 
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
   private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
+  // PixiJS's own ContextSystem already listens for these and does
+  // event.preventDefault() (required for the browser to ever restore the
+  // context) plus a contextChange runner that re-uploads GPU resources on
+  // restore. What it does NOT do is stop the render loop in between --
+  // without this, the ticker keeps calling gl draw calls against a lost
+  // context every single frame, each one failing shader compilation and
+  // logging (PixiJS Error: Could not retrieve shader source / Could not
+  // initialize shader / gl.getProgramInfoLog() null / Attribute ... not
+  // present), forever, while the canvas just stays blank. Real context loss
+  // happens for reasons outside this app's control -- GPU driver reset,
+  // the browser's per-tab/per-process WebGL context budget being exceeded
+  // by other tabs -- so this isn't hypothetical hardening.
+  private readonly contextLostHandler = (ev: Event) => this.onContextLost(ev);
+  private readonly contextRestoredHandler = () => this.onContextRestored();
   private readonly canvas: HTMLCanvasElement;
   /** Resolves once PixiJS's async init has finished (app.stage/app.screen
    * exist), or false if init failed. connect() waits on this before opening
@@ -455,6 +469,8 @@ export class PCBViewerEngine {
         // a real placement editor's shortcuts work regardless of which
         // part of the page has focus.
         window.addEventListener("keydown", this.keydownHandler);
+        canvas.addEventListener("webglcontextlost", this.contextLostHandler, false);
+        canvas.addEventListener("webglcontextrestored", this.contextRestoredHandler, false);
         return true;
       })
       .catch((err: unknown) => {
@@ -1735,6 +1751,8 @@ export class PCBViewerEngine {
     this.zoneBakeGeneration++;
     this.canvas.removeEventListener("wheel", this.wheelHandler);
     window.removeEventListener("keydown", this.keydownHandler);
+    this.canvas.removeEventListener("webglcontextlost", this.contextLostHandler);
+    this.canvas.removeEventListener("webglcontextrestored", this.contextRestoredHandler);
     this.protocol?.disconnect();
     // this.app.init() (constructor) is async and un-awaited; destroying the
     // Application before it resolves throws inside PixiJS, because init()
@@ -1750,6 +1768,36 @@ export class PCBViewerEngine {
     void this.ready.then((ok) => {
       if (ok) this.app.destroy(true);
     });
+  }
+
+  /**
+   * event.preventDefault() is what tells the browser this page wants a
+   * chance at restoration instead of a permanent loss -- PixiJS's own
+   * ContextSystem listener already does this too (attached during
+   * app.init(), so it runs before this one), making this call redundant
+   * but harmless. The actual fix is pausing the ticker: without it,
+   * PixiJS keeps issuing draw calls every frame against a context that no
+   * longer exists, each one failing shader compilation -- that's the wall
+   * of "Could not retrieve shader source"/"Attribute ... not present"
+   * console spam, and why the canvas goes blank instead of erroring once.
+   */
+  private onContextLost(ev: Event): void {
+    ev.preventDefault();
+    console.warn("PCBViewerEngine: WebGL context lost -- pausing render until restored");
+    this.app.ticker.stop();
+  }
+
+  /**
+   * Only fires if the browser actually restores the context (not
+   * guaranteed, and on no fixed timeline). PixiJS's contextChange runner
+   * -- triggered by its own handler on this same event -- re-uploads
+   * shaders/textures/buffers, so resuming the ticker is the only thing
+   * left to do here: nothing about the document/session state was lost,
+   * only GPU resources.
+   */
+  private onContextRestored(): void {
+    console.info("PCBViewerEngine: WebGL context restored -- resuming render");
+    this.app.ticker.start();
   }
 
   /**
