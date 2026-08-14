@@ -313,6 +313,10 @@ export class PCBViewerEngine {
   private pan: { startScreen: { x: number; y: number }; startPos: { x: number; y: number } } | null =
     null;
   private cameraInitialized = false;
+  /** Bounds fitToView()'s zero-screen retry (see its own doc comment) so a
+   * canvas that never gets a real size (e.g. a detached/hidden tab) can't
+   * schedule requestAnimationFrame callbacks forever. */
+  private fitToViewRetries = 0;
 
   /** The one in-flight mutation whose optimistic local apply NACK would
    * need to roll back (§6.6: "NACK ... client rolls back to pre-drag
@@ -849,10 +853,11 @@ export class PCBViewerEngine {
     );
     // Only the first bake of a given board gets auto-fit; a mutation's
     // rebake (moveSelected, PATCH, NACK rollback) must never reset the
-    // user's own pan/zoom.
+    // user's own pan/zoom. fitToView() itself sets cameraInitialized once
+    // it actually produces a usable fit -- see its own doc comment for why
+    // this can't just be set unconditionally here.
     if (!this.cameraInitialized) {
       this.fitToView();
-      this.cameraInitialized = true;
     }
   }
 
@@ -1033,6 +1038,29 @@ export class PCBViewerEngine {
     if (bounds.width <= 0 || bounds.height <= 0) return;
 
     const screen = this.app.screen;
+    if (screen.width <= 0 || screen.height <= 0) {
+      // PixiJS's ResizePlugin (resizeTo) reads canvas.parentElement's
+      // clientWidth/clientHeight synchronously, once, at app.init() time --
+      // there is no ResizeObserver, no wait for layout. If that ran before
+      // the parent's flex layout had settled, app.screen is still {0,0}
+      // here. Scaling the world by 0 in that case would zoom the whole
+      // board down to nothing -- and since cameraInitialized only ever
+      // gates the FIRST auto-fit, an unedited board would never get
+      // another chance: nothing else calls fitToView() again on its own.
+      // Retrying on the next frame (bounded, so a canvas that genuinely
+      // never gets a size -- a detached/hidden tab -- can't schedule this
+      // forever) is cheap insurance against a real timing race, not
+      // hypothetical: this is exactly the kind of "everything computed
+      // correctly, nothing threw, the board is just invisible" bug that
+      // produces zero console errors.
+      if (!this.destroyed && this.fitToViewRetries < 30) {
+        this.fitToViewRetries++;
+        requestAnimationFrame(() => this.fitToView());
+      }
+      return;
+    }
+    this.cameraInitialized = true;
+
     const padding = 0.9;
     const scale = Math.min(
       (screen.width / bounds.width) * padding,
