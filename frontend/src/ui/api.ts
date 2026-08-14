@@ -1,8 +1,181 @@
-// Thin fetch wrappers around the HTTP API (§7, cmd/server/handlers.go).
-// Dev-mode auth (internal/auth) needs the key on every request; see
-// .env.example for VITE_API_BASE_URL / VITE_DEV_API_KEY.
+// Thin fetch wrappers around the HTTP API (backend/cmd/server's route
+// wiring -- see main.go's newMux for the authoritative list of paths).
+//
+// Phase 1 shipped with a single dev-stub user (a shared VITE_DEV_API_KEY
+// query param/header, internal/auth's old stub). The backend has since
+// moved on to real accounts (internal/auth.Service: signup, email
+// verification, login/logout session tokens, password reset --
+// docs/architecture/phase_02.md Δ5) -- this module now speaks that
+// protocol instead.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
-const DEV_API_KEY = import.meta.env.VITE_DEV_API_KEY ?? "";
+
+// --- Session token storage -------------------------------------------
+//
+// The backend only accepts a bearer token, either as an `Authorization:
+// Bearer <token>` header (every REST endpoint) or a `session_token` query
+// param (the WS upgrade only, since a browser cannot set a custom header
+// on a WebSocket handshake -- internal/auth.Service.FromWSRequest's own
+// doc comment). Either way, something in this page's JS has to be able to
+// read the token back out to attach it, so no storage location here is
+// immune to an XSS that can already run arbitrary JS in this origin -- an
+// httpOnly cookie would be, but the backend has no cookie-issuing login
+// flow to pair with one (and no CSRF protection yet either, per Δ5's own
+// "not yet built" note), so that option doesn't actually exist today.
+//
+// Given that, sessionStorage over localStorage is the lower-blast-radius
+// choice actually available: it's cleared when the tab closes (not
+// persisted indefinitely across browser restarts) and is never
+// synchronized to other tabs/windows the way localStorage is -- a smaller
+// exposure window and a smaller blast radius for the same fundamental
+// JS-readability constraint, at the cost of the user having to log in
+// again in a fresh tab. If a real cookie-based flow is ever added
+// (Δ5's own flagged follow-up), this should move to that instead.
+const TOKEN_KEY = "pcb_session_token";
+
+export function getToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setToken(token: string): void {
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // Storage unavailable (private-browsing edge cases, quota) -- the
+    // session simply won't persist; every authenticated call will 401 and
+    // the caller's own error handling takes over. Not fatal to report.
+  }
+}
+
+export function clearToken(): void {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // See setToken.
+  }
+}
+
+export function isAuthed(): boolean {
+  return getToken() !== null;
+}
+
+/** Thrown by authedFetch when the server rejects the stored token (401) --
+ * callers (ProjectDashboard, PCBEditor) use this to distinguish "your
+ * session expired, log in again" from any other request failure. */
+export class UnauthorizedError extends Error {
+  constructor() {
+    super("session expired or invalid; please log in again");
+    this.name = "UnauthorizedError";
+  }
+}
+
+async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = getToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const resp = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  if (resp.status === 401) {
+    clearToken();
+    throw new UnauthorizedError();
+  }
+  return resp;
+}
+
+async function throwIfNotOk(resp: Response, action: string): Promise<void> {
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "");
+    throw new Error(`${action} failed (${resp.status}): ${body}`);
+  }
+}
+
+// --- Auth (backend/cmd/server/auth_handlers.go, POST /api/auth/...) --
+
+/** Creates a new account. The account can log in immediately -- email
+ * verification gates nothing functionally yet (internal/auth.Signup's own
+ * doc comment) -- so callers should send the user straight to login. */
+export async function signup(email: string, password: string): Promise<{ id: string }> {
+  const resp = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  await throwIfNotOk(resp, "signup");
+  return (await resp.json()) as { id: string };
+}
+
+/** Logs in and stores the returned session token (30-day TTL server-side,
+ * internal/auth's sessionTTL) for subsequent authedFetch calls. */
+export async function login(email: string, password: string): Promise<{ accountId: string }> {
+  const resp = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  await throwIfNotOk(resp, "login");
+  const body = (await resp.json()) as { token: string; account_id: string };
+  setToken(body.token);
+  return { accountId: body.account_id };
+}
+
+/** Invalidates the current session server-side (best-effort) and clears
+ * the locally stored token regardless of whether the request succeeds --
+ * a failed logout call must not leave the user stuck "logged in" client
+ * side with a token the server may have already revoked. */
+export async function logout(): Promise<void> {
+  const token = getToken();
+  clearToken();
+  if (!token) return;
+  try {
+    await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Best-effort; the token is already cleared locally.
+  }
+}
+
+/** Requests a password-reset email. Always resolves (the backend
+ * deliberately returns 204 whether or not the email exists, to avoid
+ * account enumeration -- internal/auth.RequestPasswordReset's own doc
+ * comment), so the UI should show the same message either way. */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const resp = await fetch(`${API_BASE_URL}/api/auth/password-reset/request`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  await throwIfNotOk(resp, "password reset request");
+}
+
+/** Consumes a reset token (see PasswordResetForm's own doc comment for how
+ * a user actually gets one in this dev environment -- there is no email
+ * transport, only backend server logs). */
+export async function confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+  const resp = await fetch(`${API_BASE_URL}/api/auth/password-reset/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+  await throwIfNotOk(resp, "password reset confirm");
+}
+
+/** Consumes an email-verification token, same dev-environment caveat as
+ * confirmPasswordReset. Optional: verification gates nothing functionally
+ * in this phase. */
+export async function verifyEmail(token: string): Promise<void> {
+  const resp = await fetch(`${API_BASE_URL}/api/auth/verify-email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  await throwIfNotOk(resp, "email verification");
+}
+
+// --- Projects (backend/cmd/server/projects.go, handlers.go) ----------
 
 export interface UploadResponse {
   id: string;
@@ -11,40 +184,100 @@ export interface UploadResponse {
   write_access: boolean;
 }
 
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  kicad_version: string;
+  generator: string;
+  write_access: boolean;
+  created_at: string;
+  archived_at?: string;
+  latest_revision: number;
+}
+
 export async function uploadBoard(file: File): Promise<UploadResponse> {
-  const resp = await fetch(`${API_BASE_URL}/api/projects`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${DEV_API_KEY}` },
-    body: file,
+  const resp = await authedFetch("/api/projects", { method: "POST", body: file });
+  await throwIfNotOk(resp, "upload");
+  return (await resp.json()) as UploadResponse;
+}
+
+export async function listProjects(includeArchived = false): Promise<ProjectSummary[]> {
+  const qs = includeArchived ? "?include_archived=true" : "";
+  const resp = await authedFetch(`/api/projects${qs}`);
+  await throwIfNotOk(resp, "list projects");
+  return (await resp.json()) as ProjectSummary[];
+}
+
+export async function renameProject(projectId: string, name: string): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
   });
-  if (!resp.ok) {
-    throw new Error(`upload failed (${resp.status}): ${await resp.text()}`);
-  }
+  await throwIfNotOk(resp, "rename project");
+}
+
+export async function setProjectArchived(projectId: string, archived: boolean): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}/${archived ? "archive" : "unarchive"}`, {
+    method: "POST",
+  });
+  await throwIfNotOk(resp, archived ? "archive project" : "unarchive project");
+}
+
+export async function deleteProject(projectId: string): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}`, { method: "DELETE" });
+  await throwIfNotOk(resp, "delete project");
+}
+
+export async function duplicateProject(projectId: string): Promise<UploadResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/duplicate`, { method: "POST" });
+  await throwIfNotOk(resp, "duplicate project");
   return (await resp.json()) as UploadResponse;
 }
 
 export interface SaveResponse {
   type: "SAVED";
   revision: number;
-  uri: string;
   doc_version: number;
 }
 
 export async function saveProject(projectId: string): Promise<SaveResponse> {
-  const resp = await fetch(`${API_BASE_URL}/api/projects/${projectId}/save`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${DEV_API_KEY}` },
-  });
-  if (!resp.ok) {
-    throw new Error(`save failed (${resp.status}): ${await resp.text()}`);
-  }
+  const resp = await authedFetch(`/api/projects/${projectId}/save`, { method: "POST" });
+  await throwIfNotOk(resp, "save");
   return (await resp.json()) as SaveResponse;
 }
 
+/** Downloads one saved revision's exact bytes and triggers a browser save,
+ * for R-ACC-3/S2-1's "downloads the project" step. The download endpoint
+ * (backend/cmd/server/handlers.go's handleDownload) only accepts a bearer
+ * Authorization header, not a query param -- unlike the WS upgrade, this
+ * isn't a browser-imposed constraint, so a plain `<a href>` can't carry
+ * the header. Fetching the bytes ourselves and handing the browser a
+ * blob: URL is the standard workaround. */
+export async function downloadRevision(projectId: string, revision: number): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}/revisions/${revision}/download`);
+  await throwIfNotOk(resp, "download");
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rev_${revision}.kicad_pcb`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** api_key is a query param, not a header: browsers can't set custom
- * headers on a WebSocket handshake (see backend/internal/auth's
- * FromWSRequest doc comment for the same constraint from the other side). */
+ * headers on a WebSocket handshake. internal/auth.Service.FromWSRequest
+ * accepts a `session_token` query param specifically for this route (its
+ * own doc comment) -- NOT `api_key`, which was Phase 1's now-retired
+ * dev-stub param name. */
 export function wsURL(projectId: string): string {
   const base = API_BASE_URL.replace(/^http/, "ws");
-  return `${base}/ws/projects/${projectId}?api_key=${encodeURIComponent(DEV_API_KEY)}`;
+  const token = getToken() ?? "";
+  return `${base}/ws/projects/${projectId}?session_token=${encodeURIComponent(token)}`;
 }
