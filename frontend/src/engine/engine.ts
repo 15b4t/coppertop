@@ -1736,7 +1736,20 @@ export class PCBViewerEngine {
     this.canvas.removeEventListener("wheel", this.wheelHandler);
     window.removeEventListener("keydown", this.keydownHandler);
     this.protocol?.disconnect();
-    this.app.destroy(true);
+    // this.app.init() (constructor) is async and un-awaited; destroying the
+    // Application before it resolves throws inside PixiJS, because init()
+    // is what installs its internal plugins (resize, ticker, ...) --
+    // concretely "this._cancelResize is not a function" when destroy()
+    // tries to tear down a resize plugin that was never installed. This is
+    // not a hypothetical: React 18 StrictMode's dev-mode mount -> unmount ->
+    // mount cycle runs synchronously, well before init()'s promise settles,
+    // so the very first destroy() call always hit this. ready always
+    // resolves (never rejects -- see the constructor's own .catch()), so
+    // just wait for it before tearing down, the same way connect() already
+    // does.
+    void this.ready.then((ok) => {
+      if (ok) this.app.destroy(true);
+    });
   }
 
   /**
