@@ -23,20 +23,41 @@ export interface PCBEditorProps {
 // re-render, which would leave the sidebar holding `null` forever. The
 // cleanup nulls the ref so StrictMode's mount -> unmount -> mount cycle
 // never leaves a destroyed engine in scope.
+//
+// The <canvas> itself is created imperatively inside the effect, one fresh
+// element per engine instance, instead of being a single JSX node reused
+// across remounts. This isn't a style choice: PixiJS's Application.init()
+// hangs forever -- no error, no rejection, verified in isolation with no
+// app code involved at all -- if a new Application is init()'d on a
+// <canvas> that a previous, now-destroyed Application already ran on.
+// React 18 StrictMode's dev-mode mount -> cleanup -> mount cycle does
+// exactly that to a single JSX-rendered <canvas> (the DOM node survives
+// the synthetic unmount; only the effect re-runs), which is why the editor
+// silently never finished connecting -- app.init() for the second,
+// surviving engine never resolved, so connect() never got past its own
+// `this.ready` gate. Giving each mount its own canvas element sidesteps
+// the reinit-on-the-same-canvas case entirely, whatever its root cause
+// turns out to be inside PixiJS/the browser's WebGL implementation.
 export function PCBEditor({ project, onExit }: PCBEditorProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
 
   useEffect(() => {
-    if (!canvasRef.current) return undefined;
+    const container = containerRef.current;
+    if (!container) return undefined;
 
-    const e = new PCBViewerEngine(canvasRef.current);
+    const canvas = document.createElement("canvas");
+    canvas.className = "h-full w-full";
+    container.appendChild(canvas);
+
+    const e = new PCBViewerEngine(canvas);
     e.connect(wsURL(project.id));
     setEngine(e);
 
     return () => {
       e.destroy();
       setEngine(null);
+      container.removeChild(canvas);
     };
   }, [project.id]);
 
@@ -45,8 +66,7 @@ export function PCBEditor({ project, onExit }: PCBEditorProps) {
       <Toolbar engine={engine} project={project} onExit={onExit} />
       <div className="flex min-h-0 flex-1">
         <Sidebar engine={engine} projectId={project.id} />
-        <main className="relative flex-1">
-          <canvas ref={canvasRef} className="h-full w-full" />
+        <main ref={containerRef} className="relative flex-1">
           {engine && <StatusBar engine={engine} />}
         </main>
       </div>

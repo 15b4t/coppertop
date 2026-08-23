@@ -16,7 +16,14 @@ func withCORS(origins []string, next http.Handler) http.Handler {
 		if allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			// Every method the route table in main.go's newMux actually
+			// registers (PATCH: rename project/edit net class; DELETE:
+			// delete project/net class/net-class pattern; PUT: design
+			// rule presets) -- not just the two the API started with. A
+			// method missing here fails client-side on the preflight's own
+			// method check even though the OPTIONS response itself still
+			// returns 204, which is why this was easy to miss.
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
