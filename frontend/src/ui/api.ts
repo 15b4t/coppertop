@@ -201,6 +201,20 @@ export async function uploadBoard(file: File): Promise<UploadResponse> {
   return (await resp.json()) as UploadResponse;
 }
 
+/** Creates a project with no uploaded file -- the backend seeds it from a
+ * minimal, empty, valid .kicad_pcb (internal/kicad.NewBlankBoard), so it's
+ * a real project from the moment it's created, not a special-cased empty
+ * state. `name` defaults server-side to "Untitled Board" if omitted/blank. */
+export async function createBlankProject(name?: string): Promise<UploadResponse> {
+  const resp = await authedFetch("/api/projects/blank", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name ?? "" }),
+  });
+  await throwIfNotOk(resp, "create blank project");
+  return (await resp.json()) as UploadResponse;
+}
+
 export async function listProjects(includeArchived = false): Promise<ProjectSummary[]> {
   const qs = includeArchived ? "?include_archived=true" : "";
   const resp = await authedFetch(`/api/projects${qs}`);

@@ -318,3 +318,112 @@ func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limi
 		})
 	}
 }
+
+type createBlankProjectRequest struct {
+	Name string `json:"name"`
+}
+
+const defaultBlankProjectName = "Untitled Board"
+
+// handleCreateBlankProject creates a project with no uploaded file: a
+// minimal, empty, valid .kicad_pcb (internal/kicad.NewBlankBoard --
+// version/generator/general/paper/layers/setup/net-0, zero footprints,
+// zero everything else) is what gets stored and parsed, so it goes through
+// exactly the same round-trip/quota/write-lease machinery a real upload
+// would, never a special-cased "empty project" code path elsewhere in the
+// stack. Quota/rate-limit discipline mirrors handleUpload/
+// handleDuplicateProject exactly (S2-7): both reservations happen before
+// the new project row or any blob write, with a deferred release on every
+// failure path afterward.
+func handleCreateBlankProject(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !limits.allowUpload(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+			return
+		}
+
+		var req createBlankProjectRequest
+		if r.ContentLength != 0 {
+			_ = json.NewDecoder(r.Body).Decode(&req) // malformed/absent body just falls back to the default name below
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			name = defaultBlankProjectName
+		}
+
+		doc, err := kicad.NewBlankBoard(r.Context())
+		if err != nil {
+			log.Printf("create blank project: NewBlankBoard: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		body := []byte(kicad.Serialize(doc))
+		kicadVersion, generator := sourceMeta(doc)
+
+		if err := limits.Quota.ReserveProjectSlot(r.Context(), accountID); err != nil {
+			if err == store.ErrProjectCountExceeded {
+				writeError(w, http.StatusForbidden, "PROJECT_COUNT_LIMIT_EXCEEDED")
+				return
+			}
+			log.Printf("create blank project: reserve project slot: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseProjectSlot := func() { _ = limits.Quota.ReleaseProjectSlot(context.Background(), accountID) }
+
+		if err := limits.Quota.ReserveStorage(r.Context(), accountID, int64(len(body))); err != nil {
+			releaseProjectSlot()
+			if err == store.ErrStorageQuotaExceeded {
+				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
+				return
+			}
+			log.Printf("create blank project: reserve storage: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseReservations := func() {
+			releaseProjectSlot()
+			_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(body)))
+		}
+
+		var projectID string
+		err = pool.QueryRow(r.Context(), `
+			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id, source_bytes)
+			VALUES ($1, '', $2, $3, $4, $5)
+			RETURNING id
+		`, name, kicadVersion, generator, accountID, len(body)).Scan(&projectID)
+		if err != nil {
+			releaseReservations()
+			log.Printf("create blank project: insert project: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		hash, err := blobStore.Put(r.Context(), body)
+		if err != nil {
+			releaseReservations()
+			log.Printf("create blank project: store blob: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if _, err := pool.Exec(r.Context(), `UPDATE projects SET source_uri = $1 WHERE id = $2`, store.BlobKey(hash), projectID); err != nil {
+			releaseReservations()
+			_ = blobStore.Release(context.Background(), hash)
+			log.Printf("create blank project: update source_uri: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		writeJSON(w, http.StatusCreated, uploadResponse{
+			ID:           projectID,
+			KicadVersion: kicadVersion,
+			Generator:    generator,
+			WriteAccess:  kicad.IsSupportedVersion(kicadVersion),
+		})
+	}
+}

@@ -323,3 +323,118 @@ func TestDuplicateProjectRejectsNonOwner(t *testing.T) {
 		t.Errorf("duplicate by non-owner status = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestCreateBlankProjectDefaultsName(t *testing.T) {
+	srv, authSvc, pool := newTestServerWithPool(t)
+	token := signupAndLogin(t, authSvc)
+	accountID := accountIDForToken(t, pool, token)
+
+	resp := doJSON(t, http.MethodPost, srv.URL+"/api/projects/blank", token, nil)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create blank status = %d, body = %s", resp.StatusCode, body)
+	}
+	var created uploadResponse
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ID == "" {
+		t.Fatalf("blank project ID is empty")
+	}
+	if !created.WriteAccess {
+		t.Errorf("WriteAccess = false, want true for a freshly created blank board")
+	}
+
+	listResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects", token, nil)
+	defer func() { _ = listResp.Body.Close() }()
+	var projects []projectSummary
+	if err := json.NewDecoder(listResp.Body).Decode(&projects); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range projects {
+		if p.ID == created.ID {
+			found = true
+			if p.Name != "Untitled Board" {
+				t.Errorf("Name = %q, want default %q", p.Name, "Untitled Board")
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("created blank project %s not found in list", created.ID)
+	}
+
+	usage, err := store.NewQuotaStore(pool).GetUsage(context.Background(), accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.ProjectCount != 1 {
+		t.Errorf("ProjectCount after creating one blank project = %d, want 1", usage.ProjectCount)
+	}
+
+	// The stored source must itself be a real, loadable, re-parseable
+	// board -- not a special-cased empty response bypassing the usual
+	// save/download path. Save (like handleDuplicateProject's own test
+	// does) to get a real revision row, then download it.
+	saveResp := doJSON(t, http.MethodPost, srv.URL+"/api/projects/"+created.ID+"/save", token, nil)
+	defer func() { _ = saveResp.Body.Close() }()
+	if saveResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(saveResp.Body)
+		t.Fatalf("save blank board status = %d, body = %s", saveResp.StatusCode, body)
+	}
+
+	downloadResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+created.ID+"/revisions/1/download", token, nil)
+	defer func() { _ = downloadResp.Body.Close() }()
+	if downloadResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(downloadResp.Body)
+		t.Fatalf("download blank board status = %d, body = %s", downloadResp.StatusCode, body)
+	}
+	downloaded, err := io.ReadAll(downloadResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(downloaded)), "(kicad_pcb") {
+		t.Errorf("downloaded blank board does not start with (kicad_pcb: %q", string(downloaded[:min(60, len(downloaded))]))
+	}
+}
+
+func TestCreateBlankProjectWithCustomName(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	resp := doJSON(t, http.MethodPost, srv.URL+"/api/projects/blank", token, map[string]string{"name": "My First Board"})
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create blank status = %d, body = %s", resp.StatusCode, body)
+	}
+	var created uploadResponse
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+
+	listResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects", token, nil)
+	defer func() { _ = listResp.Body.Close() }()
+	var projects []projectSummary
+	if err := json.NewDecoder(listResp.Body).Decode(&projects); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range projects {
+		if p.ID == created.ID && p.Name != "My First Board" {
+			t.Errorf("Name = %q, want %q", p.Name, "My First Board")
+		}
+	}
+}
+
+func TestCreateBlankProjectRequiresAuth(t *testing.T) {
+	srv, _ := newTestServerWithAuth(t)
+	resp, err := http.Post(srv.URL+"/api/projects/blank", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+}

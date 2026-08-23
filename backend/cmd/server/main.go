@@ -90,6 +90,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/auth/password-reset/confirm", handlePasswordResetConfirm(authSvc))
 
 	mux.HandleFunc("POST /api/projects", handleUpload(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/blank", handleCreateBlankProject(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("GET /api/projects", handleListProjects(pool, authSvc))
 	mux.HandleFunc("PATCH /api/projects/{id}", handleRenameProject(pool, authSvc))
 	mux.HandleFunc("DELETE /api/projects/{id}", handleDeleteProject(pool, blobStore, limits, authSvc, registry))

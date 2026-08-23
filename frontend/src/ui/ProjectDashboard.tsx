@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  createBlankProject,
   deleteProject,
   duplicateProject,
   listProjects,
@@ -40,6 +41,10 @@ export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashb
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showBlankForm, setShowBlankForm] = useState(false);
+  const [blankName, setBlankName] = useState("");
+  const [creatingBlank, setCreatingBlank] = useState(false);
+  const [blankError, setBlankError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -84,6 +89,25 @@ export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashb
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleCreateBlank = async () => {
+    setBlankError(null);
+    setCreatingBlank(true);
+    try {
+      const result = await createBlankProject(blankName);
+      setShowBlankForm(false);
+      setBlankName("");
+      onOpenProject(result);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setBlankError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingBlank(false);
     }
   };
 
@@ -145,6 +169,55 @@ export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashb
           </label>
           <span className="text-xs text-neutral-500">Uploads a .kicad_pcb file as a new project.</span>
           {uploadError && <span className="text-xs text-red-400">{uploadError}</span>}
+
+          <span className="mx-1 h-4 w-px bg-neutral-800" aria-hidden="true" />
+
+          {showBlankForm ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleCreateBlank();
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                autoFocus
+                value={blankName}
+                onChange={(e) => setBlankName(e.target.value)}
+                placeholder="Untitled Board"
+                disabled={creatingBlank}
+                className="w-48 rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+              />
+              <button
+                type="submit"
+                disabled={creatingBlank}
+                className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600"
+              >
+                {creatingBlank ? "Creating..." : "Create"}
+              </button>
+              <button
+                type="button"
+                disabled={creatingBlank}
+                onClick={() => {
+                  setShowBlankForm(false);
+                  setBlankName("");
+                  setBlankError(null);
+                }}
+                className="text-xs text-neutral-500 hover:text-neutral-300"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowBlankForm(true)}
+              className="rounded border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-800"
+            >
+              New blank project
+            </button>
+          )}
+          {blankError && <span className="text-xs text-red-400">{blankError}</span>}
         </section>
 
         <div className="mb-3 flex items-center justify-between">
