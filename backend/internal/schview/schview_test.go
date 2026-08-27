@@ -43,8 +43,8 @@ func TestParseSourceRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseSource: %v", err)
 			}
-			if doc.Root.Head() != "kicad_sch" {
-				t.Fatalf("root head = %q, want kicad_sch", doc.Root.Head())
+			if doc.Root().Head() != "kicad_sch" {
+				t.Fatalf("root head = %q, want kicad_sch", doc.Root().Head())
 			}
 			out := kicad.Serialize(doc)
 			if out != src {
@@ -246,6 +246,7 @@ func TestExtractAmpliHtSharedInstancePaths(t *testing.T) {
 	}
 	if pot == nil {
 		t.Fatalf("expected to find the shared POT symbol by its known uuid")
+		return // unreachable; keeps staticcheck's SA5011 from flagging the derefs below
 	}
 	if pot.LibID != "complex_hierarchy_schlib:POT" {
 		t.Errorf("LibID = %q, want complex_hierarchy_schlib:POT", pot.LibID)
