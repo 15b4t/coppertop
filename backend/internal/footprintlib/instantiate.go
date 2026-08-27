@@ -2,13 +2,20 @@ package footprintlib
 
 import "github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 
-// Instantiate returns a fresh, deep-cloned copy of footprint id's node
-// subtree, ready for a caller to splice into a board's AST -- this is what
-// the (separate, later) CREATE_FOOTPRINT wiring step needs. Its
-// library-id argument is rewritten from the library file's own bare form
-// (e.g. "R_0805_2012Metric") to the "Library:Name" form real placed-board
-// footprints use (verified against backend/testdata/boards/medium.kicad_pcb,
-// e.g. (footprint "otter:R_0402" ...)).
+// Instantiate returns a fresh, deep copy of footprint id's node subtree,
+// allocated in dst and ready for a caller to splice into that board's AST --
+// this is what CREATE_FOOTPRINT needs. Its library-id argument is rewritten
+// from the library file's own bare form (e.g. "R_0805_2012Metric") to the
+// "Library:Name" form real placed-board footprints use (verified against
+// backend/testdata/boards/medium.kicad_pcb, e.g. (footprint "otter:R_0402"
+// ...)).
+//
+// dst is required because a Node is a cursor into one Document's arena: a
+// subtree read from a library file cannot simply be linked into a board's
+// tree, it has to be copied across, interning its text into the board's own
+// document (kicad.Document.CopyFrom). That copy is what already made every
+// Footprint in a Library safe to share read-only, so this is the same
+// guarantee the previous cloneNode gave, expressed in the arena's terms.
 //
 // This function deliberately does NOT:
 //
@@ -29,19 +36,15 @@ import "github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 // Returns ErrNotFound if id doesn't name a footprint in the library
 // (R-LIB-4): the caller must treat that as a visible, non-destructive gap,
 // never silently skip or substitute a different footprint.
-func (lib *Library) Instantiate(id string) (*kicad.Node, error) {
+func (lib *Library) Instantiate(dst *kicad.Document, id string) (kicad.Node, error) {
 	fp, ok := lib.byID[id]
 	if !ok {
-		return nil, ErrNotFound
+		return kicad.Node{}, ErrNotFound
 	}
 
-	clone := cloneNode(fp.root)
-	if len(clone.Children) >= 2 && clone.Children[1].Kind == kicad.KindAtom {
-		clone.Children[1] = &kicad.Node{
-			Kind:    kicad.KindAtom,
-			Raw:     `"` + fp.ID + `"`,
-			Leading: clone.Children[1].Leading,
-		}
+	clone := dst.CopyFrom(fp.root)
+	if name := clone.ChildAt(1); !name.IsNil() && name.Kind() == kicad.KindAtom {
+		name.SetRaw(`"` + fp.ID + `"`)
 	}
 	return clone, nil
 }
@@ -67,38 +70,21 @@ func (lib *Library) Instantiate(id string) (*kicad.Node, error) {
 // only ever assigned once a footprint is placed on a board, so the wiring
 // step must add a new one for the footprint itself, not just overwrite an
 // existing one the way it can for sub-elements.
-func IdentityNodes(subtree *kicad.Node) []*kicad.Node {
-	var out []*kicad.Node
+func IdentityNodes(subtree kicad.Node) []kicad.Node {
+	var out []kicad.Node
 	collectIdentityNodes(subtree, &out)
 	return out
 }
 
-func collectIdentityNodes(n *kicad.Node, out *[]*kicad.Node) {
-	if n == nil || n.Kind != kicad.KindList {
+func collectIdentityNodes(n kicad.Node, out *[]kicad.Node) {
+	if n.IsNil() || n.Kind() != kicad.KindList {
 		return
 	}
 	if h := n.Head(); h == "uuid" || h == "tstamp" {
 		*out = append(*out, n)
 		return
 	}
-	for _, c := range n.Children {
+	for c := range n.Children() {
 		collectIdentityNodes(c, out)
 	}
-}
-
-// cloneNode deep-copies a *kicad.Node tree so every Footprint's stored
-// root can be shared read-only across calls: Instantiate never mutates the
-// library's own copy.
-func cloneNode(n *kicad.Node) *kicad.Node {
-	if n == nil {
-		return nil
-	}
-	c := &kicad.Node{Kind: n.Kind, Raw: n.Raw, Leading: n.Leading, Trailing: n.Trailing}
-	if n.Children != nil {
-		c.Children = make([]*kicad.Node, len(n.Children))
-		for i, ch := range n.Children {
-			c.Children[i] = cloneNode(ch)
-		}
-	}
-	return c
 }

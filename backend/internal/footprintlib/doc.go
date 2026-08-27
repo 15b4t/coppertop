@@ -23,7 +23,7 @@
 // backslash-escaping inside quoted atoms. Only the root list's head differs
 // ("footprint" rather than "kicad_pcb"), so this package calls
 // kicad.ParseAs directly (see parse.go) and builds genuine, drop-in
-// *kicad.Node subtrees.
+// kicad.Node subtrees.
 //
 // This package previously carried its own ~170-line copy of that grammar,
 // because kicad.Parse hardcoded the board's root head and the lexer/parser

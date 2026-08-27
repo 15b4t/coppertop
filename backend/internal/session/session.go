@@ -46,7 +46,7 @@ func New(id, projectID string, doc *kicad.Document) *Session {
 		ID:        id,
 		ProjectID: projectID,
 		Doc:       doc,
-		Index:     kicad.BuildFullIndex(doc.Root),
+		Index:     kicad.BuildFullIndex(doc.Root()),
 	}
 }
 
@@ -169,7 +169,7 @@ func (s *Session) applyEntryLocked(entry undoEntry) (reverse undoEntry, action, 
 // ActionMoveComponent reports the footprint's current x/y, exactly what
 // MoveComponentParams carries in §6.5. Must be called with s.mu already
 // held (both callers above hold it for the whole Undo/Redo call).
-func resultParams(action string, footprint *kicad.Node) (json.RawMessage, error) {
+func resultParams(action string, footprint kicad.Node) (json.RawMessage, error) {
 	switch action {
 	case ActionMoveComponent:
 		x, y, _, err := kicad.AtPosition(footprint)

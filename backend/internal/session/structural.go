@@ -11,7 +11,7 @@ import (
 // Δ1's object lifecycle protocol). Unlike the session_commands log (which
 // reconstructs equivalent state by replaying the original CREATE_*/
 // DELETE_OBJECT commands again with their originally-assigned identity,
-// §5.6), this holds a live *kicad.Node pointer -- valid only within this
+// §5.6), this holds a live kicad.Node pointer -- valid only within this
 // process's lifetime, never serialized -- because the live undo/redo stack
 // never needs to survive a restart; replay rebuilds it fresh by
 // re-executing history from source.
@@ -20,7 +20,7 @@ type structuralOp struct {
 	// a delete, or redoing a create); false means removing it (undoing a
 	// create, or redoing a delete).
 	insert bool
-	node   *kicad.Node
+	node   kicad.Node
 	index  int // root.Children position to re-insert at; valid when insert is true
 }
 
@@ -51,9 +51,9 @@ func (s *Session) CreateSegment(identity string, p CreateSegmentParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root)
-	node := kicad.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, identity, style)
-	kicad.AppendChild(s.Doc.Root, node)
+	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, identity, style)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -80,9 +80,9 @@ func (s *Session) CreateVia(identity string, p CreateViaParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root)
-	node := kicad.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, identity, style)
-	kicad.AppendChild(s.Doc.Root, node)
+	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, identity, style)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -112,9 +112,9 @@ func (s *Session) CreateGraphic(identity string, p CreateGraphicParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root)
-	node := kicad.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style)
-	kicad.AppendChild(s.Doc.Root, node)
+	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	node := s.Doc.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -145,9 +145,9 @@ func (s *Session) CreateText(identity string, p CreateTextParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root)
-	node := kicad.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style)
-	kicad.AppendChild(s.Doc.Root, node)
+	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	node := s.Doc.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -174,7 +174,7 @@ func (s *Session) DeleteObject(targetUUID string) error {
 		return ErrLocked
 	}
 
-	index, ok := kicad.RemoveChild(s.Doc.Root, node)
+	index, ok := kicad.RemoveChild(s.Doc.Root(), node)
 	if !ok {
 		return ErrUnknownTarget
 	}
@@ -197,7 +197,7 @@ func (s *Session) DeleteObject(targetUUID string) error {
 func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, action, targetUUID string, params json.RawMessage, err error) {
 	st := entry.structural
 	if st.insert {
-		kicad.InsertChildAt(s.Doc.Root, st.node, st.index)
+		kicad.InsertChildAt(s.Doc.Root(), st.node, st.index)
 		s.Index[entry.targetUUID] = st.node
 		s.DocVersion++
 
@@ -209,7 +209,7 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 			action, entry.targetUUID, params, nil
 	}
 
-	index, ok := kicad.RemoveChild(s.Doc.Root, st.node)
+	index, ok := kicad.RemoveChild(s.Doc.Root(), st.node)
 	if !ok {
 		return undoEntry{}, "", "", nil, ErrUnknownTarget
 	}
@@ -224,7 +224,7 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 // original CREATE_* request would have, so a client's ACK/PATCH for "this
 // node exists again" looks identical whether it arrived via a fresh
 // CREATE_TRACE/CREATE_VIA or via an undo-of-delete/redo-of-create.
-func createActionAndParams(node *kicad.Node) (action string, params json.RawMessage, err error) {
+func createActionAndParams(node kicad.Node) (action string, params json.RawMessage, err error) {
 	switch node.Head() {
 	case "segment":
 		startX, startY, endX, endY, width, layer, net, err := kicad.SegmentFields(node)

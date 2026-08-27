@@ -66,8 +66,8 @@ func TestParseFootprintSource_HandlesBothQuotedAndBareAtomStyles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parsing quoted-style file: %v", err)
 	}
-	if kicad.AtomValue(doc.Root.Children[1]) != "R_0805_2012Metric" {
-		t.Fatalf("unexpected name: %q", kicad.AtomValue(doc.Root.Children[1]))
+	if kicad.AtomValue(doc.Root().ChildAt(1)) != "R_0805_2012Metric" {
+		t.Fatalf("unexpected name: %q", kicad.AtomValue(doc.Root().ChildAt(1)))
 	}
 
 	bare, err := fs.ReadFile(seedFS, "seed/Package_SO.pretty/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod")
@@ -81,7 +81,7 @@ func TestParseFootprintSource_HandlesBothQuotedAndBareAtomStyles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parsing bare-style file: %v", err)
 	}
-	if kicad.AtomValue(doc2.Root.Children[1]) != "SOIC-8_3.9x4.9mm_P1.27mm" {
-		t.Fatalf("unexpected name: %q", kicad.AtomValue(doc2.Root.Children[1]))
+	if kicad.AtomValue(doc2.Root().ChildAt(1)) != "SOIC-8_3.9x4.9mm_P1.27mm" {
+		t.Fatalf("unexpected name: %q", kicad.AtomValue(doc2.Root().ChildAt(1)))
 	}
 }

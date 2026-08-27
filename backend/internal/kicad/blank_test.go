@@ -15,8 +15,8 @@ func TestNewBlankBoardParsesAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBlankBoard: %v", err)
 	}
-	if doc.Root.Head() != "kicad_pcb" {
-		t.Fatalf("root head = %q, want kicad_pcb", doc.Root.Head())
+	if doc.Root().Head() != "kicad_pcb" {
+		t.Fatalf("root head = %q, want kicad_pcb", doc.Root().Head())
 	}
 
 	got := Serialize(doc)
@@ -47,8 +47,8 @@ func TestNewBlankBoardHasNoGeometryOrComponents(t *testing.T) {
 		"gr_rect": true, "gr_circle": true, "dimension": true,
 	}
 	netCount := 0
-	for _, c := range doc.Root.Children {
-		if c.Kind != KindList {
+	for c := range doc.Root().Children() {
+		if c.Kind() != KindList {
 			continue
 		}
 		if disallowed[c.Head()] {
@@ -71,11 +71,11 @@ func TestNewBlankBoardVersionIsSupported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBlankBoard: %v", err)
 	}
-	v := doc.Root.Child("version")
-	if v == nil || len(v.Children) < 2 {
+	v := doc.Root().Child("version")
+	if v.IsNil() || v.NumChildren() < 2 {
 		t.Fatalf("blank board template has no (version ...) node")
 	}
-	version := v.Children[1].Raw
+	version := v.ChildAt(1).Raw()
 	if !IsSupportedVersion(version) {
 		t.Fatalf("blank board template version %q is not on the write-access allowlist", version)
 	}
@@ -90,7 +90,7 @@ func TestNewBlankBoardIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBlankBoard: %v", err)
 	}
-	idx := BuildFullIndex(doc.Root)
+	idx := BuildFullIndex(doc.Root())
 	if len(idx) != 0 {
 		t.Fatalf("expected an empty index for a board with no indexable nodes, got %d entries", len(idx))
 	}

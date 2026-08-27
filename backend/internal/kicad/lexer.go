@@ -5,20 +5,29 @@ import "fmt"
 type tokenKind uint8
 
 const (
-	tokLParen tokenKind = iota
+	tokInvalid tokenKind = iota // the zero value: never a real token
+	tokLParen
 	tokRParen
 	tokAtom
 	tokEOF
 )
 
-// token is one lexical unit. leading is the exact source bytes (whitespace)
-// between the end of the previous token and the start of this one; it is
-// attached to the Node built from this token so the original formatting
-// round-trips without being reconstructed.
+// token is one lexical unit, held as offsets into the source rather than as
+// strings: the parser copies these straight into a nodeRec, so the lexer
+// never materializes a string and the tree never copies a byte of source.
+//
+// leadStart..leadEnd is the exact whitespace between the end of the previous
+// token and the start of this one; it is attached to the Node built from this
+// token so the original formatting round-trips without being reconstructed.
+// start..end is the token's own text, meaningful for tokAtom only.
+//
+// tokInvalid is first in the kind list so that the zero token -- what the
+// error paths below return -- cannot be mistaken for a real "(" by a caller
+// that reads the value without checking the error first.
 type token struct {
-	kind    tokenKind
-	raw     string // meaningful for tokAtom only
-	leading string
+	kind               tokenKind
+	leadStart, leadEnd uint32
+	start, end         uint32
 }
 
 // maxTokens bounds adversarial input per §7.1.
@@ -43,10 +52,16 @@ func (l *lexer) next() (token, error) {
 	for l.pos < len(l.src) && isSpace(l.src[l.pos]) {
 		l.pos++
 	}
-	leading := l.src[leadingStart:l.pos]
+	// Snapshot the leading span now: l.pos advances past the token below, so
+	// reading it later would let Leading swallow the token's own text.
+	leadingEnd := l.pos
+	lead := func(t token) token {
+		t.leadStart, t.leadEnd = uint32(leadingStart), uint32(leadingEnd)
+		return t
+	}
 
 	if l.pos >= len(l.src) {
-		return token{kind: tokEOF, leading: leading}, nil
+		return lead(token{kind: tokEOF}), nil
 	}
 
 	l.tokens++
@@ -57,10 +72,10 @@ func (l *lexer) next() (token, error) {
 	switch c := l.src[l.pos]; c {
 	case '(':
 		l.pos++
-		return token{kind: tokLParen, leading: leading}, nil
+		return lead(token{kind: tokLParen}), nil
 	case ')':
 		l.pos++
-		return token{kind: tokRParen, leading: leading}, nil
+		return lead(token{kind: tokRParen}), nil
 	case '"':
 		start := l.pos
 		l.pos++
@@ -85,13 +100,13 @@ func (l *lexer) next() (token, error) {
 		if !closed {
 			return token{}, fmt.Errorf("kicad: unterminated quoted atom at offset %d", start)
 		}
-		return token{kind: tokAtom, raw: l.src[start:l.pos], leading: leading}, nil
+		return lead(token{kind: tokAtom, start: uint32(start), end: uint32(l.pos)}), nil
 	default:
 		start := l.pos
 		for l.pos < len(l.src) && !isSpace(l.src[l.pos]) && l.src[l.pos] != '(' && l.src[l.pos] != ')' {
 			l.pos++
 		}
-		return token{kind: tokAtom, raw: l.src[start:l.pos], leading: leading}, nil
+		return lead(token{kind: tokAtom, start: uint32(start), end: uint32(l.pos)}), nil
 	}
 }
 

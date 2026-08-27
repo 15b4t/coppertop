@@ -6,14 +6,14 @@ import (
 	"testing"
 )
 
-func parseFootprint(t *testing.T, src string) *Node {
+func parseFootprint(t *testing.T, src string) Node {
 	t.Helper()
 	doc, err := Parse(context.Background(), src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	fp := doc.Root.Child("footprint")
-	if fp == nil {
+	fp := doc.Root().Child("footprint")
+	if fp.IsNil() {
 		t.Fatal("no (footprint ...) node found")
 	}
 	return fp
@@ -27,14 +27,14 @@ func TestBuildIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx := BuildIndex(doc.Root)
+	idx := BuildIndex(doc.Root())
 	if len(idx) != 2 {
 		t.Fatalf("len(idx) = %d, want 2", len(idx))
 	}
-	if idx["8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"] == nil {
+	if idx["8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"].IsNil() {
 		t.Error("missing quoted-uuid footprint in index")
 	}
-	if idx["bare-uuid-value"] == nil {
+	if idx["bare-uuid-value"].IsNil() {
 		t.Error("missing bare-uuid footprint in index")
 	}
 }
@@ -49,8 +49,8 @@ func TestBuildIndexFallsBackToTstamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx := BuildIndex(doc.Root)
-	if idx["00000000-0000-0000-0000-00005fb219fb"] == nil {
+	idx := BuildIndex(doc.Root())
+	if idx["00000000-0000-0000-0000-00005fb219fb"].IsNil() {
 		t.Error("missing tstamp-identified footprint in index")
 	}
 }
@@ -115,8 +115,8 @@ func TestSetAngleZeroStaysElided(t *testing.T) {
 		t.Error("hadAngle = true, want false")
 	}
 	at := fp.Child("at")
-	if len(at.Children) != 3 { // head + x + y, no angle appended
-		t.Errorf("len(at.Children) = %d, want 3 (angle should stay elided)", len(at.Children))
+	if at.NumChildren() != 3 { // head + x + y, no angle appended
+		t.Errorf("at.NumChildren() = %d, want 3 (angle should stay elided)", at.NumChildren())
 	}
 }
 
@@ -131,8 +131,8 @@ func TestSetAngleThenRestoreRemovesAppended(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := fp.Child("at")
-	if len(at.Children) != 3 {
-		t.Errorf("len(at.Children) = %d, want 3 after restore", len(at.Children))
+	if at.NumChildren() != 3 {
+		t.Errorf("at.NumChildren() = %d, want 3 after restore", at.NumChildren())
 	}
 	_, _, angle, err := AtPosition(fp)
 	if err != nil {
@@ -193,13 +193,13 @@ func TestSetPositionOnlyMutatesTargetedAtoms(t *testing.T) {
     (at 10 20 90)
   ))`)
 	at := fp.Child("at")
-	wantLeading, wantTrailing := at.Leading, at.Trailing
+	wantLeading, wantTrailing := at.Leading(), at.Trailing()
 
 	if _, _, err := SetPosition(fp, 99, 88); err != nil {
 		t.Fatal(err)
 	}
-	if at.Leading != wantLeading || at.Trailing != wantTrailing {
+	if at.Leading() != wantLeading || at.Trailing() != wantTrailing {
 		t.Errorf("SetPosition mutated (at ...) node's own formatting: leading %q->%q trailing %q->%q",
-			wantLeading, at.Leading, wantTrailing, at.Trailing)
+			wantLeading, at.Leading(), wantTrailing, at.Trailing())
 	}
 }

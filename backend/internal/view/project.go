@@ -28,7 +28,7 @@ type GeometryBuffers struct {
 // the caller owns buffer-id assignment for the whole BOARD_LOAD (see
 // ws/router.go).
 func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
-	root := doc.Root
+	root := doc.Root()
 
 	meta := BoardLoadMeta{
 		Type:            "BOARD_LOAD_META",
@@ -40,8 +40,8 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 	var geo GeometryBuffers
 
 	refCounts := map[string]int{}
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "footprint" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "footprint" {
 			continue
 		}
 		fm := projectFootprint(c, &geo)
@@ -51,8 +51,8 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 		}
 	}
 
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "gr_text" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "gr_text" {
 			continue
 		}
 		if item, ok := textItem(c, ""); ok {
@@ -91,57 +91,57 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 	return meta, geo
 }
 
-func projectSource(root *kicad.Node) Source {
+func projectSource(root kicad.Node) Source {
 	src := Source{Units: "mm", YAxis: "down"}
-	if v := root.Child("version"); v != nil && len(v.Children) >= 2 {
-		src.KicadVersion = v.Children[1].Raw
+	if v := root.Child("version"); !v.IsNil() && v.NumChildren() >= 2 {
+		src.KicadVersion = v.ChildAt(1).Raw()
 	}
-	if g := root.Child("generator"); g != nil && len(g.Children) >= 2 {
-		src.Generator = kicad.AtomValue(g.Children[1])
+	if g := root.Child("generator"); !g.IsNil() && g.NumChildren() >= 2 {
+		src.Generator = kicad.AtomValue(g.ChildAt(1))
 	}
 	return src
 }
 
-func projectLayers(root *kicad.Node) []Layer {
+func projectLayers(root kicad.Node) []Layer {
 	layersNode := root.Child("layers")
-	if layersNode == nil {
+	if layersNode.IsNil() {
 		return nil
 	}
 	var out []Layer
-	for _, c := range layersNode.Children {
-		if c.Kind != kicad.KindList || len(c.Children) < 3 {
+	for c := range layersNode.Children() {
+		if c.Kind() != kicad.KindList || c.NumChildren() < 3 {
 			continue
 		}
-		id, err := strconv.Atoi(c.Children[0].Raw)
+		id, err := strconv.Atoi(c.ChildAt(0).Raw())
 		if err != nil {
 			continue
 		}
 		out = append(out, Layer{
 			ID:   id,
-			Name: kicad.AtomValue(c.Children[1]),
-			Type: c.Children[2].Raw,
+			Name: kicad.AtomValue(c.ChildAt(1)),
+			Type: c.ChildAt(2).Raw(),
 		})
 	}
 	return out
 }
 
-func projectNets(root *kicad.Node) map[string]string {
+func projectNets(root kicad.Node) map[string]string {
 	nets := make(map[string]string)
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "net" || len(c.Children) < 3 {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "net" || c.NumChildren() < 3 {
 			continue
 		}
-		id := c.Children[1].Raw
-		nets[id] = kicad.AtomValue(c.Children[2])
+		id := c.ChildAt(1).Raw()
+		nets[id] = kicad.AtomValue(c.ChildAt(2))
 	}
 	return nets
 }
 
-func projectFootprint(fp *kicad.Node, geo *GeometryBuffers) FootprintMeta {
+func projectFootprint(fp kicad.Node, geo *GeometryBuffers) FootprintMeta {
 	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp), Locked: kicad.FootprintLocked(fp)}
 
-	if l := fp.Child("layer"); l != nil && len(l.Children) >= 2 {
-		fm.Layer = kicad.AtomValue(l.Children[1])
+	if l := fp.Child("layer"); !l.IsNil() && l.NumChildren() >= 2 {
+		fm.Layer = kicad.AtomValue(l.ChildAt(1))
 		fm.Flipped = strings.HasPrefix(fm.Layer, "B.")
 	}
 
@@ -182,17 +182,17 @@ func projectFootprint(fp *kicad.Node, geo *GeometryBuffers) FootprintMeta {
 // relative to the footprint origin, unrotated -- matching Silk and the
 // spec's local_x/local_y contract (§6.3); the client applies the
 // footprint's world transform (§4.2).
-func extractPads(fp *kicad.Node, pads *[]float32) []string {
+func extractPads(fp kicad.Node, pads *[]float32) []string {
 	var numbers []string
-	for _, p := range fp.Children {
-		if p.Kind != kicad.KindList || p.Head() != "pad" {
+	for p := range fp.Children() {
+		if p.Kind() != kicad.KindList || p.Head() != "pad" {
 			continue
 		}
-		if len(p.Children) < 2 {
+		if p.NumChildren() < 2 {
 			continue
 		}
 		size := p.Child("size")
-		if size == nil || len(size.Children) < 3 {
+		if size.IsNil() || size.NumChildren() < 3 {
 			continue
 		}
 		x, y, angle := readAt(p)
@@ -200,20 +200,20 @@ func extractPads(fp *kicad.Node, pads *[]float32) []string {
 		drillD, drillOffX, drillOffY := padDrill(p)
 		rr := 0.0
 		if shape == PadShapeRoundRect {
-			if r := p.Child("roundrect_rratio"); r != nil && len(r.Children) >= 2 {
-				rr = parseFloat(r.Children[1])
+			if r := p.Child("roundrect_rratio"); !r.IsNil() && r.NumChildren() >= 2 {
+				rr = parseFloat(r.ChildAt(1))
 			}
 		}
 		*pads = append(*pads,
 			float32(x), float32(y),
-			float32(parseFloat(size.Children[1])), float32(parseFloat(size.Children[2])),
+			float32(parseFloat(size.ChildAt(1))), float32(parseFloat(size.ChildAt(2))),
 			float32(shape), float32(angle),
 			float32(netID(p)),
 			float32(drillD), float32(drillOffX), float32(drillOffY),
 			float32(padLayerMask(p)),
 			float32(rr),
 		)
-		numbers = append(numbers, kicad.AtomValue(p.Children[1]))
+		numbers = append(numbers, kicad.AtomValue(p.ChildAt(1)))
 	}
 	return numbers
 }
@@ -223,11 +223,11 @@ func extractPads(fp *kicad.Node, pads *[]float32) []string {
 // "thru_hole", "np_thru_hole"), then shape; "locked" may optionally follow
 // the shape (verified against real corpus pads, both with and without
 // "locked").
-func padShapeToken(p *kicad.Node) string {
-	if len(p.Children) < 4 {
+func padShapeToken(p kicad.Node) string {
+	if p.NumChildren() < 4 {
 		return ""
 	}
-	return p.Children[3].Raw
+	return p.ChildAt(3).Raw()
 }
 
 // padShapeEnum maps a pad shape keyword to the closed §6.3 enum. Verified
@@ -260,15 +260,15 @@ func padShapeEnum(token string) PadShape {
 // an (offset ...) child, so that part defaults to 0,0 rather than guessing
 // its shape -- KiCad's own docs describe an oval/offset drill form this
 // project has no real example of yet.
-func padDrill(p *kicad.Node) (d, offX, offY float64) {
+func padDrill(p kicad.Node) (d, offX, offY float64) {
 	drill := p.Child("drill")
-	if drill == nil || len(drill.Children) < 2 {
+	if drill.IsNil() || drill.NumChildren() < 2 {
 		return 0, 0, 0
 	}
-	d, _ = strconv.ParseFloat(drill.Children[1].Raw, 64)
-	if off := drill.Child("offset"); off != nil && len(off.Children) >= 3 {
-		offX = parseFloat(off.Children[1])
-		offY = parseFloat(off.Children[2])
+	d, _ = strconv.ParseFloat(drill.ChildAt(1).Raw(), 64)
+	if off := drill.Child("offset"); !off.IsNil() && off.NumChildren() >= 3 {
+		offX = parseFloat(off.ChildAt(1))
+		offY = parseFloat(off.ChildAt(2))
 	}
 	return d, offX, offY
 }
@@ -281,12 +281,12 @@ func padDrill(p *kicad.Node) (d, offX, offY float64) {
 // No real pad in either corpus file targets a specific inner layer, so the
 // inner-copper bit is set on the general ".Cu" suffix fallback, unverified
 // against a real inner-layer pad.
-func padLayerMask(p *kicad.Node) int {
+func padLayerMask(p kicad.Node) int {
 	layers := p.Child("layers")
-	if layers == nil {
+	if layers.IsNil() {
 		return 0
 	}
-	for _, c := range layers.Children[1:] {
+	for c := range layers.ChildrenFrom(1) {
 		switch kicad.AtomValue(c) {
 		case "*.Cu":
 			return 8
@@ -296,7 +296,7 @@ func padLayerMask(p *kicad.Node) int {
 			return 2
 		}
 	}
-	for _, c := range layers.Children[1:] {
+	for c := range layers.ChildrenFrom(1) {
 		if strings.HasSuffix(kicad.AtomValue(c), ".Cu") {
 			return 4
 		}
@@ -315,9 +315,9 @@ func padLayerMask(p *kicad.Node) int {
 // tolerance). Only ".SilkS" layers are extracted, matching the "silk" role's
 // example manifest entry (layer: "F.SilkS") -- courtyard/fab/user-layer
 // graphics are read separately, only for BBox (see courtyardOrFallbackPoints).
-func extractSilk(fp *kicad.Node, silk *[]float32) {
-	for _, c := range fp.Children {
-		if c.Kind != kicad.KindList {
+func extractSilk(fp kicad.Node, silk *[]float32) {
+	for c := range fp.Children() {
+		if c.Kind() != kicad.KindList {
 			continue
 		}
 		switch c.Head() {
@@ -326,12 +326,12 @@ func extractSilk(fp *kicad.Node, silk *[]float32) {
 				continue
 			}
 			start, end := c.Child("start"), c.Child("end")
-			if start == nil || end == nil || len(start.Children) < 3 || len(end.Children) < 3 {
+			if start.IsNil() || end.IsNil() || start.NumChildren() < 3 || end.NumChildren() < 3 {
 				continue
 			}
 			appendSilkSegment(silk,
-				parseFloat(start.Children[1]), parseFloat(start.Children[2]),
-				parseFloat(end.Children[1]), parseFloat(end.Children[2]),
+				parseFloat(start.ChildAt(1)), parseFloat(start.ChildAt(2)),
+				parseFloat(end.ChildAt(1)), parseFloat(end.ChildAt(2)),
 				strokeWidth(c))
 		case "fp_poly":
 			if !isSilk(c) {
@@ -348,11 +348,11 @@ func extractSilk(fp *kicad.Node, silk *[]float32) {
 				continue
 			}
 			center, end := c.Child("center"), c.Child("end")
-			if center == nil || end == nil || len(center.Children) < 3 || len(end.Children) < 3 {
+			if center.IsNil() || end.IsNil() || center.NumChildren() < 3 || end.NumChildren() < 3 {
 				continue
 			}
-			cp := point{parseFloat(center.Children[1]), parseFloat(center.Children[2])}
-			radius := math.Hypot(parseFloat(end.Children[1])-cp.x, parseFloat(end.Children[2])-cp.y)
+			cp := point{parseFloat(center.ChildAt(1)), parseFloat(center.ChildAt(2))}
+			radius := math.Hypot(parseFloat(end.ChildAt(1))-cp.x, parseFloat(end.ChildAt(2))-cp.y)
 			pts := flattenCircle(cp, radius)
 			w := strokeWidth(c)
 			for i := 0; i+1 < len(pts); i++ {
@@ -366,21 +366,21 @@ func appendSilkSegment(silk *[]float32, x1, y1, x2, y2, width float64) {
 	*silk = append(*silk, float32(x1), float32(y1), float32(x2), float32(y2), float32(width))
 }
 
-func isSilk(n *kicad.Node) bool {
+func isSilk(n kicad.Node) bool {
 	l := n.Child("layer")
-	return l != nil && len(l.Children) >= 2 && strings.HasSuffix(kicad.AtomValue(l.Children[1]), ".SilkS")
+	return !l.IsNil() && l.NumChildren() >= 2 && strings.HasSuffix(kicad.AtomValue(l.ChildAt(1)), ".SilkS")
 }
 
-func polyPoints(pts *kicad.Node) []point {
-	if pts == nil {
+func polyPoints(pts kicad.Node) []point {
+	if pts.IsNil() {
 		return nil
 	}
 	var out []point
-	for _, c := range pts.Children {
-		if c.Kind != kicad.KindList || c.Head() != "xy" || len(c.Children) < 3 {
+	for c := range pts.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "xy" || c.NumChildren() < 3 {
 			continue
 		}
-		out = append(out, point{parseFloat(c.Children[1]), parseFloat(c.Children[2])})
+		out = append(out, point{parseFloat(c.ChildAt(1)), parseFloat(c.ChildAt(2))})
 	}
 	return out
 }
@@ -389,15 +389,15 @@ func polyPoints(pts *kicad.Node) []point {
 // to 0 -- the same elision convention kicad.AtPosition documents for
 // footprints, reused here for pads, which carry the identical (at ...)
 // shape.
-func readAt(n *kicad.Node) (x, y, angle float64) {
+func readAt(n kicad.Node) (x, y, angle float64) {
 	at := n.Child("at")
-	if at == nil || len(at.Children) < 3 {
+	if at.IsNil() || at.NumChildren() < 3 {
 		return 0, 0, 0
 	}
-	x = parseFloat(at.Children[1])
-	y = parseFloat(at.Children[2])
-	if len(at.Children) >= 4 {
-		angle = parseFloat(at.Children[3])
+	x = parseFloat(at.ChildAt(1))
+	y = parseFloat(at.ChildAt(2))
+	if at.NumChildren() >= 4 {
+		angle = parseFloat(at.ChildAt(3))
 	}
 	return x, y, angle
 }
@@ -411,7 +411,7 @@ func readAt(n *kicad.Node) (x, y, angle float64) {
 // rotation sense", applied before the angle) -- so this stays consistent
 // with FLIP_COMPONENT's eventual transform rather than picking an
 // independent convention.
-func footprintBBox(fp *kicad.Node, x, y, angle float64, flipped bool) [4]float64 {
+func footprintBBox(fp kicad.Node, x, y, angle float64, flipped bool) [4]float64 {
 	pts := courtyardPoints(fp)
 	if len(pts) == 0 {
 		pts = padAndSilkPoints(fp)
@@ -441,29 +441,29 @@ func footprintBBox(fp *kicad.Node, x, y, angle float64, flipped bool) [4]float64
 // (fp_line and fp_poly; fp_circle's bounding points, via flattenCircle).
 // Verified present in both corpus files (154 courtyard fp_line/fp_poly
 // points in small.kicad_pcb, 50 in medium.kicad_pcb).
-func courtyardPoints(fp *kicad.Node) []point {
+func courtyardPoints(fp kicad.Node) []point {
 	var out []point
-	for _, c := range fp.Children {
-		if c.Kind != kicad.KindList {
+	for c := range fp.Children() {
+		if c.Kind() != kicad.KindList {
 			continue
 		}
 		l := c.Child("layer")
-		if l == nil || len(l.Children) < 2 || !strings.HasSuffix(kicad.AtomValue(l.Children[1]), ".CrtYd") {
+		if l.IsNil() || l.NumChildren() < 2 || !strings.HasSuffix(kicad.AtomValue(l.ChildAt(1)), ".CrtYd") {
 			continue
 		}
 		switch c.Head() {
 		case "fp_line":
-			if s, e := c.Child("start"), c.Child("end"); s != nil && e != nil && len(s.Children) >= 3 && len(e.Children) >= 3 {
-				out = append(out, point{parseFloat(s.Children[1]), parseFloat(s.Children[2])})
-				out = append(out, point{parseFloat(e.Children[1]), parseFloat(e.Children[2])})
+			if s, e := c.Child("start"), c.Child("end"); !s.IsNil() && !e.IsNil() && s.NumChildren() >= 3 && e.NumChildren() >= 3 {
+				out = append(out, point{parseFloat(s.ChildAt(1)), parseFloat(s.ChildAt(2))})
+				out = append(out, point{parseFloat(e.ChildAt(1)), parseFloat(e.ChildAt(2))})
 			}
 		case "fp_poly":
 			out = append(out, polyPoints(c.Child("pts"))...)
 		case "fp_circle":
-			if center, end := c.Child("center"), c.Child("end"); center != nil && end != nil &&
-				len(center.Children) >= 3 && len(end.Children) >= 3 {
-				cp := point{parseFloat(center.Children[1]), parseFloat(center.Children[2])}
-				r := math.Hypot(parseFloat(end.Children[1])-cp.x, parseFloat(end.Children[2])-cp.y)
+			if center, end := c.Child("center"), c.Child("end"); !center.IsNil() && !end.IsNil() &&
+				center.NumChildren() >= 3 && end.NumChildren() >= 3 {
+				cp := point{parseFloat(center.ChildAt(1)), parseFloat(center.ChildAt(2))}
+				r := math.Hypot(parseFloat(end.ChildAt(1))-cp.x, parseFloat(end.ChildAt(2))-cp.y)
 				out = append(out, point{cp.x - r, cp.y - r}, point{cp.x + r, cp.y + r})
 			}
 		}
@@ -475,18 +475,18 @@ func courtyardPoints(fp *kicad.Node) []point {
 // courtyard: every pad's four corners (using its half-size envelope,
 // ignoring local pad rotation for this coarse purpose) plus every silk
 // line's endpoints.
-func padAndSilkPoints(fp *kicad.Node) []point {
+func padAndSilkPoints(fp kicad.Node) []point {
 	var out []point
-	for _, p := range fp.Children {
-		if p.Kind != kicad.KindList || p.Head() != "pad" {
+	for p := range fp.Children() {
+		if p.Kind() != kicad.KindList || p.Head() != "pad" {
 			continue
 		}
 		size := p.Child("size")
-		if size == nil || len(size.Children) < 3 {
+		if size.IsNil() || size.NumChildren() < 3 {
 			continue
 		}
 		x, y, _ := readAt(p)
-		hw, hh := parseFloat(size.Children[1])/2, parseFloat(size.Children[2])/2
+		hw, hh := parseFloat(size.ChildAt(1))/2, parseFloat(size.ChildAt(2))/2
 		out = append(out,
 			point{x - hw, y - hh}, point{x + hw, y - hh},
 			point{x - hw, y + hh}, point{x + hw, y + hh},
@@ -503,38 +503,38 @@ func padAndSilkPoints(fp *kicad.Node) []point {
 // footprintTexts extracts a footprint's reference/value/user text items in
 // local coordinates (§6.2's FootprintMeta.Texts). Hidden text ((hide yes),
 // verified present in small.kicad_pcb) is skipped since it never renders.
-func footprintTexts(fp *kicad.Node) []TextItem {
+func footprintTexts(fp kicad.Node) []TextItem {
 	var out []TextItem
-	for _, c := range fp.Children {
-		if c.Kind != kicad.KindList || len(c.Children) < 3 {
+	for c := range fp.Children() {
+		if c.Kind() != kicad.KindList || c.NumChildren() < 3 {
 			continue
 		}
 		var kind, text string
 		switch c.Head() {
 		case "property":
-			switch kicad.AtomValue(c.Children[1]) {
+			switch kicad.AtomValue(c.ChildAt(1)) {
 			case "Reference":
-				kind, text = "reference", kicad.AtomValue(c.Children[2])
+				kind, text = "reference", kicad.AtomValue(c.ChildAt(2))
 			case "Value":
-				kind, text = "value", kicad.AtomValue(c.Children[2])
+				kind, text = "value", kicad.AtomValue(c.ChildAt(2))
 			default:
 				continue
 			}
 		case "fp_text":
-			switch kicad.AtomValue(c.Children[1]) {
+			switch kicad.AtomValue(c.ChildAt(1)) {
 			case "reference":
-				kind, text = "reference", kicad.AtomValue(c.Children[2])
+				kind, text = "reference", kicad.AtomValue(c.ChildAt(2))
 			case "value":
-				kind, text = "value", kicad.AtomValue(c.Children[2])
+				kind, text = "value", kicad.AtomValue(c.ChildAt(2))
 			case "user":
-				kind, text = "user", kicad.AtomValue(c.Children[2])
+				kind, text = "user", kicad.AtomValue(c.ChildAt(2))
 			default:
 				continue
 			}
 		default:
 			continue
 		}
-		if h := c.Child("hide"); h != nil && (len(h.Children) < 2 || kicad.AtomValue(h.Children[1]) != "no") {
+		if h := c.Child("hide"); !h.IsNil() && (h.NumChildren() < 2 || kicad.AtomValue(h.ChildAt(1)) != "no") {
 			continue
 		}
 		if item, ok := textItem(c, kind); ok {
@@ -551,34 +551,34 @@ func footprintTexts(fp *kicad.Node) []TextItem {
 // 9's differing outer node names). text is left for the caller to set --
 // gr_text carries it as the node's own 2nd child; property/fp_text as the
 // 3rd (see footprintTexts).
-func textItem(n *kicad.Node, kind string) (TextItem, bool) {
+func textItem(n kicad.Node, kind string) (TextItem, bool) {
 	x, y, angle := readAt(n)
 	item := TextItem{Kind: kind, At: [3]float64{x, y, angle}}
 
-	if l := n.Child("layer"); l != nil && len(l.Children) >= 2 {
-		item.Layer = kicad.AtomValue(l.Children[1])
+	if l := n.Child("layer"); !l.IsNil() && l.NumChildren() >= 2 {
+		item.Layer = kicad.AtomValue(l.ChildAt(1))
 	}
 	effects := n.Child("effects")
-	if effects == nil {
+	if effects.IsNil() {
 		return item, true
 	}
-	if font := effects.Child("font"); font != nil {
-		if size := font.Child("size"); size != nil && len(size.Children) >= 2 {
-			item.Height = parseFloat(size.Children[1])
+	if font := effects.Child("font"); !font.IsNil() {
+		if size := font.Child("size"); !size.IsNil() && size.NumChildren() >= 2 {
+			item.Height = parseFloat(size.ChildAt(1))
 		}
-		if t := font.Child("thickness"); t != nil && len(t.Children) >= 2 {
-			item.Thickness = parseFloat(t.Children[1])
+		if t := font.Child("thickness"); !t.IsNil() && t.NumChildren() >= 2 {
+			item.Thickness = parseFloat(t.ChildAt(1))
 		}
 	}
-	if j := effects.Child("justify"); j != nil {
-		for _, a := range j.Children[1:] {
+	if j := effects.Child("justify"); !j.IsNil() {
+		for a := range j.ChildrenFrom(1) {
 			if kicad.AtomValue(a) == "mirror" {
 				item.Mirror = true
 			}
 		}
 	}
-	if n.Head() == "gr_text" && len(n.Children) >= 2 {
-		item.Text = kicad.AtomValue(n.Children[1])
+	if n.Head() == "gr_text" && n.NumChildren() >= 2 {
+		item.Text = kicad.AtomValue(n.ChildAt(1))
 	}
 	return item, true
 }
@@ -588,25 +588,25 @@ func textItem(n *kicad.Node, kind string) (TextItem, bool) {
 // as (property "Reference" "R6" ...) / (property "Value" ...); KiCad 7 has
 // no (property ...) node for these and uses (fp_text reference "R52" ...)
 // / (fp_text value ...) instead. Both are checked.
-func footprintRefValue(fp *kicad.Node) (ref, value string) {
-	for _, c := range fp.Children {
-		if c.Kind != kicad.KindList || len(c.Children) < 3 {
+func footprintRefValue(fp kicad.Node) (ref, value string) {
+	for c := range fp.Children() {
+		if c.Kind() != kicad.KindList || c.NumChildren() < 3 {
 			continue
 		}
 		switch c.Head() {
 		case "property":
-			switch kicad.AtomValue(c.Children[1]) {
+			switch kicad.AtomValue(c.ChildAt(1)) {
 			case "Reference":
-				ref = kicad.AtomValue(c.Children[2])
+				ref = kicad.AtomValue(c.ChildAt(2))
 			case "Value":
-				value = kicad.AtomValue(c.Children[2])
+				value = kicad.AtomValue(c.ChildAt(2))
 			}
 		case "fp_text":
-			switch kicad.AtomValue(c.Children[1]) {
+			switch kicad.AtomValue(c.ChildAt(1)) {
 			case "reference":
-				ref = kicad.AtomValue(c.Children[2])
+				ref = kicad.AtomValue(c.ChildAt(2))
 			case "value":
-				value = kicad.AtomValue(c.Children[2])
+				value = kicad.AtomValue(c.ChildAt(2))
 			}
 		}
 	}

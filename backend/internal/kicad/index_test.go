@@ -43,13 +43,13 @@ func TestFootprintLockedSyntheticForms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var fp *Node
-			for _, c := range doc.Root.Children {
-				if c.Kind == KindList && c.Head() == "footprint" {
+			var fp Node
+			for c := range doc.Root().Children() {
+				if c.Kind() == KindList && c.Head() == "footprint" {
 					fp = c
 				}
 			}
-			if fp == nil {
+			if fp.IsNil() {
 				t.Fatal("footprint not found")
 			}
 			if got := FootprintLocked(fp); got != tt.want {
@@ -96,7 +96,7 @@ func TestFootprintLockedRealCorpus(t *testing.T) {
 			docs[tt.board] = doc
 		}
 
-		idx := BuildIndex(doc.Root)
+		idx := BuildIndex(doc.Root())
 		fp, ok := idx[tt.uuid]
 		if !ok {
 			t.Fatalf("%s: footprint %s not found", tt.board, tt.uuid)

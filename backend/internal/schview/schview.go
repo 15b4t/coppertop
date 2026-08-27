@@ -128,32 +128,32 @@ type Schematic struct {
 // child file is a separate document); callers walk the hierarchy by
 // parsing each Sheet.File separately.
 func Extract(doc *kicad.Document) (*Schematic, error) {
-	root := doc.Root
+	root := doc.Root()
 	if root.Head() != "kicad_sch" {
 		return nil, fmt.Errorf("schview: not a kicad_sch document (head=%q)", root.Head())
 	}
 
 	sch := &Schematic{}
-	if v := root.Child("version"); v != nil && len(v.Children) > 1 {
-		sch.Version = unquote(v.Children[1].Raw)
+	if v := root.Child("version"); !v.IsNil() && v.NumChildren() > 1 {
+		sch.Version = unquote(v.ChildAt(1).Raw())
 	}
-	if g := root.Child("generator"); g != nil && len(g.Children) > 1 {
-		sch.Generator = unquote(g.Children[1].Raw)
+	if g := root.Child("generator"); !g.IsNil() && g.NumChildren() > 1 {
+		sch.Generator = unquote(g.ChildAt(1).Raw())
 	}
-	if u := root.Child("uuid"); u != nil && len(u.Children) > 1 {
-		sch.UUID = u.Children[1].Raw
+	if u := root.Child("uuid"); !u.IsNil() && u.NumChildren() > 1 {
+		sch.UUID = u.ChildAt(1).Raw()
 	}
 
 	libSet := make(map[string]bool)
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList {
 			continue
 		}
 		switch c.Head() {
 		case "lib_symbols":
-			for _, def := range c.Children {
-				if def.Kind == kicad.KindList && def.Head() == "symbol" && len(def.Children) > 1 {
-					id := unquote(def.Children[1].Raw)
+			for def := range c.Children() {
+				if def.Kind() == kicad.KindList && def.Head() == "symbol" && def.NumChildren() > 1 {
+					id := unquote(def.ChildAt(1).Raw())
 					sch.LibSymbolIDs = append(sch.LibSymbolIDs, id)
 					libSet[id] = true
 				}
@@ -180,37 +180,37 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 	return sch, nil
 }
 
-func parseSymbol(n *kicad.Node) Symbol {
+func parseSymbol(n kicad.Node) Symbol {
 	s := Symbol{}
-	if lib := n.Child("lib_id"); lib != nil && len(lib.Children) > 1 {
-		s.LibID = unquote(lib.Children[1].Raw)
+	if lib := n.Child("lib_id"); !lib.IsNil() && lib.NumChildren() > 1 {
+		s.LibID = unquote(lib.ChildAt(1).Raw())
 	}
-	if at := n.Child("at"); at != nil {
-		if len(at.Children) > 1 {
-			s.X = parseFloat(at.Children[1].Raw)
+	if at := n.Child("at"); !at.IsNil() {
+		if at.NumChildren() > 1 {
+			s.X = parseFloat(at.ChildAt(1).Raw())
 		}
-		if len(at.Children) > 2 {
-			s.Y = parseFloat(at.Children[2].Raw)
+		if at.NumChildren() > 2 {
+			s.Y = parseFloat(at.ChildAt(2).Raw())
 		}
-		if len(at.Children) > 3 {
-			s.Angle = parseFloat(at.Children[3].Raw)
+		if at.NumChildren() > 3 {
+			s.Angle = parseFloat(at.ChildAt(3).Raw())
 		}
 	}
-	if m := n.Child("mirror"); m != nil && len(m.Children) > 1 {
-		s.Mirror = m.Children[1].Raw
+	if m := n.Child("mirror"); !m.IsNil() && m.NumChildren() > 1 {
+		s.Mirror = m.ChildAt(1).Raw()
 	}
-	if u := n.Child("unit"); u != nil && len(u.Children) > 1 {
-		s.Unit, _ = strconv.Atoi(u.Children[1].Raw)
+	if u := n.Child("unit"); !u.IsNil() && u.NumChildren() > 1 {
+		s.Unit, _ = strconv.Atoi(u.ChildAt(1).Raw())
 	}
-	if uid := n.Child("uuid"); uid != nil && len(uid.Children) > 1 {
-		s.UUID = uid.Children[1].Raw
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		s.UUID = uid.ChildAt(1).Raw()
 	}
 	for _, p := range allChildren(n, "property") {
-		if len(p.Children) < 3 {
+		if p.NumChildren() < 3 {
 			continue
 		}
-		name := unquote(p.Children[1].Raw)
-		val := unquote(p.Children[2].Raw)
+		name := unquote(p.ChildAt(1).Raw())
+		val := unquote(p.ChildAt(2).Raw())
 		switch name {
 		case "Reference":
 			s.Reference = val
@@ -220,71 +220,71 @@ func parseSymbol(n *kicad.Node) Symbol {
 			s.Footprint = val
 		}
 	}
-	if inst := n.Child("instances"); inst != nil {
+	if inst := n.Child("instances"); !inst.IsNil() {
 		s.Instances = parseInstances(inst)
 	}
 	return s
 }
 
-func parseWire(n *kicad.Node) Wire {
+func parseWire(n kicad.Node) Wire {
 	w := Wire{}
-	if uid := n.Child("uuid"); uid != nil && len(uid.Children) > 1 {
-		w.UUID = uid.Children[1].Raw
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		w.UUID = uid.ChildAt(1).Raw()
 	}
-	if pts := n.Child("pts"); pts != nil {
-		var xy []*kicad.Node
-		for _, c := range pts.Children {
-			if c.Kind == kicad.KindList && c.Head() == "xy" {
+	if pts := n.Child("pts"); !pts.IsNil() {
+		var xy []kicad.Node
+		for c := range pts.Children() {
+			if c.Kind() == kicad.KindList && c.Head() == "xy" {
 				xy = append(xy, c)
 			}
 		}
 		w.PointCount = len(xy)
-		if len(xy) >= 1 && len(xy[0].Children) > 2 {
-			w.X1 = parseFloat(xy[0].Children[1].Raw)
-			w.Y1 = parseFloat(xy[0].Children[2].Raw)
+		if len(xy) >= 1 && xy[0].NumChildren() > 2 {
+			w.X1 = parseFloat(xy[0].ChildAt(1).Raw())
+			w.Y1 = parseFloat(xy[0].ChildAt(2).Raw())
 		}
 		if len(xy) >= 2 {
 			last := xy[len(xy)-1]
-			if len(last.Children) > 2 {
-				w.X2 = parseFloat(last.Children[1].Raw)
-				w.Y2 = parseFloat(last.Children[2].Raw)
+			if last.NumChildren() > 2 {
+				w.X2 = parseFloat(last.ChildAt(1).Raw())
+				w.Y2 = parseFloat(last.ChildAt(2).Raw())
 			}
 		}
 	}
 	return w
 }
 
-func parseJunction(n *kicad.Node) Junction {
+func parseJunction(n kicad.Node) Junction {
 	j := Junction{}
-	if at := n.Child("at"); at != nil && len(at.Children) > 2 {
-		j.X = parseFloat(at.Children[1].Raw)
-		j.Y = parseFloat(at.Children[2].Raw)
+	if at := n.Child("at"); !at.IsNil() && at.NumChildren() > 2 {
+		j.X = parseFloat(at.ChildAt(1).Raw())
+		j.Y = parseFloat(at.ChildAt(2).Raw())
 	}
-	if uid := n.Child("uuid"); uid != nil && len(uid.Children) > 1 {
-		j.UUID = uid.Children[1].Raw
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		j.UUID = uid.ChildAt(1).Raw()
 	}
 	return j
 }
 
-func parseSheet(n *kicad.Node) Sheet {
+func parseSheet(n kicad.Node) Sheet {
 	sh := Sheet{}
-	if at := n.Child("at"); at != nil && len(at.Children) > 2 {
-		sh.X = parseFloat(at.Children[1].Raw)
-		sh.Y = parseFloat(at.Children[2].Raw)
+	if at := n.Child("at"); !at.IsNil() && at.NumChildren() > 2 {
+		sh.X = parseFloat(at.ChildAt(1).Raw())
+		sh.Y = parseFloat(at.ChildAt(2).Raw())
 	}
-	if sz := n.Child("size"); sz != nil && len(sz.Children) > 2 {
-		sh.W = parseFloat(sz.Children[1].Raw)
-		sh.H = parseFloat(sz.Children[2].Raw)
+	if sz := n.Child("size"); !sz.IsNil() && sz.NumChildren() > 2 {
+		sh.W = parseFloat(sz.ChildAt(1).Raw())
+		sh.H = parseFloat(sz.ChildAt(2).Raw())
 	}
-	if uid := n.Child("uuid"); uid != nil && len(uid.Children) > 1 {
-		sh.UUID = uid.Children[1].Raw
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		sh.UUID = uid.ChildAt(1).Raw()
 	}
 	for _, p := range allChildren(n, "property") {
-		if len(p.Children) < 3 {
+		if p.NumChildren() < 3 {
 			continue
 		}
-		name := unquote(p.Children[1].Raw)
-		val := unquote(p.Children[2].Raw)
+		name := unquote(p.ChildAt(1).Raw())
+		val := unquote(p.ChildAt(2).Raw())
 		switch name {
 		case "Sheetname":
 			sh.Name = val
@@ -292,7 +292,7 @@ func parseSheet(n *kicad.Node) Sheet {
 			sh.File = val
 		}
 	}
-	if inst := n.Child("instances"); inst != nil {
+	if inst := n.Child("instances"); !inst.IsNil() {
 		sh.Instances = parseInstances(inst)
 	}
 	return sh
@@ -300,26 +300,26 @@ func parseSheet(n *kicad.Node) Sheet {
 
 // parseInstances handles the `(instances (project "name" (path "/.."
 // (page ..)|(reference ..)(unit ..))))` shape shared by symbols and sheets.
-func parseInstances(n *kicad.Node) []InstancePath {
+func parseInstances(n kicad.Node) []InstancePath {
 	var out []InstancePath
 	for _, proj := range allChildren(n, "project") {
 		var projectName string
-		if len(proj.Children) > 1 {
-			projectName = unquote(proj.Children[1].Raw)
+		if proj.NumChildren() > 1 {
+			projectName = unquote(proj.ChildAt(1).Raw())
 		}
 		for _, p := range allChildren(proj, "path") {
 			ip := InstancePath{Project: projectName}
-			if len(p.Children) > 1 {
-				ip.Path = unquote(p.Children[1].Raw)
+			if p.NumChildren() > 1 {
+				ip.Path = unquote(p.ChildAt(1).Raw())
 			}
-			if pg := p.Child("page"); pg != nil && len(pg.Children) > 1 {
-				ip.Page = unquote(pg.Children[1].Raw)
+			if pg := p.Child("page"); !pg.IsNil() && pg.NumChildren() > 1 {
+				ip.Page = unquote(pg.ChildAt(1).Raw())
 			}
-			if ref := p.Child("reference"); ref != nil && len(ref.Children) > 1 {
-				ip.Reference = unquote(ref.Children[1].Raw)
+			if ref := p.Child("reference"); !ref.IsNil() && ref.NumChildren() > 1 {
+				ip.Reference = unquote(ref.ChildAt(1).Raw())
 			}
-			if u := p.Child("unit"); u != nil && len(u.Children) > 1 {
-				ip.Unit, _ = strconv.Atoi(u.Children[1].Raw)
+			if u := p.Child("unit"); !u.IsNil() && u.NumChildren() > 1 {
+				ip.Unit, _ = strconv.Atoi(u.ChildAt(1).Raw())
 			}
 			out = append(out, ip)
 		}
@@ -330,25 +330,25 @@ func parseInstances(n *kicad.Node) []InstancePath {
 // parseRootSheetInstances handles the top-level `(sheet_instances (path ".."
 // (page ..)) ...)` shape -- direct paths, no (project ..) wrapper, unlike
 // parseInstances above.
-func parseRootSheetInstances(n *kicad.Node) []InstancePath {
+func parseRootSheetInstances(n kicad.Node) []InstancePath {
 	var out []InstancePath
 	for _, p := range allChildren(n, "path") {
 		ip := InstancePath{}
-		if len(p.Children) > 1 {
-			ip.Path = unquote(p.Children[1].Raw)
+		if p.NumChildren() > 1 {
+			ip.Path = unquote(p.ChildAt(1).Raw())
 		}
-		if pg := p.Child("page"); pg != nil && len(pg.Children) > 1 {
-			ip.Page = unquote(pg.Children[1].Raw)
+		if pg := p.Child("page"); !pg.IsNil() && pg.NumChildren() > 1 {
+			ip.Page = unquote(pg.ChildAt(1).Raw())
 		}
 		out = append(out, ip)
 	}
 	return out
 }
 
-func allChildren(n *kicad.Node, head string) []*kicad.Node {
-	var out []*kicad.Node
-	for _, c := range n.Children {
-		if c.Kind == kicad.KindList && c.Head() == head {
+func allChildren(n kicad.Node, head string) []kicad.Node {
+	var out []kicad.Node
+	for c := range n.Children() {
+		if c.Kind() == kicad.KindList && c.Head() == head {
 			out = append(out, c)
 		}
 	}

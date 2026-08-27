@@ -1,17 +1,31 @@
 package footprintlib
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
 
+// mustBoard returns an empty board document to copy instantiated footprints
+// into: Instantiate allocates into a destination document's arena, so every
+// test needs one.
+func mustBoard(t *testing.T) *kicad.Document {
+	t.Helper()
+	doc, err := kicad.NewBlankBoard(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
 func TestInstantiate_ReturnsInsertableSubtree(t *testing.T) {
 	lib := mustLoad(t)
 	const id = "Resistor_SMD:R_0805_2012Metric"
 
-	node, err := lib.Instantiate(id)
+	board := mustBoard(t)
+	node, err := lib.Instantiate(board, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,14 +33,14 @@ func TestInstantiate_ReturnsInsertableSubtree(t *testing.T) {
 	if node.Head() != "footprint" {
 		t.Fatalf("Instantiate returned head %q, want \"footprint\"", node.Head())
 	}
-	if got := kicad.AtomValue(node.Children[1]); got != id {
+	if got := kicad.AtomValue(node.ChildAt(1)); got != id {
 		t.Fatalf("lib_id = %q, want %q", got, id)
 	}
 
 	// The subtree must be independently structurally valid: serializing it
 	// alone must produce a well-formed, parseable S-expression starting
 	// with the rewritten lib_id.
-	serialized := kicad.Serialize(&kicad.Document{Root: node})
+	serialized := kicad.SerializeNode(node)
 	wantPrefix := `(footprint "` + id + `"`
 	if !strings.HasPrefix(serialized, wantPrefix) {
 		n := len(serialized)
@@ -50,19 +64,19 @@ func TestInstantiate_ReturnsInsertableSubtree(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, head := range []string{"descr", "tags", "attr", "layer"} {
-		origSer := kicad.Serialize(&kicad.Document{Root: fp.root.Child(head)})
-		cloneSer := kicad.Serialize(&kicad.Document{Root: node.Child(head)})
+		origSer := kicad.SerializeNode(fp.root.Child(head))
+		cloneSer := kicad.SerializeNode(node.Child(head))
 		if origSer != cloneSer {
 			t.Errorf("%s subtree changed by Instantiate:\norig:  %q\nclone: %q", head, origSer, cloneSer)
 		}
 	}
 	origPadCount, clonePadCount := 0, 0
-	for _, c := range fp.root.Children {
+	for c := range fp.root.Children() {
 		if c.Head() == "pad" {
 			origPadCount++
 		}
 	}
-	for _, c := range node.Children {
+	for c := range node.Children() {
 		if c.Head() == "pad" {
 			clonePadCount++
 		}
@@ -76,33 +90,34 @@ func TestInstantiate_ReturnsIndependentDeepClone(t *testing.T) {
 	lib := mustLoad(t)
 	const id = "Resistor_SMD:R_0805_2012Metric"
 
-	node, err := lib.Instantiate(id)
+	board := mustBoard(t)
+	node, err := lib.Instantiate(board, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node.Children[1].Raw = `"mutated"`
+	node.ChildAt(1).SetRaw(`"mutated"`)
 	// A first pad's position, too, to make sure children are independently
 	// cloned, not shallow-shared.
-	for _, c := range node.Children {
+	for c := range node.Children() {
 		if c.Head() == "pad" {
-			if at := c.Child("at"); at != nil && len(at.Children) >= 2 {
-				at.Children[1].Raw = "999"
+			if at := c.Child("at"); !at.IsNil() && at.NumChildren() >= 2 {
+				at.ChildAt(1).SetRaw("999")
 			}
 			break
 		}
 	}
 
-	node2, err := lib.Instantiate(id)
+	node2, err := lib.Instantiate(board, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := kicad.AtomValue(node2.Children[1]); got != id {
+	if got := kicad.AtomValue(node2.ChildAt(1)); got != id {
 		t.Fatalf("mutating one Instantiate result affected a later call: lib_id = %q, want %q", got, id)
 	}
-	for _, c := range node2.Children {
+	for c := range node2.Children() {
 		if c.Head() == "pad" {
-			if at := c.Child("at"); at != nil && len(at.Children) >= 2 {
-				if at.Children[1].Raw == "999" {
+			if at := c.Child("at"); !at.IsNil() && at.NumChildren() >= 2 {
+				if at.ChildAt(1).Raw() == "999" {
 					t.Fatal("mutating one Instantiate result's pad position affected a later call")
 				}
 			}
@@ -114,25 +129,27 @@ func TestInstantiate_ReturnsIndependentDeepClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kicad.AtomValue(fp.root.Children[1]) != fp.Name {
+	if kicad.AtomValue(fp.root.ChildAt(1)) != fp.Name {
 		t.Fatal("mutating an Instantiate result affected the library's own stored copy")
 	}
 }
 
 func TestInstantiate_NotFound(t *testing.T) {
+	board := mustBoard(t)
 	lib := mustLoad(t)
-	node, err := lib.Instantiate("Nonexistent_Library:NoSuchFootprint")
+	node, err := lib.Instantiate(board, "Nonexistent_Library:NoSuchFootprint")
 	if err != ErrNotFound {
 		t.Fatalf("Instantiate(missing) error = %v, want ErrNotFound", err)
 	}
-	if node != nil {
+	if !node.IsNil() {
 		t.Fatalf("Instantiate(missing) node = %v, want nil", node)
 	}
 }
 
 func TestIdentityNodes_FindsRealSubElementIdentities(t *testing.T) {
+	board := mustBoard(t)
 	lib := mustLoad(t)
-	node, err := lib.Instantiate("Resistor_SMD:R_0805_2012Metric")
+	node, err := lib.Instantiate(board, "Resistor_SMD:R_0805_2012Metric")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +162,7 @@ func TestIdentityNodes_FindsRealSubElementIdentities(t *testing.T) {
 		if n.Head() != "uuid" && n.Head() != "tstamp" {
 			t.Fatalf("IdentityNodes returned a non-identity node: head %q", n.Head())
 		}
-		if len(n.Children) < 2 {
+		if n.NumChildren() < 2 {
 			t.Fatalf("identity node %q has no value child", n.Head())
 		}
 	}
@@ -153,7 +170,7 @@ func TestIdentityNodes_FindsRealSubElementIdentities(t *testing.T) {
 	// A library footprint's own top-level node must never itself carry (or
 	// be returned as) an identity node -- verified: real library files
 	// never have one; it's only assigned once placed on a board.
-	if node.Child("uuid") != nil || node.Child("tstamp") != nil {
+	if !node.Child("uuid").IsNil() || !node.Child("tstamp").IsNil() {
 		t.Fatal("unexpected top-level identity node on a library footprint subtree")
 	}
 }
@@ -165,6 +182,7 @@ func TestIdentityNodes_FindsRealSubElementIdentities(t *testing.T) {
 // no panic, just fewer results -- rather than assuming every sub-element
 // always has one.
 func TestIdentityNodes_HandlesRealFootprintsMissingSomeIdentities(t *testing.T) {
+	board := mustBoard(t)
 	lib := mustLoad(t)
 	const id = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
 
@@ -173,8 +191,8 @@ func TestIdentityNodes_HandlesRealFootprintsMissingSomeIdentities(t *testing.T) 
 		t.Fatal(err)
 	}
 	fpTextHasNoTstamp := false
-	for _, c := range fp.root.Children {
-		if c.Head() == "fp_text" && c.Child("tstamp") == nil {
+	for c := range fp.root.Children() {
+		if c.Head() == "fp_text" && c.Child("tstamp").IsNil() {
 			fpTextHasNoTstamp = true
 		}
 	}
@@ -182,7 +200,7 @@ func TestIdentityNodes_HandlesRealFootprintsMissingSomeIdentities(t *testing.T) 
 		t.Skip("seed file's fp_text nodes now all carry tstamp -- assumption this test checks no longer holds, nothing to verify")
 	}
 
-	node, err := lib.Instantiate(id)
+	node, err := lib.Instantiate(board, id)
 	if err != nil {
 		t.Fatal(err)
 	}

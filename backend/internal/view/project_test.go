@@ -145,8 +145,8 @@ func TestTracesAndViasAgainstCorpus(t *testing.T) {
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
-			traces := Traces(doc.Root)
-			vias := Vias(doc.Root)
+			traces := Traces(doc.Root())
+			vias := Vias(doc.Root())
 			if len(traces) == 0 {
 				t.Error("expected at least one trace")
 			}
@@ -300,7 +300,7 @@ func TestArcsAgainstCorpus(t *testing.T) {
 	// without panicking, and must correctly parse a synthetic one.
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		doc := loadCorpusBoard(t, name)
-		if got := Arcs(doc.Root); len(got) != 0 {
+		if got := Arcs(doc.Root()); len(got) != 0 {
 			t.Errorf("%s: Arcs = %v, want empty (no real (arc ...) nodes in this corpus file)", name, got)
 		}
 	}
@@ -311,7 +311,7 @@ func TestArcsAgainstCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arcs := Arcs(doc.Root)
+	arcs := Arcs(doc.Root())
 	want := []float32{0, 0, 5, 5, 10, 0, 0.2, 3}
 	if len(arcs) != len(want) {
 		t.Fatalf("Arcs = %v, want %v", arcs, want)
@@ -331,7 +331,7 @@ func TestGraphicsAgainstCorpus(t *testing.T) {
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
-			g := Graphics(doc.Root)
+			g := Graphics(doc.Root())
 			if len(g)%6 != 0 {
 				t.Fatalf("len(Graphics) = %d, not a multiple of stride 6", len(g))
 			}
@@ -367,7 +367,7 @@ func TestZoneFillsAgainstCorpus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, tc.name)
-			polys := ZoneFills(doc.Root)
+			polys := ZoneFills(doc.Root())
 
 			filled := 0
 			for _, p := range polys {

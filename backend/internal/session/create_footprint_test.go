@@ -37,14 +37,14 @@ func TestCreateFootprintAssignsIdentityAndIndexesIt(t *testing.T) {
 	if x != 50 || y != 60 {
 		t.Errorf("placed footprint x,y = %v,%v, want 50,60", x, y)
 	}
-	if got := strings.Trim(node.Children[1].Raw, `"`); got != testFootprintID {
+	if got := strings.Trim(node.ChildAt(1).Raw(), `"`); got != testFootprintID {
 		t.Errorf("footprint name atom = %q, want %q", got, testFootprintID)
 	}
 	// stripLibraryOnlyFields: version/generator/tedit must not survive
 	// onto a placed footprint (verified absent from every real placed
 	// footprint in backend/testdata/boards/medium.kicad_pcb).
 	for _, forbidden := range []string{"version", "generator", "tedit"} {
-		if node.Child(forbidden) != nil {
+		if !node.Child(forbidden).IsNil() {
 			t.Errorf("placed footprint still carries library-only (%s ...) node", forbidden)
 		}
 	}
@@ -77,23 +77,23 @@ func TestCreateFootprintAssignsFreshSubElementIdentities(t *testing.T) {
 	}
 }
 
-func collectSubIdentityValues(t *testing.T, footprint *kicad.Node) []string {
+func collectSubIdentityValues(t *testing.T, footprint kicad.Node) []string {
 	t.Helper()
 	var out []string
-	var walk func(n *kicad.Node)
-	walk = func(n *kicad.Node) {
-		if n == nil || n.Kind != kicad.KindList {
+	var walk func(n kicad.Node)
+	walk = func(n kicad.Node) {
+		if n.IsNil() || n.Kind() != kicad.KindList {
 			return
 		}
-		if h := n.Head(); (h == "uuid" || h == "tstamp") && len(n.Children) >= 2 {
-			out = append(out, strings.Trim(n.Children[1].Raw, `"`))
+		if h := n.Head(); (h == "uuid" || h == "tstamp") && n.NumChildren() >= 2 {
+			out = append(out, strings.Trim(n.ChildAt(1).Raw(), `"`))
 			return
 		}
-		for _, c := range n.Children {
+		for c := range n.Children() {
 			walk(c)
 		}
 	}
-	for _, c := range footprint.Children {
+	for c := range footprint.Children() {
 		walk(c)
 	}
 	return out
@@ -196,10 +196,10 @@ func TestCreateFootprintZeroAngleOmitsAngleFromAtNode(t *testing.T) {
 		t.Fatalf("CreateFootprint: %v", err)
 	}
 	at := s.Index[id].Child("at")
-	if at == nil {
+	if at.IsNil() {
 		t.Fatal("no (at ...) node on created footprint")
 	}
-	if got := len(at.Children) - 1; got != 2 {
+	if got := at.NumChildren() - 1; got != 2 {
 		t.Errorf("(at ...) has %d args, want 2 (angle omitted for 0deg, matching real corpus convention)", got)
 	}
 }

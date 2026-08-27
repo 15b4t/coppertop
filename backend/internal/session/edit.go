@@ -85,7 +85,7 @@ type editFieldsCommand struct {
 
 func (c editFieldsCommand) ActionName() string { return ActionEditObject }
 
-func (c editFieldsCommand) Apply(node *kicad.Node) (Command, error) {
+func (c editFieldsCommand) Apply(node kicad.Node) (Command, error) {
 	var edits []fieldValue
 	var textEdit *string
 
@@ -168,17 +168,17 @@ type restoreFieldsCommand struct {
 
 func (c restoreFieldsCommand) ActionName() string { return ActionEditObject }
 
-func (c restoreFieldsCommand) Apply(node *kicad.Node) (Command, error) {
+func (c restoreFieldsCommand) Apply(node kicad.Node) (Command, error) {
 	redo := make([]fieldRaw, len(c.fields))
 	for i, f := range c.fields {
 		child, err := kicad.DescendPath(node, f.path)
 		if err != nil {
 			return nil, err
 		}
-		if len(child.Children) <= f.argIndex {
+		if child.NumChildren() <= f.argIndex {
 			return nil, fmt.Errorf("session: %s has no argument %d along path %v", node.Head(), f.argIndex, f.path)
 		}
-		redo[i] = fieldRaw{path: f.path, argIndex: f.argIndex, raw: child.Children[f.argIndex].Raw}
+		redo[i] = fieldRaw{path: f.path, argIndex: f.argIndex, raw: child.ChildAt(f.argIndex).Raw()}
 		if err := kicad.RestoreNestedValue(node, f.path, f.argIndex, f.raw); err != nil {
 			return nil, err
 		}
@@ -186,10 +186,10 @@ func (c restoreFieldsCommand) Apply(node *kicad.Node) (Command, error) {
 
 	var redoText *string
 	if c.text != nil {
-		if len(node.Children) < 2 {
+		if node.NumChildren() < 2 {
 			return nil, fmt.Errorf("session: %s missing its text argument", node.Head())
 		}
-		cur := node.Children[1].Raw
+		cur := node.ChildAt(1).Raw()
 		redoText = &cur
 		if err := kicad.RestoreTextValue(node, *c.text); err != nil {
 			return nil, err
@@ -203,7 +203,7 @@ func (c restoreFieldsCommand) Apply(node *kicad.Node) (Command, error) {
 // EditObjectParams-shaped response, the EDIT_OBJECT counterpart to
 // resultParams (used by Undo/Redo to report what a field-edit's inverse
 // actually produced).
-func editObjectResultParams(node *kicad.Node) (json.RawMessage, error) {
+func editObjectResultParams(node kicad.Node) (json.RawMessage, error) {
 	switch node.Head() {
 	case "segment":
 		_, _, _, _, width, _, _, err := kicad.SegmentFields(node)

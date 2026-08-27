@@ -11,13 +11,6 @@ const (
 	MaxDepth       = 128
 )
 
-// Document is a fully parsed .kicad_pcb file: the lossless root node plus
-// any bytes after its closing paren (typically a trailing newline).
-type Document struct {
-	Root     *Node
-	Trailing string
-}
-
 // Parse parses src as a .kicad_pcb file: ParseAs with the root head pinned
 // to "kicad_pcb". Kept as the board-ingest entrypoint in its own right so
 // the upload path keeps its safety property -- a schematic or a footprint
@@ -53,7 +46,16 @@ func ParseAs(ctx context.Context, src, wantRoot string) (*Document, error) {
 		return nil, fmt.Errorf("kicad: source exceeds max size %d bytes", MaxSourceBytes)
 	}
 
-	p := &parser{lex: newLexer(src), ctx: ctx}
+	d := &Document{src: src, srcLen: uint32(len(src)), root: noNode}
+	// Reserve the arena up front from the corpus-measured node density
+	// (7.1 bytes per node on small.kicad_pcb, 9.5 on large.kicad_pcb), so a large
+	// board's 5.9M nodes don't cost a chain of doubling reallocations. An
+	// underestimate is harmless -- append grows it -- so the divisor is tuned to
+	// the sparse end: large boards, the ones that matter, need no regrowth at all
+	// and carry ~6% slack, while a dense small board pays one cheap realloc.
+	d.nodes = make([]nodeRec, 0, len(src)/9+16)
+
+	p := &parser{lex: newLexer(src), ctx: ctx, d: d}
 	if err := p.advance(); err != nil {
 		return nil, err
 	}
@@ -65,8 +67,9 @@ func ParseAs(ctx context.Context, src, wantRoot string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	if wantRoot != "" && root.Head() != wantRoot {
-		return nil, fmt.Errorf("kicad: unsupported file: first token is %q, want %q", root.Head(), wantRoot)
+	d.root = root
+	if head := (Node{d: d, i: root}).Head(); wantRoot != "" && head != wantRoot {
+		return nil, fmt.Errorf("kicad: unsupported file: first token is %q, want %q", head, wantRoot)
 	}
 
 	// parseList already advanced past the closing ")", so p.tok is already
@@ -74,14 +77,16 @@ func ParseAs(ctx context.Context, src, wantRoot string) (*Document, error) {
 	if p.tok.kind != tokEOF {
 		return nil, fmt.Errorf("kicad: unexpected content after the top-level list")
 	}
+	d.trailStart, d.trailEnd = p.tok.leadStart, p.tok.leadEnd
 
-	return &Document{Root: root, Trailing: p.tok.leading}, nil
+	return d, nil
 }
 
 type parser struct {
 	lex *lexer
 	tok token
 	ctx context.Context
+	d   *Document
 }
 
 func (p *parser) advance() error {
@@ -97,50 +102,75 @@ func (p *parser) advance() error {
 }
 
 // parseValue parses the current token as either an atom or a nested list,
-// leaving p.tok positioned at the token immediately after the value.
-func (p *parser) parseValue(depth int) (*Node, error) {
+// leaving p.tok positioned at the token immediately after the value, and
+// returns the new node's arena index.
+func (p *parser) parseValue(depth int) (int32, error) {
 	switch p.tok.kind {
 	case tokAtom:
-		n := &Node{Kind: KindAtom, Raw: p.tok.raw, Leading: p.tok.leading}
+		idx := p.d.alloc(nodeRec{
+			leadStart: p.tok.leadStart, leadEnd: p.tok.leadEnd,
+			bodyStart: p.tok.start, bodyEnd: p.tok.end,
+			tail: atomRec, nextSibling: noNode,
+		})
 		if err := p.advance(); err != nil {
-			return nil, err
+			return noNode, err
 		}
-		return n, nil
+		return idx, nil
 	case tokLParen:
 		return p.parseList(depth)
 	default:
-		return nil, fmt.Errorf("kicad: unexpected token inside list")
+		return noNode, fmt.Errorf("kicad: unexpected token inside list")
 	}
 }
 
 // parseList parses a "(" ... ")" form. p.tok must be the "(" on entry; on
 // return p.tok is the token immediately after the closing ")".
-func (p *parser) parseList(depth int) (*Node, error) {
+//
+// Children are linked into the parent's ring as they are parsed, tracking
+// first and last locally rather than re-walking: a real board's root has over
+// a million direct children, so an append that had to find the tail would
+// make ingest quadratic.
+func (p *parser) parseList(depth int) (int32, error) {
 	if depth > MaxDepth {
-		return nil, fmt.Errorf("kicad: max nesting depth %d exceeded", MaxDepth)
+		return noNode, fmt.Errorf("kicad: max nesting depth %d exceeded", MaxDepth)
 	}
 
-	n := &Node{Kind: KindList, Leading: p.tok.leading}
+	idx := p.d.alloc(nodeRec{
+		leadStart: p.tok.leadStart, leadEnd: p.tok.leadEnd,
+		tail: noNode, nextSibling: noNode,
+	})
 	if err := p.advance(); err != nil { // consume "("
-		return nil, err
+		return noNode, err
 	}
 
+	first, last := noNode, noNode
 	for {
 		switch p.tok.kind {
 		case tokRParen:
-			n.Trailing = p.tok.leading
-			if err := p.advance(); err != nil { // consume ")"
-				return nil, err
+			// The list's own body span holds its Trailing bytes.
+			p.d.nodes[idx].bodyStart = p.tok.leadStart
+			p.d.nodes[idx].bodyEnd = p.tok.leadEnd
+			if last != noNode {
+				p.d.nodes[last].nextSibling = first // close the ring
+				p.d.nodes[idx].tail = last
 			}
-			return n, nil
+			if err := p.advance(); err != nil { // consume ")"
+				return noNode, err
+			}
+			return idx, nil
 		case tokEOF:
-			return nil, fmt.Errorf("kicad: unexpected end of input inside list")
+			return noNode, fmt.Errorf("kicad: unexpected end of input inside list")
 		default:
 			child, err := p.parseValue(depth + 1)
 			if err != nil {
-				return nil, err
+				return noNode, err
 			}
-			n.Children = append(n.Children, child)
+			if first == noNode {
+				first = child
+			} else {
+				p.d.nodes[last].nextSibling = child
+			}
+			last = child
 		}
 	}
 }

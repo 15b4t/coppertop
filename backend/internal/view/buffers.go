@@ -28,21 +28,21 @@ func EncodeBuffer(bufferID, stride uint32, values []float32) []byte {
 
 // Traces extracts top-level (segment ...) nodes into the "traces" buffer
 // layout (§6.3): [x1,y1,x2,y2,width,net_id] per record.
-func Traces(root *kicad.Node) []float32 {
+func Traces(root kicad.Node) []float32 {
 	var out []float32
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "segment" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "segment" {
 			continue
 		}
 		start, end, width := c.Child("start"), c.Child("end"), c.Child("width")
-		if start == nil || end == nil || width == nil ||
-			len(start.Children) < 3 || len(end.Children) < 3 || len(width.Children) < 2 {
+		if start.IsNil() || end.IsNil() || width.IsNil() ||
+			start.NumChildren() < 3 || end.NumChildren() < 3 || width.NumChildren() < 2 {
 			continue
 		}
 		out = append(out,
-			float32(parseFloat(start.Children[1])), float32(parseFloat(start.Children[2])),
-			float32(parseFloat(end.Children[1])), float32(parseFloat(end.Children[2])),
-			float32(parseFloat(width.Children[1])),
+			float32(parseFloat(start.ChildAt(1))), float32(parseFloat(start.ChildAt(2))),
+			float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
+			float32(parseFloat(width.ChildAt(1))),
 			float32(netID(c)),
 		)
 	}
@@ -56,22 +56,22 @@ func Traces(root *kicad.Node) []float32 {
 // non-goals (§9) cap inner-layer fidelity at "one aggregate In.Cu toggle",
 // so distinguishing a through via from a blind/buried one isn't needed yet
 // -- but this means every via renders as if it spans all copper layers.
-func Vias(root *kicad.Node) []float32 {
+func Vias(root kicad.Node) []float32 {
 	const allCopperMask = 8
 	var out []float32
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "via" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "via" {
 			continue
 		}
 		at, size, drill := c.Child("at"), c.Child("size"), c.Child("drill")
-		if at == nil || size == nil || drill == nil ||
-			len(at.Children) < 3 || len(size.Children) < 2 || len(drill.Children) < 2 {
+		if at.IsNil() || size.IsNil() || drill.IsNil() ||
+			at.NumChildren() < 3 || size.NumChildren() < 2 || drill.NumChildren() < 2 {
 			continue
 		}
 		out = append(out,
-			float32(parseFloat(at.Children[1])), float32(parseFloat(at.Children[2])),
-			float32(parseFloat(size.Children[1])),
-			float32(parseFloat(drill.Children[1])),
+			float32(parseFloat(at.ChildAt(1))), float32(parseFloat(at.ChildAt(2))),
+			float32(parseFloat(size.ChildAt(1))),
+			float32(parseFloat(drill.ChildAt(1))),
 			float32(netID(c)),
 			allCopperMask,
 		)
@@ -91,22 +91,22 @@ func Vias(root *kicad.Node) []float32 {
 // (start)/(mid)/(end) triple on the (fp_arc ...) and (gr_arc ...) nodes
 // that both corpus files do contain (see Graphics). Flag if a real
 // copper-arc board surfaces and this needs re-verification.
-func Arcs(root *kicad.Node) []float32 {
+func Arcs(root kicad.Node) []float32 {
 	var out []float32
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "arc" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "arc" {
 			continue
 		}
 		start, mid, end, width := c.Child("start"), c.Child("mid"), c.Child("end"), c.Child("width")
-		if start == nil || mid == nil || end == nil || width == nil ||
-			len(start.Children) < 3 || len(mid.Children) < 3 || len(end.Children) < 3 || len(width.Children) < 2 {
+		if start.IsNil() || mid.IsNil() || end.IsNil() || width.IsNil() ||
+			start.NumChildren() < 3 || mid.NumChildren() < 3 || end.NumChildren() < 3 || width.NumChildren() < 2 {
 			continue
 		}
 		out = append(out,
-			float32(parseFloat(start.Children[1])), float32(parseFloat(start.Children[2])),
-			float32(parseFloat(mid.Children[1])), float32(parseFloat(mid.Children[2])),
-			float32(parseFloat(end.Children[1])), float32(parseFloat(end.Children[2])),
-			float32(parseFloat(width.Children[1])),
+			float32(parseFloat(start.ChildAt(1))), float32(parseFloat(start.ChildAt(2))),
+			float32(parseFloat(mid.ChildAt(1))), float32(parseFloat(mid.ChildAt(2))),
+			float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
+			float32(parseFloat(width.ChildAt(1))),
 			float32(netID(c)),
 		)
 	}
@@ -145,10 +145,10 @@ func Arcs(root *kicad.Node) []float32 {
 // Edge.Cuts example to verify field names against, so both are left
 // unhandled (skipped, not guessed) rather than implemented from an assumed
 // shape.
-func Graphics(root *kicad.Node) []float32 {
+func Graphics(root kicad.Node) []float32 {
 	var out []float32
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList {
 			continue
 		}
 		switch c.Head() {
@@ -158,12 +158,12 @@ func Graphics(root *kicad.Node) []float32 {
 			}
 			start, end := c.Child("start"), c.Child("end")
 			width := strokeWidth(c)
-			if start == nil || end == nil || len(start.Children) < 3 || len(end.Children) < 3 {
+			if start.IsNil() || end.IsNil() || start.NumChildren() < 3 || end.NumChildren() < 3 {
 				continue
 			}
 			out = append(out,
-				float32(parseFloat(start.Children[1])), float32(parseFloat(start.Children[2])),
-				float32(parseFloat(end.Children[1])), float32(parseFloat(end.Children[2])),
+				float32(parseFloat(start.ChildAt(1))), float32(parseFloat(start.ChildAt(2))),
+				float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
 				float32(width), 1,
 			)
 		case "gr_arc":
@@ -172,13 +172,13 @@ func Graphics(root *kicad.Node) []float32 {
 			}
 			start, mid, end := c.Child("start"), c.Child("mid"), c.Child("end")
 			width := strokeWidth(c)
-			if start == nil || mid == nil || end == nil ||
-				len(start.Children) < 3 || len(mid.Children) < 3 || len(end.Children) < 3 {
+			if start.IsNil() || mid.IsNil() || end.IsNil() ||
+				start.NumChildren() < 3 || mid.NumChildren() < 3 || end.NumChildren() < 3 {
 				continue
 			}
-			s := point{parseFloat(start.Children[1]), parseFloat(start.Children[2])}
-			m := point{parseFloat(mid.Children[1]), parseFloat(mid.Children[2])}
-			e := point{parseFloat(end.Children[1]), parseFloat(end.Children[2])}
+			s := point{parseFloat(start.ChildAt(1)), parseFloat(start.ChildAt(2))}
+			m := point{parseFloat(mid.ChildAt(1)), parseFloat(mid.ChildAt(2))}
+			e := point{parseFloat(end.ChildAt(1)), parseFloat(end.ChildAt(2))}
 			pts := flattenArc(s, m, e)
 			for i := 0; i+1 < len(pts); i++ {
 				out = append(out,
@@ -192,9 +192,9 @@ func Graphics(root *kicad.Node) []float32 {
 	return out
 }
 
-func isEdgeCuts(n *kicad.Node) bool {
+func isEdgeCuts(n kicad.Node) bool {
 	l := n.Child("layer")
-	return l != nil && len(l.Children) >= 2 && kicad.AtomValue(l.Children[1]) == "Edge.Cuts"
+	return !l.IsNil() && l.NumChildren() >= 2 && kicad.AtomValue(l.ChildAt(1)) == "Edge.Cuts"
 }
 
 // strokeWidth reads a (stroke (width w) ...) child, verified against real
@@ -202,16 +202,16 @@ func isEdgeCuts(n *kicad.Node) bool {
 // which carry width this way rather than a direct (width ...) child (that
 // direct form is what (segment ...) and (via ...) use instead -- see
 // Traces/Vias).
-func strokeWidth(n *kicad.Node) float64 {
+func strokeWidth(n kicad.Node) float64 {
 	stroke := n.Child("stroke")
-	if stroke == nil {
+	if stroke.IsNil() {
 		return 0
 	}
 	w := stroke.Child("width")
-	if w == nil || len(w.Children) < 2 {
+	if w.IsNil() || w.NumChildren() < 2 {
 		return 0
 	}
-	return parseFloat(w.Children[1])
+	return parseFloat(w.ChildAt(1))
 }
 
 // ZonePolygon is one (filled_polygon ...) fill region, the natural
@@ -241,26 +241,26 @@ type ZonePolygon struct {
 // A (filled_polygon ...) tagged (island) -- an electrically isolated
 // fill region -- is still real fill geometry and is included; "island" is
 // not a synonym for "unfilled".
-func ZoneFills(root *kicad.Node) []ZonePolygon {
+func ZoneFills(root kicad.Node) []ZonePolygon {
 	var out []ZonePolygon
-	for _, zone := range root.Children {
-		if zone.Kind != kicad.KindList || zone.Head() != "zone" {
+	for zone := range root.Children() {
+		if zone.Kind() != kicad.KindList || zone.Head() != "zone" {
 			continue
 		}
-		ruleArea := zone.Child("keepout") != nil
+		ruleArea := !zone.Child("keepout").IsNil()
 		net := 0
-		if n := zone.Child("net"); n != nil && len(n.Children) >= 2 {
-			net = int(parseFloat(n.Children[1]))
+		if n := zone.Child("net"); !n.IsNil() && n.NumChildren() >= 2 {
+			net = int(parseFloat(n.ChildAt(1)))
 		}
 		filled := false
-		for _, fp := range zone.Children {
-			if fp.Kind != kicad.KindList || fp.Head() != "filled_polygon" {
+		for fp := range zone.Children() {
+			if fp.Kind() != kicad.KindList || fp.Head() != "filled_polygon" {
 				continue
 			}
 			filled = true
 			layer := ""
-			if l := fp.Child("layer"); l != nil && len(l.Children) >= 2 {
-				layer = kicad.AtomValue(l.Children[1])
+			if l := fp.Child("layer"); !l.IsNil() && l.NumChildren() >= 2 {
+				layer = kicad.AtomValue(l.ChildAt(1))
 			}
 			out = append(out, ZonePolygon{
 				Values:   ptsValues(fp.Child("pts")),
@@ -278,29 +278,29 @@ func ZoneFills(root *kicad.Node) []ZonePolygon {
 
 // ptsValues flattens a (pts (xy x y) (xy x y) ...) node into a stride-2
 // [x,y,x,y,...] slice.
-func ptsValues(pts *kicad.Node) []float32 {
-	if pts == nil {
+func ptsValues(pts kicad.Node) []float32 {
+	if pts.IsNil() {
 		return nil
 	}
 	var out []float32
-	for _, c := range pts.Children {
-		if c.Kind != kicad.KindList || c.Head() != "xy" || len(c.Children) < 3 {
+	for c := range pts.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "xy" || c.NumChildren() < 3 {
 			continue
 		}
-		out = append(out, float32(parseFloat(c.Children[1])), float32(parseFloat(c.Children[2])))
+		out = append(out, float32(parseFloat(c.ChildAt(1))), float32(parseFloat(c.ChildAt(2))))
 	}
 	return out
 }
 
-func netID(parent *kicad.Node) float64 {
+func netID(parent kicad.Node) float64 {
 	net := parent.Child("net")
-	if net == nil || len(net.Children) < 2 {
+	if net.IsNil() || net.NumChildren() < 2 {
 		return 0
 	}
-	return parseFloat(net.Children[1])
+	return parseFloat(net.ChildAt(1))
 }
 
-func parseFloat(n *kicad.Node) float64 {
-	v, _ := strconv.ParseFloat(n.Raw, 64)
+func parseFloat(n kicad.Node) float64 {
+	v, _ := strconv.ParseFloat(n.Raw(), 64)
 	return v
 }

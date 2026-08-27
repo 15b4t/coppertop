@@ -28,22 +28,22 @@ func parseCorpusBoard(t *testing.T, filename string) *Document {
 func TestCreateSegmentThenDeleteRoundTripsToOriginal(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	original := Serialize(doc)
-	style := DetectIdentityStyle(doc.Root)
+	style := DetectIdentityStyle(doc.Root())
 
-	seg := NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, NewUUID(), style)
-	AppendChild(doc.Root, seg)
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, NewUUID(), style)
+	AppendTopLevel(doc.Root(), seg)
 
 	mutated := Serialize(doc)
 	if mutated == original {
 		t.Fatal("Serialize after AppendChild is identical to the original -- the new node was not written")
 	}
 
-	index, ok := RemoveChild(doc.Root, seg)
+	index, ok := RemoveChild(doc.Root(), seg)
 	if !ok {
 		t.Fatal("RemoveChild did not find the just-appended segment")
 	}
-	if index != len(doc.Root.Children) {
-		t.Errorf("RemoveChild index = %d, want %d (appended as the last child)", index, len(doc.Root.Children))
+	if index != doc.Root().NumChildren() {
+		t.Errorf("RemoveChild index = %d, want %d (appended as the last child)", index, doc.Root().NumChildren())
 	}
 
 	restored := Serialize(doc)
@@ -63,15 +63,15 @@ func TestCreateSegmentDiffTouchesOnlyTheNewNode(t *testing.T) {
 	// final newline) -- strip that suffix first so the prefix comparison
 	// below lines up on the root's closing paren itself, not whatever
 	// comes after it.
-	originalUpToRootClose := strings.TrimSuffix(original, doc.Trailing)
+	originalUpToRootClose := strings.TrimSuffix(original, doc.Trailing())
 	if !strings.HasSuffix(originalUpToRootClose, ")") {
-		t.Fatalf("original file does not end with ')' once doc.Trailing (%q) is stripped", doc.Trailing)
+		t.Fatalf("original file does not end with ')' once doc.Trailing (%q) is stripped", doc.Trailing())
 	}
 	originalBeforeRootClose := strings.TrimSuffix(originalUpToRootClose, ")")
 
-	style := DetectIdentityStyle(doc.Root)
-	seg := NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "11111111-1111-1111-1111-111111111111", style)
-	AppendChild(doc.Root, seg)
+	style := DetectIdentityStyle(doc.Root())
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "11111111-1111-1111-1111-111111111111", style)
+	AppendTopLevel(doc.Root(), seg)
 	mutated := Serialize(doc)
 
 	if !strings.HasPrefix(mutated, originalBeforeRootClose) {
@@ -99,14 +99,14 @@ func TestNewSegmentUsesDocumentsOwnIdentityConvention(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
 			doc := parseCorpusBoard(t, tt.file)
-			style := DetectIdentityStyle(doc.Root)
+			style := DetectIdentityStyle(doc.Root())
 			if style.FieldName != tt.wantField || style.Quoted != tt.wantQuote {
 				t.Errorf("DetectIdentityStyle(%s) = %+v, want field=%s quoted=%v", tt.file, style, tt.wantField, tt.wantQuote)
 			}
 
 			id := NewUUID()
-			seg := NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
-			serialized := Serialize(&Document{Root: seg})
+			seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
+			serialized := SerializeNode(seg)
 			if tt.wantQuote && !strings.Contains(serialized, `"`+id+`"`) {
 				t.Errorf("expected quoted identity %q in %s", id, serialized)
 			}
@@ -119,12 +119,12 @@ func TestNewSegmentUsesDocumentsOwnIdentityConvention(t *testing.T) {
 
 func TestNewSegmentIsIndexedByIdentity(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
-	style := DetectIdentityStyle(doc.Root)
+	style := DetectIdentityStyle(doc.Root())
 	id := NewUUID()
-	seg := NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
-	AppendChild(doc.Root, seg)
+	seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
+	AppendTopLevel(doc.Root(), seg)
 
-	idx := BuildFullIndex(doc.Root)
+	idx := BuildFullIndex(doc.Root())
 	got, ok := idx[id]
 	if !ok || got != seg {
 		t.Errorf("BuildFullIndex did not index the new segment by its identity")
@@ -142,7 +142,7 @@ func TestNewSegmentIsIndexedByIdentity(t *testing.T) {
 // CREATE_TEXT existing.
 func TestBuildFullIndexIndexesPreExistingZonesAndGraphics(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
-	idx := BuildFullIndex(doc.Root)
+	idx := BuildFullIndex(doc.Root())
 
 	foundKinds := map[string]bool{}
 	for _, n := range idx {
@@ -158,25 +158,25 @@ func TestBuildFullIndexIndexesPreExistingZonesAndGraphics(t *testing.T) {
 func TestNewViaRoundTripsAfterDelete(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	original := Serialize(doc)
-	style := DetectIdentityStyle(doc.Root)
+	style := DetectIdentityStyle(doc.Root())
 
-	via := NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, NewUUID(), style)
-	AppendChild(doc.Root, via)
+	via := doc.NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, NewUUID(), style)
+	AppendTopLevel(doc.Root(), via)
 	withVia := Serialize(doc)
 	if withVia == original {
 		t.Fatal("Serialize after appending a via is identical to the original")
 	}
 
-	index, ok := RemoveChild(doc.Root, via)
+	index, ok := RemoveChild(doc.Root(), via)
 	if !ok {
 		t.Fatal("RemoveChild did not find the appended via")
 	}
-	InsertChildAt(doc.Root, via, index)
+	InsertChildAt(doc.Root(), via, index)
 	if got := Serialize(doc); got != withVia {
 		t.Error("re-inserting after removal does not reproduce the with-via state exactly (undo of undo)")
 	}
 	// Remove again to confirm round trip to the true original.
-	if _, ok := RemoveChild(doc.Root, via); !ok {
+	if _, ok := RemoveChild(doc.Root(), via); !ok {
 		t.Fatal("RemoveChild (second time) did not find the re-inserted via")
 	}
 	if restored := Serialize(doc); restored != original {

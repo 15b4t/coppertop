@@ -33,10 +33,10 @@ func RestoreFlipEdits(edits []AtomEdit) []AtomEdit {
 	return redo
 }
 
-func rawEdit(n *Node, prevRaw string) AtomEdit {
+func rawEdit(n Node, prevRaw string) AtomEdit {
 	return AtomEdit{undo: func() AtomEdit {
-		cur := n.Raw
-		n.Raw = prevRaw
+		cur := n.Raw()
+		n.SetRaw(prevRaw)
 		return rawEdit(n, cur)
 	}}
 }
@@ -49,14 +49,13 @@ func rawEdit(n *Node, prevRaw string) AtomEdit {
 // became non-zero, so SetAngle appended a 3rd argument; undoing removes
 // it; redoing must append it again) -- SetAngle already knows how to
 // append, so redo goes through it directly instead of RestoreAngle.
-func angleEdit(n *Node, prevRaw string, hadAngle bool) AtomEdit {
+func angleEdit(n Node, prevRaw string, hadAngle bool) AtomEdit {
 	return AtomEdit{undo: func() AtomEdit {
 		at := n.Child("at")
-		args := at.Children[1:]
-		curHad := len(args) >= 3
+		curHad := at.NumChildren()-1 >= 3
 		var curRaw string
 		if curHad {
-			curRaw = args[2].Raw
+			curRaw = at.ChildAt(3).Raw()
 		}
 		if hadAngle && !curHad {
 			v, _ := strconv.ParseFloat(prevRaw, 64)
@@ -102,14 +101,14 @@ func angleEdit(n *Node, prevRaw string, hadAngle bool) AtomEdit {
 //     neither corpus file has an fp_arc on a side-specific layer Phase 1
 //     renders (both real occurrences are on F.Fab/B.Fab), so this is a
 //     documented, narrow gap rather than an unverified guess.
-func Flip(footprint *Node) ([]AtomEdit, error) {
+func Flip(footprint Node) ([]AtomEdit, error) {
 	var edits []AtomEdit
 
 	layerNode := footprint.Child("layer")
-	if layerNode == nil || len(layerNode.Children) < 2 {
+	if layerNode.IsNil() || layerNode.NumChildren() < 2 {
 		return nil, fmt.Errorf("kicad: footprint has no (layer ...) node")
 	}
-	edits = append(edits, flipLayerAtom(layerNode.Children[1]))
+	edits = append(edits, flipLayerAtom(layerNode.ChildAt(1)))
 
 	fpEdit, err := flipAngleOnly(footprint, textAngleTransform)
 	if err != nil {
@@ -117,8 +116,8 @@ func Flip(footprint *Node) ([]AtomEdit, error) {
 	}
 	edits = append(edits, fpEdit)
 
-	for _, c := range footprint.Children {
-		if c.Kind != KindList {
+	for c := range footprint.Children() {
+		if c.Kind() != KindList {
 			continue
 		}
 		switch c.Head() {
@@ -128,14 +127,14 @@ func Flip(footprint *Node) ([]AtomEdit, error) {
 				return nil, fmt.Errorf("kicad: flipping pad: %w", err)
 			}
 			edits = append(edits, e...)
-			if layers := c.Child("layers"); layers != nil {
-				for _, l := range layers.Children[1:] {
+			if layers := c.Child("layers"); !layers.IsNil() {
+				for l := range layers.ChildrenFrom(1) {
 					edits = append(edits, flipLayerAtom(l))
 				}
 			}
 		case "fp_line", "fp_circle":
 			for _, headName := range []string{"start", "end", "center"} {
-				if p := c.Child(headName); p != nil {
+				if p := c.Child(headName); !p.IsNil() {
 					e, err := flipPointY(p)
 					if err != nil {
 						return nil, fmt.Errorf("kicad: flipping %s %s: %w", c.Head(), headName, err)
@@ -145,9 +144,9 @@ func Flip(footprint *Node) ([]AtomEdit, error) {
 			}
 			edits = append(edits, flipLayerOf(c)...)
 		case "fp_poly":
-			if pts := c.Child("pts"); pts != nil {
-				for _, xy := range pts.Children {
-					if xy.Kind != KindList || xy.Head() != "xy" {
+			if pts := c.Child("pts"); !pts.IsNil() {
+				for xy := range pts.Children() {
+					if xy.Kind() != KindList || xy.Head() != "xy" {
 						continue
 					}
 					e, err := flipPointY(xy)
@@ -183,7 +182,7 @@ func textAngleTransform(old float64) float64 { return 180 - old }
 // already correct for the "elide a zero angle" and "append the 3rd
 // argument if it becomes non-zero" rules -- rather than duplicating that
 // logic here.
-func flipPositionAndAngle(n *Node, angleTransform func(float64) float64) ([]AtomEdit, error) {
+func flipPositionAndAngle(n Node, angleTransform func(float64) float64) ([]AtomEdit, error) {
 	x, y, angle, err := AtPosition(n)
 	if err != nil {
 		return nil, err
@@ -193,7 +192,7 @@ func flipPositionAndAngle(n *Node, angleTransform func(float64) float64) ([]Atom
 		return nil, err
 	}
 	at := n.Child("at")
-	edits := []AtomEdit{rawEdit(at.Children[1], prevX), rawEdit(at.Children[2], prevY)}
+	edits := []AtomEdit{rawEdit(at.ChildAt(1), prevX), rawEdit(at.ChildAt(2), prevY)}
 
 	prevAngleRaw, hadAngle, err := SetAngle(n, angleTransform(angle))
 	if err != nil {
@@ -209,7 +208,7 @@ func flipPositionAndAngle(n *Node, angleTransform func(float64) float64) ([]Atom
 // transform (both applied around the footprint's own anchor; see Flip's
 // doc comment). Reuses AtPosition/SetAngle so the "append/elide a zero
 // angle" rule stays in one place.
-func flipAngleOnly(n *Node, angleTransform func(float64) float64) (AtomEdit, error) {
+func flipAngleOnly(n Node, angleTransform func(float64) float64) (AtomEdit, error) {
 	_, _, angle, err := AtPosition(n)
 	if err != nil {
 		return AtomEdit{}, err
@@ -223,27 +222,27 @@ func flipAngleOnly(n *Node, angleTransform func(float64) float64) (AtomEdit, err
 
 // flipPointY negates the y atom (Children[2]) of a (head x y ...) list --
 // (start x y), (end x y), (center x y), or (xy x y) all share this shape.
-func flipPointY(n *Node) ([]AtomEdit, error) {
-	if len(n.Children) < 3 {
+func flipPointY(n Node) ([]AtomEdit, error) {
+	if n.NumChildren() < 3 {
 		return nil, fmt.Errorf("kicad: point node %q has too few arguments", n.Head())
 	}
-	yAtom := n.Children[2]
-	prev := yAtom.Raw
-	y, err := strconv.ParseFloat(yAtom.Raw, 64)
+	yAtom := n.ChildAt(2)
+	prev := yAtom.Raw()
+	y, err := strconv.ParseFloat(yAtom.Raw(), 64)
 	if err != nil {
 		return nil, fmt.Errorf("kicad: parsing y: %w", err)
 	}
-	yAtom.Raw = formatNumber(-y)
+	yAtom.SetRaw(formatNumber(-y))
 	return []AtomEdit{rawEdit(yAtom, prev)}, nil
 }
 
 // flipLayerOf flips n's own (layer ...) child, if it has one.
-func flipLayerOf(n *Node) []AtomEdit {
+func flipLayerOf(n Node) []AtomEdit {
 	l := n.Child("layer")
-	if l == nil || len(l.Children) < 2 {
+	if l.IsNil() || l.NumChildren() < 2 {
 		return nil
 	}
-	return []AtomEdit{flipLayerAtom(l.Children[1])}
+	return []AtomEdit{flipLayerAtom(l.ChildAt(1))}
 }
 
 // flipLayerAtom swaps an "F."/"B." prefix on a single layer-name atom
@@ -251,8 +250,8 @@ func flipLayerOf(n *Node) []AtomEdit {
 // side prefix (e.g. "*.Cu", "In1.Cu") are left untouched, matching
 // PAD::FlipLayerMask's real behavior of only remapping the front/back
 // bits.
-func flipLayerAtom(atom *Node) AtomEdit {
-	prev := atom.Raw
+func flipLayerAtom(atom Node) AtomEdit {
+	prev := atom.Raw()
 	val := atomValue(atom)
 	switch {
 	case strings.HasPrefix(val, "F."):
@@ -263,9 +262,9 @@ func flipLayerAtom(atom *Node) AtomEdit {
 		return rawEdit(atom, prev)
 	}
 	if len(prev) >= 2 && prev[0] == '"' {
-		atom.Raw = `"` + val + `"`
+		atom.SetRaw(`"` + val + `"`)
 	} else {
-		atom.Raw = val
+		atom.SetRaw(val)
 	}
 	return rawEdit(atom, prev)
 }

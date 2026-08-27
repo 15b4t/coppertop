@@ -167,8 +167,8 @@ func TestUndoRedoRoundTripRestoresExactRawText(t *testing.T) {
 	}
 
 	at := s.Index[testUUID].Child("at")
-	if len(at.Children) != 3 { // head + x + y, angle argument removed again
-		t.Errorf("len(at.Children) = %d, want 3 after undo", len(at.Children))
+	if at.NumChildren() != 3 { // head + x + y, angle argument removed again
+		t.Errorf("at.NumChildren() = %d, want 3 after undo", at.NumChildren())
 	}
 
 	got := kicad.Serialize(s.Doc)
@@ -192,8 +192,8 @@ func TestApplyFlipThenUndoThenRedo(t *testing.T) {
 		t.Errorf("DocVersion = %d, want 1", s.DocVersion)
 	}
 	fp := s.Index[testUUID]
-	if l := fp.Child("layer"); kicad.AtomValue(l.Children[1]) != "B.Cu" {
-		t.Errorf("layer = %q, want B.Cu", kicad.AtomValue(l.Children[1]))
+	if l := fp.Child("layer"); kicad.AtomValue(l.ChildAt(1)) != "B.Cu" {
+		t.Errorf("layer = %q, want B.Cu", kicad.AtomValue(l.ChildAt(1)))
 	}
 	if _, _, angle, err := kicad.AtPosition(fp); err != nil || angle != 90 { // 180 - 90
 		t.Errorf("angle = %v (err %v), want 90", angle, err)
@@ -214,7 +214,7 @@ func TestApplyFlipThenUndoThenRedo(t *testing.T) {
 	if _, _, _, err := s.Redo(); err != nil {
 		t.Fatal(err)
 	}
-	if l := fp.Child("layer"); kicad.AtomValue(l.Children[1]) != "B.Cu" {
-		t.Errorf("after redo: layer = %q, want B.Cu", kicad.AtomValue(l.Children[1]))
+	if l := fp.Child("layer"); kicad.AtomValue(l.ChildAt(1)) != "B.Cu" {
+		t.Errorf("after redo: layer = %q, want B.Cu", kicad.AtomValue(l.ChildAt(1)))
 	}
 }

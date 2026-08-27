@@ -32,16 +32,16 @@ type IdentityStyle struct {
 // Falls back to quoted "uuid" (KiCad 9's convention) only if the document
 // has no indexed node at all to check -- an edge case (a brand-new or
 // completely empty board), not the common path.
-func DetectIdentityStyle(root *Node) IdentityStyle {
-	for _, c := range root.Children {
-		if c.Kind != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
+func DetectIdentityStyle(root Node) IdentityStyle {
+	for c := range root.Children() {
+		if c.Kind() != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
 			continue
 		}
-		if idNode := c.Child("uuid"); idNode != nil && len(idNode.Children) >= 2 {
-			return IdentityStyle{FieldName: "uuid", Quoted: isQuotedRaw(idNode.Children[1].Raw)}
+		if idNode := c.Child("uuid"); !idNode.IsNil() && idNode.NumChildren() >= 2 {
+			return IdentityStyle{FieldName: "uuid", Quoted: isQuotedRaw(idNode.ChildAt(1).Raw())}
 		}
-		if idNode := c.Child("tstamp"); idNode != nil && len(idNode.Children) >= 2 {
-			return IdentityStyle{FieldName: "tstamp", Quoted: isQuotedRaw(idNode.Children[1].Raw)}
+		if idNode := c.Child("tstamp"); !idNode.IsNil() && idNode.NumChildren() >= 2 {
+			return IdentityStyle{FieldName: "tstamp", Quoted: isQuotedRaw(idNode.ChildAt(1).Raw())}
 		}
 	}
 	return IdentityStyle{FieldName: "uuid", Quoted: true}
@@ -53,15 +53,12 @@ func isQuotedRaw(raw string) bool {
 
 // identityChild builds the (uuid "...") or (tstamp ...) node for a newly
 // created object, matching style.
-func identityChild(style IdentityStyle, identity string) *Node {
+func (d *Document) identityChild(style IdentityStyle, identity string) Node {
 	raw := identity
 	if style.Quoted {
 		raw = `"` + identity + `"`
 	}
-	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: style.FieldName},
-		{Kind: KindAtom, Raw: raw, Leading: " "},
-	}}
+	return d.List(" ", d.Atom("", style.FieldName), d.Atom(" ", raw))
 }
 
 // NewIdentityNode builds the (uuid "...") or (tstamp ...) node for a newly
@@ -70,8 +67,8 @@ func identityChild(style IdentityStyle, identity string) *Node {
 // internal/session's CREATE_FOOTPRINT, which needs to assign fresh
 // identity both to a placed footprint's own top-level node and to every
 // sub-element identity node inside it, architecture Δ1).
-func NewIdentityNode(style IdentityStyle, identity string) *Node {
-	return identityChild(style, identity)
+func (d *Document) NewIdentityNode(style IdentityStyle, identity string) Node {
+	return d.identityChild(style, identity)
 }
 
 // NewAtNode builds the placement (at X Y) or (at X Y ANGLE) node a newly
@@ -80,43 +77,40 @@ func NewIdentityNode(style IdentityStyle, identity string) *Node {
 // entirely when 0 rather than written as "(at X Y 0)", matching the real
 // corpus's own convention (most footprints there carry a bare 2-argument
 // (at X Y) when unrotated).
-func NewAtNode(x, y, angle float64) *Node {
+func (d *Document) NewAtNode(x, y, angle float64) Node {
 	if angle == 0 {
-		return xyPair("at", x, y)
+		return d.xyPair("at", x, y)
 	}
-	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: "at"},
-		{Kind: KindAtom, Raw: formatNumber(x), Leading: " "},
-		{Kind: KindAtom, Raw: formatNumber(y), Leading: " "},
-		{Kind: KindAtom, Raw: formatNumber(angle), Leading: " "},
-	}}
+	return d.List(" ",
+		d.Atom("", "at"),
+		d.Atom(" ", formatNumber(x)),
+		d.Atom(" ", formatNumber(y)),
+		d.Atom(" ", formatNumber(angle)),
+	)
 }
 
 // xyPair builds a two-number child list like (start X Y) or (at X Y).
-func xyPair(head string, x, y float64) *Node {
-	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: head},
-		{Kind: KindAtom, Raw: formatNumber(x), Leading: " "},
-		{Kind: KindAtom, Raw: formatNumber(y), Leading: " "},
-	}}
+func (d *Document) xyPair(head string, x, y float64) Node {
+	return d.List(" ",
+		d.Atom("", head),
+		d.Atom(" ", formatNumber(x)),
+		d.Atom(" ", formatNumber(y)),
+	)
 }
 
 // singleValue builds a one-value child list like (width W) or (net N).
 // value is used verbatim (already formatted/quoted by the caller).
-func singleValue(head, value string) *Node {
-	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: head},
-		{Kind: KindAtom, Raw: value, Leading: " "},
-	}}
+func (d *Document) singleValue(head, value string) Node {
+	return d.List(" ", d.Atom("", head), d.Atom(" ", value))
 }
 
 // layersPair builds a (layers "L1" "L2") child list, as used by via nodes.
-func layersPair(layer1, layer2 string) *Node {
-	return &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: "layers"},
-		{Kind: KindAtom, Raw: `"` + layer1 + `"`, Leading: " "},
-		{Kind: KindAtom, Raw: `"` + layer2 + `"`, Leading: " "},
-	}}
+func (d *Document) layersPair(layer1, layer2 string) Node {
+	return d.List(" ",
+		d.Atom("", "layers"),
+		d.Atom(" ", `"`+layer1+`"`),
+		d.Atom(" ", `"`+layer2+`"`),
+	)
 }
 
 // NewSegment constructs a new (segment ...) node, matching the real,
@@ -128,31 +122,31 @@ func layersPair(layer1, layer2 string) *Node {
 // that new nodes match KiCad's own multi-line pretty-printing convention).
 // identity is the server-assigned UUID (Δ1); style comes from
 // DetectIdentityStyle.
-func NewSegment(startX, startY, endX, endY, width float64, layer string, net int, identity string, style IdentityStyle) *Node {
-	return &Node{Kind: KindList, Children: []*Node{
-		{Kind: KindAtom, Raw: "segment"},
-		xyPair("start", startX, startY),
-		xyPair("end", endX, endY),
-		singleValue("width", formatNumber(width)),
-		singleValue("layer", `"`+layer+`"`),
-		singleValue("net", strconv.Itoa(net)),
-		identityChild(style, identity),
-	}}
+func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, identity string, style IdentityStyle) Node {
+	return d.List("",
+		d.Atom("", "segment"),
+		d.xyPair("start", startX, startY),
+		d.xyPair("end", endX, endY),
+		d.singleValue("width", formatNumber(width)),
+		d.singleValue("layer", `"`+layer+`"`),
+		d.singleValue("net", strconv.Itoa(net)),
+		d.identityChild(style, identity),
+	)
 }
 
 // NewVia constructs a new (via ...) node, matching the real, verified shape
 // (medium.kicad_pcb): "(via (at X Y) (size S) (drill D) (layers "F.Cu"
 // "B.Cu") (net N) (tstamp|uuid ID))".
-func NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity string, style IdentityStyle) *Node {
-	return &Node{Kind: KindList, Children: []*Node{
-		{Kind: KindAtom, Raw: "via"},
-		xyPair("at", x, y),
-		singleValue("size", formatNumber(size)),
-		singleValue("drill", formatNumber(drill)),
-		layersPair(layer1, layer2),
-		singleValue("net", strconv.Itoa(net)),
-		identityChild(style, identity),
-	}}
+func (d *Document) NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity string, style IdentityStyle) Node {
+	return d.List("",
+		d.Atom("", "via"),
+		d.xyPair("at", x, y),
+		d.singleValue("size", formatNumber(size)),
+		d.singleValue("drill", formatNumber(drill)),
+		d.layersPair(layer1, layer2),
+		d.singleValue("net", strconv.Itoa(net)),
+		d.identityChild(style, identity),
+	)
 }
 
 // QuoteString encodes s as a KiCad quoted-atom string literal: backslash
@@ -179,50 +173,47 @@ func QuoteString(s string) string {
 // gr_line on that layer, the same real file-format fact this project's own
 // architecture doc already establishes for the read path (architecture
 // §6.3). Curved outlines (gr_arc) are a disclosed, not-yet-built gap here.
-func NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle) *Node {
-	stroke := &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: "stroke"},
-		singleValue("width", formatNumber(width)),
-		{Kind: KindList, Leading: " ", Children: []*Node{
-			{Kind: KindAtom, Raw: "type"},
-			{Kind: KindAtom, Raw: "solid", Leading: " "},
-		}},
-	}}
-	return &Node{Kind: KindList, Children: []*Node{
-		{Kind: KindAtom, Raw: "gr_line"},
-		xyPair("start", startX, startY),
-		xyPair("end", endX, endY),
+func (d *Document) NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle) Node {
+	stroke := d.List(" ",
+		d.Atom("", "stroke"),
+		d.singleValue("width", formatNumber(width)),
+		d.List(" ", d.Atom("", "type"), d.Atom(" ", "solid")),
+	)
+	return d.List("",
+		d.Atom("", "gr_line"),
+		d.xyPair("start", startX, startY),
+		d.xyPair("end", endX, endY),
 		stroke,
-		singleValue("layer", `"`+layer+`"`),
-		identityChild(style, identity),
-	}}
+		d.singleValue("layer", `"`+layer+`"`),
+		d.identityChild(style, identity),
+	)
 }
 
 // NewText constructs a new (gr_text ...) board-level text node, matching
 // the real, verified shape (medium.kicad_pcb): "(gr_text "TEXT" (at X Y
 // [ANGLE]) (layer L) (tstamp|uuid ID) (effects (font (size H H) (thickness
 // T))))". text is escaped via QuoteString.
-func NewText(text string, x, y, angle float64, layer string, height, thickness float64, identity string, style IdentityStyle) *Node {
-	effects := &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: "effects"},
-		{Kind: KindList, Leading: " ", Children: []*Node{
-			{Kind: KindAtom, Raw: "font"},
-			{Kind: KindList, Leading: " ", Children: []*Node{
-				{Kind: KindAtom, Raw: "size"},
-				{Kind: KindAtom, Raw: formatNumber(height), Leading: " "},
-				{Kind: KindAtom, Raw: formatNumber(height), Leading: " "},
-			}},
-			singleValue("thickness", formatNumber(thickness)),
-		}},
-	}}
-	return &Node{Kind: KindList, Children: []*Node{
-		{Kind: KindAtom, Raw: "gr_text"},
-		{Kind: KindAtom, Raw: QuoteString(text), Leading: " "},
-		NewAtNode(x, y, angle),
-		singleValue("layer", `"`+layer+`"`),
-		identityChild(style, identity),
+func (d *Document) NewText(text string, x, y, angle float64, layer string, height, thickness float64, identity string, style IdentityStyle) Node {
+	effects := d.List(" ",
+		d.Atom("", "effects"),
+		d.List(" ",
+			d.Atom("", "font"),
+			d.List(" ",
+				d.Atom("", "size"),
+				d.Atom(" ", formatNumber(height)),
+				d.Atom(" ", formatNumber(height)),
+			),
+			d.singleValue("thickness", formatNumber(thickness)),
+		),
+	)
+	return d.List("",
+		d.Atom("", "gr_text"),
+		d.Atom(" ", QuoteString(text)),
+		d.NewAtNode(x, y, angle),
+		d.singleValue("layer", `"`+layer+`"`),
+		d.identityChild(style, identity),
 		effects,
-	}}
+	)
 }
 
 // ZonePoint is one (xy X Y) vertex of a zone outline or filled-polygon ring.
@@ -231,18 +222,16 @@ type ZonePoint struct{ X, Y float64 }
 // ptsNode builds a (pts (xy X Y) ...) child list, the real shape both
 // (polygon ...) and (filled_polygon ...) use for their point list
 // (backend/testdata/boards/medium.kicad_pcb).
-func ptsNode(points []ZonePoint) *Node {
-	pts := &Node{Kind: KindList, Leading: "\n      ", Children: []*Node{
-		{Kind: KindAtom, Raw: "pts"},
-	}}
-	for _, p := range points {
-		pts.Children = append(pts.Children, &Node{Kind: KindList, Leading: "\n        ", Children: []*Node{
-			{Kind: KindAtom, Raw: "xy"},
-			{Kind: KindAtom, Raw: formatNumber(p.X), Leading: " "},
-			{Kind: KindAtom, Raw: formatNumber(p.Y), Leading: " "},
-		}})
+func (d *Document) ptsNode(points []ZonePoint) Node {
+	pts := d.List("\n      ", d.Atom("", "pts"))
+	for _, pt := range points {
+		pts.AppendChild(d.List("\n        ",
+			d.Atom("", "xy"),
+			d.Atom(" ", formatNumber(pt.X)),
+			d.Atom(" ", formatNumber(pt.Y)),
+		))
 	}
-	pts.Trailing = "\n      "
+	pts.SetTrailing("\n      ")
 	return pts
 }
 
@@ -257,68 +246,55 @@ func ptsNode(points []ZonePoint) *Node {
 // project's corpus contains. filledRings is zero or more already-stitched
 // (keyhole, single-ring) fill regions -- see internal/session's zone
 // wiring for how a zonefill.Result's outer+holes regions become these.
-func NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint) *Node {
-	connectMode := &Node{Kind: KindList, Leading: " ", Children: []*Node{
-		{Kind: KindAtom, Raw: "connect_pads"},
-	}}
+func (d *Document) NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint) Node {
+	connectMode := d.List("\n    ", d.Atom("", "connect_pads"))
 	if connectPadsSolid {
-		connectMode.Children = append(connectMode.Children, &Node{Kind: KindAtom, Raw: "yes", Leading: " "})
+		connectMode.AppendChild(d.Atom(" ", "yes"))
 	}
-	connectMode.Children = append(connectMode.Children, singleValue("clearance", formatNumber(clearance)))
+	connectMode.AppendChild(d.singleValue("clearance", formatNumber(clearance)))
 
-	fill := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
-		{Kind: KindAtom, Raw: "fill"},
-		{Kind: KindAtom, Raw: "yes", Leading: " "},
-		singleValue("thermal_gap", formatNumber(thermalGap)),
-		singleValue("thermal_bridge_width", formatNumber(thermalBridgeWidth)),
-	}}
+	fill := d.List("\n    ",
+		d.Atom("", "fill"),
+		d.Atom(" ", "yes"),
+		d.singleValue("thermal_gap", formatNumber(thermalGap)),
+		d.singleValue("thermal_bridge_width", formatNumber(thermalBridgeWidth)),
+	)
 
-	polygon := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
-		{Kind: KindAtom, Raw: "polygon"},
-		ptsNode(outline),
-	}}
-	polygon.Trailing = "\n    "
+	polygon := d.List("\n    ", d.Atom("", "polygon"), d.ptsNode(outline))
+	polygon.SetTrailing("\n    ")
 
-	zone := &Node{Kind: KindList, Children: []*Node{
-		{Kind: KindAtom, Raw: "zone"},
-		singleValue("net", strconv.Itoa(net)),
-		singleValue("net_name", `"`+netName+`"`),
-		singleValue("layer", `"`+layer+`"`),
-		identityChild(style, identity),
-		{Kind: KindList, Leading: " ", Children: []*Node{
-			{Kind: KindAtom, Raw: "hatch"},
-			{Kind: KindAtom, Raw: "edge", Leading: " "},
-			{Kind: KindAtom, Raw: formatNumber(hatchEdge), Leading: " "},
-		}},
-		{Kind: KindList, Leading: "\n    ", Children: []*Node{
-			{Kind: KindAtom, Raw: "priority"},
-			{Kind: KindAtom, Raw: strconv.Itoa(priority), Leading: " "},
-		}},
-		{Kind: KindList, Leading: "\n    ", Children: connectMode.Children},
-		{Kind: KindList, Leading: "\n    ", Children: []*Node{
-			{Kind: KindAtom, Raw: "min_thickness"},
-			{Kind: KindAtom, Raw: formatNumber(minThickness), Leading: " "},
-		}},
+	zone := d.List("",
+		d.Atom("", "zone"),
+		d.singleValue("net", strconv.Itoa(net)),
+		d.singleValue("net_name", `"`+netName+`"`),
+		d.singleValue("layer", `"`+layer+`"`),
+		d.identityChild(style, identity),
+		d.List(" ",
+			d.Atom("", "hatch"),
+			d.Atom(" ", "edge"),
+			d.Atom(" ", formatNumber(hatchEdge)),
+		),
+		d.List("\n    ", d.Atom("", "priority"), d.Atom(" ", strconv.Itoa(priority))),
+		connectMode,
+		d.List("\n    ", d.Atom("", "min_thickness"), d.Atom(" ", formatNumber(minThickness))),
 		fill,
 		polygon,
-	}}
+	)
 
 	for _, ring := range filledRings {
-		fp := &Node{Kind: KindList, Leading: "\n    ", Children: []*Node{
-			{Kind: KindAtom, Raw: "filled_polygon"},
-			singleValue("layer", `"`+layer+`"`),
-		}}
-		pts := ptsNode(ring)
-		pts.Leading = "\n      "
-		fp.Children = append(fp.Children, pts)
-		fp.Trailing = "\n    "
-		zone.Children = append(zone.Children, fp)
+		fp := d.List("\n    ",
+			d.Atom("", "filled_polygon"),
+			d.singleValue("layer", `"`+layer+`"`),
+		)
+		fp.AppendChild(d.ptsNode(ring))
+		fp.SetTrailing("\n    ")
+		zone.AppendChild(fp)
 	}
-	zone.Trailing = "\n  "
+	zone.SetTrailing("\n  ")
 	return zone
 }
 
-// AppendChild appends child as root's new last child, matching root's own
+// AppendTopLevel appends child as root's new last child, matching root's own
 // existing per-child indentation convention (copied from the current last
 // child's Leading, since KiCad's own top-level children are consistently
 // indented the same way) rather than a hardcoded guess. root.Trailing (the
@@ -328,11 +304,15 @@ func NewZone(net int, netName, layer string, identity string, style IdentityStyl
 // Leading+content for each child is written before Trailing, so this is the
 // entire edit). Falls back to "\n  " only for the degenerate case of a
 // board with zero indexed... zero children at all.
-func AppendChild(root, child *Node) {
-	if len(root.Children) > 0 {
-		child.Leading = root.Children[len(root.Children)-1].Leading
+//
+// Named AppendTopLevel rather than AppendChild since the arena refactor: the
+// plain structural append is now Node.AppendChild, and this is the
+// indentation-matching top-level variant built on top of it.
+func AppendTopLevel(root, child Node) {
+	if last := root.LastChild(); !last.IsNil() {
+		child.SetLeading(last.Leading())
 	} else {
-		child.Leading = "\n  "
+		child.SetLeading("\n  ")
 	}
-	root.Children = append(root.Children, child)
+	root.AppendChild(child)
 }

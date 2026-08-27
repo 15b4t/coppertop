@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-func parseFloatArg(list *Node, argIndex int, context string) (float64, error) {
-	if list == nil || len(list.Children) <= argIndex {
+func parseFloatArg(list Node, argIndex int, context string) (float64, error) {
+	if list.IsNil() || list.NumChildren() <= argIndex {
 		return 0, fmt.Errorf("kicad: %s missing argument %d", context, argIndex)
 	}
-	v, err := strconv.ParseFloat(list.Children[argIndex].Raw, 64)
+	v, err := strconv.ParseFloat(list.ChildAt(argIndex).Raw(), 64)
 	if err != nil {
 		return 0, fmt.Errorf("kicad: %s: parsing argument %d: %w", context, argIndex, err)
 	}
@@ -22,13 +22,13 @@ func parseFloatArg(list *Node, argIndex int, context string) (float64, error) {
 // counterpart to NewSegment, used to report a re-inserted segment's state
 // the same way its original CREATE_TRACE request would have (architecture
 // Δ1: undo-of-delete/redo-of-create must report as if freshly created).
-func SegmentFields(seg *Node) (startX, startY, endX, endY, width float64, layer string, net int, err error) {
+func SegmentFields(seg Node) (startX, startY, endX, endY, width float64, layer string, net int, err error) {
 	start := seg.Child("start")
 	end := seg.Child("end")
 	widthNode := seg.Child("width")
 	layerNode := seg.Child("layer")
 	netNode := seg.Child("net")
-	if start == nil || end == nil || widthNode == nil || layerNode == nil || netNode == nil {
+	if start.IsNil() || end.IsNil() || widthNode.IsNil() || layerNode.IsNil() || netNode.IsNil() {
 		return 0, 0, 0, 0, 0, "", 0, fmt.Errorf("kicad: segment missing a required field")
 	}
 	if startX, err = parseFloatArg(start, 1, "segment.start"); err != nil {
@@ -46,8 +46,8 @@ func SegmentFields(seg *Node) (startX, startY, endX, endY, width float64, layer 
 	if width, err = parseFloatArg(widthNode, 1, "segment.width"); err != nil {
 		return
 	}
-	layer = atomValue(layerNode.Children[1])
-	netVal, convErr := strconv.Atoi(atomValue(netNode.Children[1]))
+	layer = atomValue(layerNode.ChildAt(1))
+	netVal, convErr := strconv.Atoi(atomValue(netNode.ChildAt(1)))
 	if convErr != nil {
 		return 0, 0, 0, 0, 0, "", 0, fmt.Errorf("kicad: segment.net: %w", convErr)
 	}
@@ -58,13 +58,13 @@ func SegmentFields(seg *Node) (startX, startY, endX, endY, width float64, layer 
 // ViaFields reads a (via (at X Y) (size S) (drill D) (layers "L1" "L2")
 // (net N) (uuid|tstamp ID)) node's current field values, the read-side
 // counterpart to NewVia.
-func ViaFields(via *Node) (x, y, size, drill float64, layer1, layer2 string, net int, err error) {
+func ViaFields(via Node) (x, y, size, drill float64, layer1, layer2 string, net int, err error) {
 	at := via.Child("at")
 	sizeNode := via.Child("size")
 	drillNode := via.Child("drill")
 	layersNode := via.Child("layers")
 	netNode := via.Child("net")
-	if at == nil || sizeNode == nil || drillNode == nil || layersNode == nil || netNode == nil || len(layersNode.Children) < 3 {
+	if at.IsNil() || sizeNode.IsNil() || drillNode.IsNil() || layersNode.IsNil() || netNode.IsNil() || layersNode.NumChildren() < 3 {
 		return 0, 0, 0, 0, "", "", 0, fmt.Errorf("kicad: via missing a required field")
 	}
 	if x, err = parseFloatArg(at, 1, "via.at"); err != nil {
@@ -79,9 +79,9 @@ func ViaFields(via *Node) (x, y, size, drill float64, layer1, layer2 string, net
 	if drill, err = parseFloatArg(drillNode, 1, "via.drill"); err != nil {
 		return
 	}
-	layer1 = atomValue(layersNode.Children[1])
-	layer2 = atomValue(layersNode.Children[2])
-	netVal, convErr := strconv.Atoi(atomValue(netNode.Children[1]))
+	layer1 = atomValue(layersNode.ChildAt(1))
+	layer2 = atomValue(layersNode.ChildAt(2))
+	netVal, convErr := strconv.Atoi(atomValue(netNode.ChildAt(1)))
 	if convErr != nil {
 		return 0, 0, 0, 0, "", "", 0, fmt.Errorf("kicad: via.net: %w", convErr)
 	}
@@ -92,16 +92,16 @@ func ViaFields(via *Node) (x, y, size, drill float64, layer1, layer2 string, net
 // GraphicFields reads a (gr_line (start X Y) (end X Y) (stroke (width W)
 // ...) (layer L) (uuid|tstamp ID)) node's current field values, the
 // read-side counterpart to NewGraphic.
-func GraphicFields(gr *Node) (startX, startY, endX, endY, width float64, layer string, err error) {
+func GraphicFields(gr Node) (startX, startY, endX, endY, width float64, layer string, err error) {
 	start := gr.Child("start")
 	end := gr.Child("end")
 	stroke := gr.Child("stroke")
 	layerNode := gr.Child("layer")
-	if start == nil || end == nil || stroke == nil || layerNode == nil {
+	if start.IsNil() || end.IsNil() || stroke.IsNil() || layerNode.IsNil() {
 		return 0, 0, 0, 0, 0, "", fmt.Errorf("kicad: gr_line missing a required field")
 	}
 	widthNode := stroke.Child("width")
-	if widthNode == nil {
+	if widthNode.IsNil() {
 		return 0, 0, 0, 0, 0, "", fmt.Errorf("kicad: gr_line.stroke missing width")
 	}
 	if startX, err = parseFloatArg(start, 1, "gr_line.start"); err != nil {
@@ -119,7 +119,7 @@ func GraphicFields(gr *Node) (startX, startY, endX, endY, width float64, layer s
 	if width, err = parseFloatArg(widthNode, 1, "gr_line.stroke.width"); err != nil {
 		return
 	}
-	layer = atomValue(layerNode.Children[1])
+	layer = atomValue(layerNode.ChildAt(1))
 	return startX, startY, endX, endY, width, layer, nil
 }
 
@@ -128,25 +128,25 @@ func GraphicFields(gr *Node) (startX, startY, endX, endY, width float64, layer s
 // current field values, the read-side counterpart to NewText. text is
 // returned decoded (backslash-escapes resolved), the inverse of
 // QuoteString.
-func TextFields(gr *Node) (text string, x, y, angle float64, layer string, height, thickness float64, err error) {
-	if len(gr.Children) < 2 {
+func TextFields(gr Node) (text string, x, y, angle float64, layer string, height, thickness float64, err error) {
+	if gr.NumChildren() < 2 {
 		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text missing its text argument")
 	}
-	text = unquoteKiCadString(gr.Children[1].Raw)
+	text = unquoteKiCadString(gr.ChildAt(1).Raw())
 
 	at := gr.Child("at")
 	layerNode := gr.Child("layer")
 	effects := gr.Child("effects")
-	if at == nil || layerNode == nil || effects == nil {
+	if at.IsNil() || layerNode.IsNil() || effects.IsNil() {
 		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text missing a required field")
 	}
 	font := effects.Child("font")
-	if font == nil {
+	if font.IsNil() {
 		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text.effects missing font")
 	}
 	sizeNode := font.Child("size")
 	thicknessNode := font.Child("thickness")
-	if sizeNode == nil || thicknessNode == nil {
+	if sizeNode.IsNil() || thicknessNode.IsNil() {
 		return "", 0, 0, 0, "", 0, 0, fmt.Errorf("kicad: gr_text.effects.font missing size/thickness")
 	}
 	if x, err = parseFloatArg(at, 1, "gr_text.at"); err != nil {
@@ -155,7 +155,7 @@ func TextFields(gr *Node) (text string, x, y, angle float64, layer string, heigh
 	if y, err = parseFloatArg(at, 2, "gr_text.at"); err != nil {
 		return
 	}
-	if len(at.Children) >= 4 {
+	if at.NumChildren() >= 4 {
 		if angle, err = parseFloatArg(at, 3, "gr_text.at"); err != nil {
 			return
 		}
@@ -166,7 +166,7 @@ func TextFields(gr *Node) (text string, x, y, angle float64, layer string, heigh
 	if thickness, err = parseFloatArg(thicknessNode, 1, "gr_text.effects.font.thickness"); err != nil {
 		return
 	}
-	layer = atomValue(layerNode.Children[1])
+	layer = atomValue(layerNode.ChildAt(1))
 	return text, x, y, angle, layer, height, thickness, nil
 }
 

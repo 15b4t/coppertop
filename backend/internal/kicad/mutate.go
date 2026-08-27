@@ -25,24 +25,24 @@ func formatNumber(f float64) string {
 // the previous raw text so an inverse can restore it exactly rather than
 // through a reformatted float (architecture Δ1's EDIT_OBJECT, mirroring
 // SetPosition's discipline for footprints).
-func SetSingleValue(node *Node, head string, f float64) (prevRaw string, err error) {
+func SetSingleValue(node Node, head string, f float64) (prevRaw string, err error) {
 	child := node.Child(head)
-	if child == nil || len(child.Children) < 2 {
+	if child.IsNil() || child.NumChildren() < 2 {
 		return "", fmt.Errorf("kicad: %s has no (%s ...) node", node.Head(), head)
 	}
-	prevRaw = child.Children[1].Raw
-	child.Children[1].Raw = formatNumber(f)
+	prevRaw = child.ChildAt(1).Raw()
+	child.ChildAt(1).SetRaw(formatNumber(f))
 	return prevRaw, nil
 }
 
 // RestoreSingleValue sets head's value atom back to prevRaw exactly (used
 // by undo), rather than reformatting through float64.
-func RestoreSingleValue(node *Node, head, prevRaw string) error {
+func RestoreSingleValue(node Node, head, prevRaw string) error {
 	child := node.Child(head)
-	if child == nil || len(child.Children) < 2 {
+	if child.IsNil() || child.NumChildren() < 2 {
 		return fmt.Errorf("kicad: %s has no (%s ...) node", node.Head(), head)
 	}
-	child.Children[1].Raw = prevRaw
+	child.ChildAt(1).SetRaw(prevRaw)
 	return nil
 }
 
@@ -50,12 +50,12 @@ func RestoreSingleValue(node *Node, head, prevRaw string) error {
 // []string{"stroke", "width"} on a gr_line finds the (width W) node nested
 // inside its (stroke ...) list, which SetSingleValue's direct-child-only
 // lookup can't reach.
-func DescendPath(node *Node, path []string) (*Node, error) {
+func DescendPath(node Node, path []string) (Node, error) {
 	cur := node
 	for _, name := range path {
 		cur = cur.Child(name)
-		if cur == nil {
-			return nil, fmt.Errorf("kicad: %s has no (%s ...) node along path %v", node.Head(), name, path)
+		if cur.IsNil() {
+			return Node{}, fmt.Errorf("kicad: %s has no (%s ...) node along path %v", node.Head(), name, path)
 		}
 	}
 	return cur, nil
@@ -69,75 +69,86 @@ func DescendPath(node *Node, path []string) (*Node, error) {
 // height and width arguments set to the same value for CREATE_TEXT's
 // square font size convention, two separate SetNestedValue calls with
 // argIndex 1 and 2 against the same path).
-func SetNestedValue(node *Node, path []string, argIndex int, f float64) (prevRaw string, err error) {
+func SetNestedValue(node Node, path []string, argIndex int, f float64) (prevRaw string, err error) {
 	target, err := DescendPath(node, path)
 	if err != nil {
 		return "", err
 	}
-	if len(target.Children) <= argIndex {
+	if target.NumChildren() <= argIndex {
 		return "", fmt.Errorf("kicad: %s: node at path %v has no argument %d", node.Head(), path, argIndex)
 	}
-	prevRaw = target.Children[argIndex].Raw
-	target.Children[argIndex].Raw = formatNumber(f)
+	prevRaw = target.ChildAt(argIndex).Raw()
+	target.ChildAt(argIndex).SetRaw(formatNumber(f))
 	return prevRaw, nil
 }
 
 // RestoreNestedValue is SetNestedValue's inverse, restoring the exact
 // previous raw text rather than reformatting through float64.
-func RestoreNestedValue(node *Node, path []string, argIndex int, prevRaw string) error {
+func RestoreNestedValue(node Node, path []string, argIndex int, prevRaw string) error {
 	target, err := DescendPath(node, path)
 	if err != nil {
 		return err
 	}
-	if len(target.Children) <= argIndex {
+	if target.NumChildren() <= argIndex {
 		return fmt.Errorf("kicad: %s: node at path %v has no argument %d", node.Head(), path, argIndex)
 	}
-	target.Children[argIndex].Raw = prevRaw
+	target.ChildAt(argIndex).SetRaw(prevRaw)
 	return nil
 }
 
 // SetTextValue rewrites a gr_text node's own text argument (Children[1])
 // to text, escaped via QuoteString, returning the previous raw (still
 // quoted/escaped) text for an exact-restore inverse.
-func SetTextValue(node *Node, text string) (prevRaw string, err error) {
-	if len(node.Children) < 2 {
+func SetTextValue(node Node, text string) (prevRaw string, err error) {
+	if node.NumChildren() < 2 {
 		return "", fmt.Errorf("kicad: %s missing its text argument", node.Head())
 	}
-	prevRaw = node.Children[1].Raw
-	node.Children[1].Raw = QuoteString(text)
+	prevRaw = node.ChildAt(1).Raw()
+	node.ChildAt(1).SetRaw(QuoteString(text))
 	return prevRaw, nil
 }
 
 // RestoreTextValue sets a gr_text node's text argument back to the exact
 // previous raw (already-quoted) text.
-func RestoreTextValue(node *Node, prevRaw string) error {
-	if len(node.Children) < 2 {
+func RestoreTextValue(node Node, prevRaw string) error {
+	if node.NumChildren() < 2 {
 		return fmt.Errorf("kicad: %s missing its text argument", node.Head())
 	}
-	node.Children[1].Raw = prevRaw
+	node.ChildAt(1).SetRaw(prevRaw)
 	return nil
+}
+
+// atArgs returns a footprint's (at ...) node and how many arguments it
+// carries after the head atom, or an error if the node is missing. Shared by
+// every (at ...) reader/writer below, which all need the same two facts.
+func atArgs(footprint Node) (at Node, nargs int, err error) {
+	at = footprint.Child("at")
+	if at.IsNil() {
+		return Node{}, 0, fmt.Errorf("kicad: footprint has no (at ...) node")
+	}
+	nargs = at.NumChildren() - 1
+	if nargs < 2 {
+		return Node{}, 0, fmt.Errorf("kicad: (at ...) node has too few arguments")
+	}
+	return at, nargs, nil
 }
 
 // AtPosition reads a footprint's (at x y [angle]) node. angle is 0 when the
 // third argument is omitted, matching KiCad's own convention of eliding a
 // zero angle.
-func AtPosition(footprint *Node) (x, y, angle float64, err error) {
-	at := footprint.Child("at")
-	if at == nil {
-		return 0, 0, 0, fmt.Errorf("kicad: footprint has no (at ...) node")
+func AtPosition(footprint Node) (x, y, angle float64, err error) {
+	at, nargs, err := atArgs(footprint)
+	if err != nil {
+		return 0, 0, 0, err
 	}
-	args := at.Children[1:]
-	if len(args) < 2 {
-		return 0, 0, 0, fmt.Errorf("kicad: (at ...) node has too few arguments")
-	}
-	if x, err = strconv.ParseFloat(args[0].Raw, 64); err != nil {
+	if x, err = strconv.ParseFloat(at.ChildAt(1).Raw(), 64); err != nil {
 		return 0, 0, 0, fmt.Errorf("kicad: parsing at.x: %w", err)
 	}
-	if y, err = strconv.ParseFloat(args[1].Raw, 64); err != nil {
+	if y, err = strconv.ParseFloat(at.ChildAt(2).Raw(), 64); err != nil {
 		return 0, 0, 0, fmt.Errorf("kicad: parsing at.y: %w", err)
 	}
-	if len(args) >= 3 {
-		if angle, err = strconv.ParseFloat(args[2].Raw, 64); err != nil {
+	if nargs >= 3 {
+		if angle, err = strconv.ParseFloat(at.ChildAt(3).Raw(), 64); err != nil {
 			return 0, 0, 0, fmt.Errorf("kicad: parsing at.angle: %w", err)
 		}
 	}
@@ -148,34 +159,28 @@ func AtPosition(footprint *Node) (x, y, angle float64, err error) {
 // mutating only the two atoms' Raw text (Leading/Trailing are untouched,
 // so nothing else in the file's formatting shifts — see T-2). It returns
 // the previous raw text of both atoms so the caller can build an inverse.
-func SetPosition(footprint *Node, x, y float64) (prevX, prevY string, err error) {
-	at := footprint.Child("at")
-	if at == nil {
-		return "", "", fmt.Errorf("kicad: footprint has no (at ...) node")
+func SetPosition(footprint Node, x, y float64) (prevX, prevY string, err error) {
+	at, _, err := atArgs(footprint)
+	if err != nil {
+		return "", "", err
 	}
-	args := at.Children[1:]
-	if len(args) < 2 {
-		return "", "", fmt.Errorf("kicad: (at ...) node has too few arguments")
-	}
-	prevX, prevY = args[0].Raw, args[1].Raw
-	args[0].Raw = formatNumber(x)
-	args[1].Raw = formatNumber(y)
+	ax, ay := at.ChildAt(1), at.ChildAt(2)
+	prevX, prevY = ax.Raw(), ay.Raw()
+	ax.SetRaw(formatNumber(x))
+	ay.SetRaw(formatNumber(y))
 	return prevX, prevY, nil
 }
 
 // RestorePosition sets the (at ...) x/y atoms back to previously captured
 // raw text exactly (used by undo), rather than reformatting through
 // float64, so an undo is guaranteed to reproduce the prior bytes exactly.
-func RestorePosition(footprint *Node, prevX, prevY string) error {
-	at := footprint.Child("at")
-	if at == nil {
-		return fmt.Errorf("kicad: footprint has no (at ...) node")
+func RestorePosition(footprint Node, prevX, prevY string) error {
+	at, _, err := atArgs(footprint)
+	if err != nil {
+		return err
 	}
-	args := at.Children[1:]
-	if len(args) < 2 {
-		return fmt.Errorf("kicad: (at ...) node has too few arguments")
-	}
-	args[0].Raw, args[1].Raw = prevX, prevY
+	at.ChildAt(1).SetRaw(prevX)
+	at.ChildAt(2).SetRaw(prevY)
 	return nil
 }
 
@@ -185,24 +190,21 @@ func RestorePosition(footprint *Node, prevX, prevY string) error {
 // carrying three arguments, mirroring KiCad's own elision of a zero angle.
 // hadAngle reports whether a third argument already existed, so an inverse
 // can either restore its previous text or remove the appended one.
-func SetAngle(footprint *Node, angle float64) (prevRaw string, hadAngle bool, err error) {
-	at := footprint.Child("at")
-	if at == nil {
-		return "", false, fmt.Errorf("kicad: footprint has no (at ...) node")
+func SetAngle(footprint Node, angle float64) (prevRaw string, hadAngle bool, err error) {
+	at, nargs, err := atArgs(footprint)
+	if err != nil {
+		return "", false, err
 	}
-	args := at.Children[1:]
-	if len(args) < 2 {
-		return "", false, fmt.Errorf("kicad: (at ...) node has too few arguments")
-	}
-	if len(args) >= 3 {
-		prevRaw = args[2].Raw
-		args[2].Raw = formatNumber(angle)
+	if nargs >= 3 {
+		a := at.ChildAt(3)
+		prevRaw = a.Raw()
+		a.SetRaw(formatNumber(angle))
 		return prevRaw, true, nil
 	}
 	if angle == 0 {
 		return "", false, nil
 	}
-	at.Children = append(at.Children, &Node{Kind: KindAtom, Raw: formatNumber(angle), Leading: " "})
+	at.AppendChild(at.Doc().Atom(" ", formatNumber(angle)))
 	return "", false, nil
 }
 
@@ -210,20 +212,19 @@ func SetAngle(footprint *Node, angle float64) (prevRaw string, hadAngle bool, er
 // argument's previous raw text; otherwise it removes the third argument
 // SetAngle appended, returning the (at ...) node to exactly its prior
 // two-argument form.
-func RestoreAngle(footprint *Node, prevRaw string, hadAngle bool) error {
-	at := footprint.Child("at")
-	if at == nil {
-		return fmt.Errorf("kicad: footprint has no (at ...) node")
+func RestoreAngle(footprint Node, prevRaw string, hadAngle bool) error {
+	at, nargs, err := atArgs(footprint)
+	if err != nil {
+		return err
 	}
-	args := at.Children[1:]
 	switch {
 	case hadAngle:
-		if len(args) < 3 {
+		if nargs < 3 {
 			return fmt.Errorf("kicad: (at ...) node no longer has an angle argument")
 		}
-		args[2].Raw = prevRaw
-	case len(args) >= 3:
-		at.Children = at.Children[:len(at.Children)-1]
+		at.ChildAt(3).SetRaw(prevRaw)
+	case nargs >= 3:
+		at.TruncateChildren(at.NumChildren() - 1)
 	}
 	return nil
 }

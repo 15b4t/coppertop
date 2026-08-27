@@ -31,7 +31,7 @@ const (
 // which is what lets a single Undo/Redo stack pair work symmetrically in
 // both directions.
 type Command interface {
-	Apply(footprint *kicad.Node) (inverse Command, err error)
+	Apply(footprint kicad.Node) (inverse Command, err error)
 	ActionName() string
 }
 
@@ -44,7 +44,7 @@ type MoveCommand struct {
 func (c MoveCommand) ActionName() string { return ActionMoveComponent }
 
 // Apply implements Command.
-func (c MoveCommand) Apply(footprint *kicad.Node) (Command, error) {
+func (c MoveCommand) Apply(footprint kicad.Node) (Command, error) {
 	prevX, prevY, err := kicad.SetPosition(footprint, c.X, c.Y)
 	if err != nil {
 		return nil, err
@@ -61,13 +61,12 @@ type restorePositionCommand struct {
 
 func (c restorePositionCommand) ActionName() string { return ActionMoveComponent }
 
-func (c restorePositionCommand) Apply(footprint *kicad.Node) (Command, error) {
+func (c restorePositionCommand) Apply(footprint kicad.Node) (Command, error) {
 	at := footprint.Child("at")
-	if at == nil || len(at.Children) < 3 {
+	if at.IsNil() || at.NumChildren() < 3 {
 		return nil, errFootprintMissingAt
 	}
-	args := at.Children[1:]
-	curX, curY := args[0].Raw, args[1].Raw
+	curX, curY := at.ChildAt(1).Raw(), at.ChildAt(2).Raw()
 
 	if err := kicad.RestorePosition(footprint, c.prevX, c.prevY); err != nil {
 		return nil, err
@@ -84,7 +83,7 @@ type RotateCommand struct {
 func (c RotateCommand) ActionName() string { return ActionRotateComponent }
 
 // Apply implements Command.
-func (c RotateCommand) Apply(footprint *kicad.Node) (Command, error) {
+func (c RotateCommand) Apply(footprint kicad.Node) (Command, error) {
 	prevRaw, hadAngle, err := kicad.SetAngle(footprint, c.Angle)
 	if err != nil {
 		return nil, err
@@ -100,17 +99,15 @@ type restoreAngleCommand struct {
 
 func (c restoreAngleCommand) ActionName() string { return ActionRotateComponent }
 
-func (c restoreAngleCommand) Apply(footprint *kicad.Node) (Command, error) {
+func (c restoreAngleCommand) Apply(footprint kicad.Node) (Command, error) {
 	at := footprint.Child("at")
-	if at == nil || len(at.Children) < 3 {
+	if at.IsNil() || at.NumChildren() < 3 {
 		return nil, errFootprintMissingAt
 	}
-	args := at.Children[1:]
-
 	var curRaw string
-	curHad := len(args) >= 3
+	curHad := at.NumChildren()-1 >= 3
 	if curHad {
-		curRaw = args[2].Raw
+		curRaw = at.ChildAt(3).Raw()
 	}
 
 	if err := kicad.RestoreAngle(footprint, c.prevRaw, c.hadAngle); err != nil {
@@ -128,7 +125,7 @@ type FlipCommand struct{}
 func (c FlipCommand) ActionName() string { return ActionFlipComponent }
 
 // Apply implements Command.
-func (c FlipCommand) Apply(footprint *kicad.Node) (Command, error) {
+func (c FlipCommand) Apply(footprint kicad.Node) (Command, error) {
 	edits, err := kicad.Flip(footprint)
 	if err != nil {
 		return nil, err
@@ -148,6 +145,6 @@ type restoreFlipCommand struct {
 
 func (c restoreFlipCommand) ActionName() string { return ActionFlipComponent }
 
-func (c restoreFlipCommand) Apply(_ *kicad.Node) (Command, error) {
+func (c restoreFlipCommand) Apply(_ kicad.Node) (Command, error) {
 	return restoreFlipCommand{edits: kicad.RestoreFlipEdits(c.edits)}, nil
 }

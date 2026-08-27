@@ -73,7 +73,7 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 	if err != nil {
 		return err
 	}
-	node, err := lib.Instantiate(p.FootprintID)
+	node, err := lib.Instantiate(s.Doc, p.FootprintID)
 	if err != nil {
 		return ErrUnknownFootprint
 	}
@@ -81,12 +81,12 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 	stripLibraryOnlyFields(node)
 	setFootprintLayer(node, layer)
 
-	docStyle := kicad.DetectIdentityStyle(s.Doc.Root)
+	docStyle := kicad.DetectIdentityStyle(s.Doc.Root())
 	restyleSubElementIdentities(node)
-	insertAfterLayer(node, kicad.NewIdentityNode(docStyle, identity))
-	insertAfterLayer(node, kicad.NewAtNode(p.X, p.Y, p.Angle))
+	insertAfterLayer(node, s.Doc.NewIdentityNode(docStyle, identity))
+	insertAfterLayer(node, s.Doc.NewAtNode(p.X, p.Y, p.Angle))
 
-	kicad.AppendChild(s.Doc.Root, node)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -101,10 +101,10 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 // inside any footprint node), but present in the raw library file
 // footprintlib.Instantiate returns (its own doc comment flags this as a
 // wiring-step decision, not something it strips itself).
-func stripLibraryOnlyFields(footprint *kicad.Node) {
-	kept := footprint.Children[:0:0]
-	for _, c := range footprint.Children {
-		if c.Kind == kicad.KindList {
+func stripLibraryOnlyFields(footprint kicad.Node) {
+	var kept []kicad.Node
+	for c := range footprint.Children() {
+		if c.Kind() == kicad.KindList {
 			switch c.Head() {
 			case "version", "generator", "tedit":
 				continue
@@ -112,7 +112,7 @@ func stripLibraryOnlyFields(footprint *kicad.Node) {
 		}
 		kept = append(kept, c)
 	}
-	footprint.Children = kept
+	footprint.SetChildren(kept)
 }
 
 // setFootprintLayer overwrites the footprint's (layer ...) node's value in
@@ -121,16 +121,16 @@ func stripLibraryOnlyFields(footprint *kicad.Node) {
 // ((layer "F.Cu")), but this matches the same defensive convention
 // identityChild-adjacent code in this package already follows rather than
 // assuming.
-func setFootprintLayer(footprint *kicad.Node, layer string) {
+func setFootprintLayer(footprint kicad.Node, layer string) {
 	layerNode := footprint.Child("layer")
-	if layerNode == nil || len(layerNode.Children) < 2 {
+	if layerNode.IsNil() || layerNode.NumChildren() < 2 {
 		return
 	}
 	raw := layer
-	if isQuotedIdentityRaw(layerNode.Children[1].Raw) {
+	if isQuotedIdentityRaw(layerNode.ChildAt(1).Raw()) {
 		raw = `"` + layer + `"`
 	}
-	layerNode.Children[1] = &kicad.Node{Kind: kicad.KindAtom, Raw: raw, Leading: layerNode.Children[1].Leading}
+	layerNode.ChildAt(1).SetRaw(raw)
 }
 
 // insertAfterLayer inserts child immediately after the footprint's own
@@ -139,14 +139,14 @@ func setFootprintLayer(footprint *kicad.Node, layer string) {
 // "F.Cu") (tstamp ...) (at ...) ...)"). Falls back to appending at the end
 // if, somehow, no (layer ...) child exists (never observed in a real seed
 // file, but this function shouldn't panic if it did).
-func insertAfterLayer(footprint, child *kicad.Node) {
-	for i, c := range footprint.Children {
-		if c.Kind == kicad.KindList && c.Head() == "layer" {
+func insertAfterLayer(footprint, child kicad.Node) {
+	for i, c := range footprint.ChildrenIdx() {
+		if c.Kind() == kicad.KindList && c.Head() == "layer" {
 			kicad.InsertChildAt(footprint, child, i+1)
 			return
 		}
 	}
-	kicad.AppendChild(footprint, child)
+	footprint.AppendChild(child)
 }
 
 // restyleSubElementIdentities gives every (uuid ...)/(tstamp ...) node
@@ -156,17 +156,17 @@ func insertAfterLayer(footprint, child *kicad.Node) {
 // style onto every sub-element -- real library files mix both per node
 // (footprintlib's own doc comment), so a uniform document-wide style would
 // be a guess this project's culture doesn't make.
-func restyleSubElementIdentities(footprint *kicad.Node) {
+func restyleSubElementIdentities(footprint kicad.Node) {
 	for _, idNode := range footprintlib.IdentityNodes(footprint) {
-		if len(idNode.Children) < 2 {
+		if idNode.NumChildren() < 2 {
 			continue
 		}
 		newID := kicad.NewUUID()
 		raw := newID
-		if isQuotedIdentityRaw(idNode.Children[1].Raw) {
+		if isQuotedIdentityRaw(idNode.ChildAt(1).Raw()) {
 			raw = `"` + newID + `"`
 		}
-		idNode.Children[1] = &kicad.Node{Kind: kicad.KindAtom, Raw: raw, Leading: idNode.Children[1].Leading}
+		idNode.ChildAt(1).SetRaw(raw)
 	}
 }
 
@@ -180,18 +180,18 @@ func isQuotedIdentityRaw(raw string) bool {
 // the node's own (already library-qualified) name atom, position/angle via
 // the existing kicad.AtPosition, and layer via the same (layer ...) node
 // setFootprintLayer writes.
-func footprintFields(node *kicad.Node) (CreateFootprintParams, error) {
+func footprintFields(node kicad.Node) (CreateFootprintParams, error) {
 	x, y, angle, err := kicad.AtPosition(node)
 	if err != nil {
 		return CreateFootprintParams{}, err
 	}
 	footprintID := ""
-	if len(node.Children) >= 2 {
-		footprintID = strings.Trim(node.Children[1].Raw, `"`)
+	if node.NumChildren() >= 2 {
+		footprintID = strings.Trim(node.ChildAt(1).Raw(), `"`)
 	}
 	layer := "F.Cu"
-	if layerNode := node.Child("layer"); layerNode != nil && len(layerNode.Children) >= 2 {
-		layer = strings.Trim(layerNode.Children[1].Raw, `"`)
+	if layerNode := node.Child("layer"); !layerNode.IsNil() && layerNode.NumChildren() >= 2 {
+		layer = strings.Trim(layerNode.ChildAt(1).Raw(), `"`)
 	}
 	return CreateFootprintParams{FootprintID: footprintID, X: x, Y: y, Angle: angle, Layer: layer}, nil
 }

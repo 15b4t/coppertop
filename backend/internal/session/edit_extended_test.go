@@ -97,16 +97,16 @@ func TestEditObjectZoneClearance(t *testing.T) {
 	node := s.Index[id]
 	connectNode := node.Child("connect_pads")
 	clearanceNode := connectNode.Child("clearance")
-	if clearanceNode.Children[1].Raw != "0.3" {
-		t.Errorf("clearance raw = %q, want 0.3", clearanceNode.Children[1].Raw)
+	if clearanceNode.ChildAt(1).Raw() != "0.3" {
+		t.Errorf("clearance raw = %q, want 0.3", clearanceNode.ChildAt(1).Raw())
 	}
 
 	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
 	clearanceNode = node.Child("connect_pads").Child("clearance")
-	if clearanceNode.Children[1].Raw != "0.2" {
-		t.Errorf("after undo, clearance raw = %q, want 0.2", clearanceNode.Children[1].Raw)
+	if clearanceNode.ChildAt(1).Raw() != "0.2" {
+		t.Errorf("after undo, clearance raw = %q, want 0.2", clearanceNode.ChildAt(1).Raw())
 	}
 }
 
@@ -125,7 +125,7 @@ func TestEditObjectGrTextEscapesNewText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parsing: %v", err)
 	}
-	node, ok := kicad.BuildFullIndex(reparsed.Root)[id]
+	node, ok := kicad.BuildFullIndex(reparsed.Root())[id]
 	if !ok {
 		t.Fatal("text node not found after re-parse")
 	}

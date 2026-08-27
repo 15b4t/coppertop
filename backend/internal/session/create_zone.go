@@ -73,7 +73,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 		outline[i] = zonefill.Point{X: pt.X, Y: pt.Y}
 	}
 
-	obstacles := gatherZoneObstacles(s.Doc.Root, p.Layer, p.Net, p.Clearance, p.ConnectPadsSolid)
+	obstacles := gatherZoneObstacles(s.Doc.Root(), p.Layer, p.Net, p.Clearance, p.ConnectPadsSolid)
 
 	result, err := zonefill.Fill(zonefill.Input{
 		Layer:     p.Layer,
@@ -93,16 +93,16 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 		filledRings = append(filledRings, stitchKeyholes(region))
 	}
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root)
+	style := kicad.DetectIdentityStyle(s.Doc.Root())
 	kOutline := make([]kicad.ZonePoint, len(p.Outline))
 	for i, pt := range p.Outline {
 		kOutline[i] = kicad.ZonePoint{X: pt.X, Y: pt.Y}
 	}
-	node := kicad.NewZone(p.Net, p.NetName, p.Layer, identity, style, p.HatchEdge, p.Priority,
+	node := s.Doc.NewZone(p.Net, p.NetName, p.Layer, identity, style, p.HatchEdge, p.Priority,
 		p.ConnectPadsSolid, p.Clearance, p.MinThickness, p.ThermalGap, p.ThermalBridgeWidth,
 		kOutline, filledRings)
 
-	kicad.AppendChild(s.Doc.Root, node)
+	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
@@ -116,10 +116,10 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 // thermal-relief-excluded per connectPadsSolid, different-net objects as
 // ConnectNone -- see CreateZoneParams's doc comment for why pads aren't
 // included here.
-func gatherZoneObstacles(root *kicad.Node, layer string, zoneNet int, clearance float64, connectPadsSolid bool) []zonefill.Obstacle {
+func gatherZoneObstacles(root kicad.Node, layer string, zoneNet int, clearance float64, connectPadsSolid bool) []zonefill.Obstacle {
 	var obstacles []zonefill.Obstacle
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList {
 			continue
 		}
 		switch c.Head() {
@@ -225,66 +225,66 @@ func stitchOneHole(outer, hole zonefill.Ring) zonefill.Ring {
 // restores the exact existing node, filled_polygon included, verbatim);
 // this function's fields matter only for the redo-of-create path, which
 // does call CreateZone again.
-func zoneFields(node *kicad.Node) (CreateZoneParams, error) {
+func zoneFields(node kicad.Node) (CreateZoneParams, error) {
 	p := CreateZoneParams{}
-	if netNode := node.Child("net"); netNode != nil && len(netNode.Children) >= 2 {
-		if n, err := strconv.Atoi(netNode.Children[1].Raw); err == nil {
+	if netNode := node.Child("net"); !netNode.IsNil() && netNode.NumChildren() >= 2 {
+		if n, err := strconv.Atoi(netNode.ChildAt(1).Raw()); err == nil {
 			p.Net = n
 		}
 	}
-	if nameNode := node.Child("net_name"); nameNode != nil && len(nameNode.Children) >= 2 {
-		p.NetName = strings.Trim(nameNode.Children[1].Raw, `"`)
+	if nameNode := node.Child("net_name"); !nameNode.IsNil() && nameNode.NumChildren() >= 2 {
+		p.NetName = strings.Trim(nameNode.ChildAt(1).Raw(), `"`)
 	}
-	if layerNode := node.Child("layer"); layerNode != nil && len(layerNode.Children) >= 2 {
-		p.Layer = strings.Trim(layerNode.Children[1].Raw, `"`)
+	if layerNode := node.Child("layer"); !layerNode.IsNil() && layerNode.NumChildren() >= 2 {
+		p.Layer = strings.Trim(layerNode.ChildAt(1).Raw(), `"`)
 	}
-	if hatchNode := node.Child("hatch"); hatchNode != nil && len(hatchNode.Children) >= 3 {
-		if v, err := strconv.ParseFloat(hatchNode.Children[2].Raw, 64); err == nil {
+	if hatchNode := node.Child("hatch"); !hatchNode.IsNil() && hatchNode.NumChildren() >= 3 {
+		if v, err := strconv.ParseFloat(hatchNode.ChildAt(2).Raw(), 64); err == nil {
 			p.HatchEdge = v
 		}
 	}
-	if prioNode := node.Child("priority"); prioNode != nil && len(prioNode.Children) >= 2 {
-		if v, err := strconv.Atoi(prioNode.Children[1].Raw); err == nil {
+	if prioNode := node.Child("priority"); !prioNode.IsNil() && prioNode.NumChildren() >= 2 {
+		if v, err := strconv.Atoi(prioNode.ChildAt(1).Raw()); err == nil {
 			p.Priority = v
 		}
 	}
-	if connectNode := node.Child("connect_pads"); connectNode != nil {
-		for _, c := range connectNode.Children[1:] {
-			if c.Kind == kicad.KindAtom && c.Raw == "yes" {
+	if connectNode := node.Child("connect_pads"); !connectNode.IsNil() {
+		for c := range connectNode.ChildrenFrom(1) {
+			if c.Kind() == kicad.KindAtom && c.Raw() == "yes" {
 				p.ConnectPadsSolid = true
 			}
 		}
-		if clearanceNode := connectNode.Child("clearance"); clearanceNode != nil && len(clearanceNode.Children) >= 2 {
-			if v, err := strconv.ParseFloat(clearanceNode.Children[1].Raw, 64); err == nil {
+		if clearanceNode := connectNode.Child("clearance"); !clearanceNode.IsNil() && clearanceNode.NumChildren() >= 2 {
+			if v, err := strconv.ParseFloat(clearanceNode.ChildAt(1).Raw(), 64); err == nil {
 				p.Clearance = v
 			}
 		}
 	}
-	if minThickNode := node.Child("min_thickness"); minThickNode != nil && len(minThickNode.Children) >= 2 {
-		if v, err := strconv.ParseFloat(minThickNode.Children[1].Raw, 64); err == nil {
+	if minThickNode := node.Child("min_thickness"); !minThickNode.IsNil() && minThickNode.NumChildren() >= 2 {
+		if v, err := strconv.ParseFloat(minThickNode.ChildAt(1).Raw(), 64); err == nil {
 			p.MinThickness = v
 		}
 	}
-	if fillNode := node.Child("fill"); fillNode != nil {
-		if gapNode := fillNode.Child("thermal_gap"); gapNode != nil && len(gapNode.Children) >= 2 {
-			if v, err := strconv.ParseFloat(gapNode.Children[1].Raw, 64); err == nil {
+	if fillNode := node.Child("fill"); !fillNode.IsNil() {
+		if gapNode := fillNode.Child("thermal_gap"); !gapNode.IsNil() && gapNode.NumChildren() >= 2 {
+			if v, err := strconv.ParseFloat(gapNode.ChildAt(1).Raw(), 64); err == nil {
 				p.ThermalGap = v
 			}
 		}
-		if bridgeNode := fillNode.Child("thermal_bridge_width"); bridgeNode != nil && len(bridgeNode.Children) >= 2 {
-			if v, err := strconv.ParseFloat(bridgeNode.Children[1].Raw, 64); err == nil {
+		if bridgeNode := fillNode.Child("thermal_bridge_width"); !bridgeNode.IsNil() && bridgeNode.NumChildren() >= 2 {
+			if v, err := strconv.ParseFloat(bridgeNode.ChildAt(1).Raw(), 64); err == nil {
 				p.ThermalBridgeWidth = v
 			}
 		}
 	}
-	if polyNode := node.Child("polygon"); polyNode != nil {
-		if pts := polyNode.Child("pts"); pts != nil {
-			for _, xy := range pts.Children {
-				if xy.Kind != kicad.KindList || xy.Head() != "xy" || len(xy.Children) < 3 {
+	if polyNode := node.Child("polygon"); !polyNode.IsNil() {
+		if pts := polyNode.Child("pts"); !pts.IsNil() {
+			for xy := range pts.Children() {
+				if xy.Kind() != kicad.KindList || xy.Head() != "xy" || xy.NumChildren() < 3 {
 					continue
 				}
-				x, errX := strconv.ParseFloat(xy.Children[1].Raw, 64)
-				y, errY := strconv.ParseFloat(xy.Children[2].Raw, 64)
+				x, errX := strconv.ParseFloat(xy.ChildAt(1).Raw(), 64)
+				y, errY := strconv.ParseFloat(xy.ChildAt(2).Raw(), 64)
 				if errX == nil && errY == nil {
 					p.Outline = append(p.Outline, ZonePoint{X: x, Y: y})
 				}

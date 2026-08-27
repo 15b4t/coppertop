@@ -126,13 +126,13 @@ func TestCreateTextEscapesAndRoundTripsSpecialCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parsing serialized document: %v", err)
 	}
-	var found *kicad.Node
-	for _, c := range reparsed.Root.Children {
-		if c.Kind == kicad.KindList && c.Head() == "gr_text" {
+	var found kicad.Node
+	for c := range reparsed.Root().Children() {
+		if c.Kind() == kicad.KindList && c.Head() == "gr_text" {
 			found = c
 		}
 	}
-	if found == nil {
+	if found.IsNil() {
 		t.Fatal("no gr_text found after re-parse")
 	}
 	text, _, _, _, _, _, _, err := kicad.TextFields(found)

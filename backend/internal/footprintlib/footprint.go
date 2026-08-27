@@ -47,7 +47,7 @@ type Footprint struct {
 	// root is the parsed (footprint ...) subtree exactly as read from the
 	// library file. Never mutated in place -- Instantiate always returns a
 	// deep clone -- so every Footprint in a Library is safe to share.
-	root *kicad.Node
+	root kicad.Node
 }
 
 // parseFootprintFile parses one .kicad_mod file's content and extracts its
@@ -61,12 +61,12 @@ func parseFootprintFile(filePath, src string) (*Footprint, error) {
 	if err != nil {
 		return nil, fmt.Errorf("footprintlib: %s: %w", filePath, err)
 	}
-	root := doc.Root
-	if len(root.Children) < 2 || root.Children[1].Kind != kicad.KindAtom {
+	root := doc.Root()
+	if root.NumChildren() < 2 || root.ChildAt(1).Kind() != kicad.KindAtom {
 		return nil, fmt.Errorf("footprintlib: %s: footprint node missing its name argument", filePath)
 	}
 
-	name := kicad.AtomValue(root.Children[1])
+	name := kicad.AtomValue(root.ChildAt(1))
 	libDir := path.Base(path.Dir(filePath))
 	library := strings.TrimSuffix(libDir, ".pretty")
 
@@ -78,21 +78,21 @@ func parseFootprintFile(filePath, src string) (*Footprint, error) {
 		root:       root,
 	}
 
-	if d := root.Child("descr"); d != nil && len(d.Children) >= 2 {
-		fp.Description = kicad.AtomValue(d.Children[1])
+	if d := root.Child("descr"); !d.IsNil() && d.NumChildren() >= 2 {
+		fp.Description = kicad.AtomValue(d.ChildAt(1))
 	}
-	if t := root.Child("tags"); t != nil && len(t.Children) >= 2 {
-		fp.Tags = strings.Fields(kicad.AtomValue(t.Children[1]))
+	if t := root.Child("tags"); !t.IsNil() && t.NumChildren() >= 2 {
+		fp.Tags = strings.Fields(kicad.AtomValue(t.ChildAt(1)))
 	}
-	if a := root.Child("attr"); a != nil {
-		for _, c := range a.Children[1:] {
-			if c.Kind == kicad.KindAtom {
+	if a := root.Child("attr"); !a.IsNil() {
+		for c := range a.ChildrenFrom(1) {
+			if c.Kind() == kicad.KindAtom {
 				fp.Attrs = append(fp.Attrs, kicad.AtomValue(c))
 			}
 		}
 	}
-	for _, c := range root.Children {
-		if c.Kind == kicad.KindList && c.Head() == "pad" {
+	for c := range root.Children() {
+		if c.Kind() == kicad.KindList && c.Head() == "pad" {
 			fp.PadCount++
 		}
 	}

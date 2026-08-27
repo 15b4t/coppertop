@@ -135,11 +135,11 @@ func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.
 }
 
 func sourceMeta(doc *kicad.Document) (kicadVersion, generator string) {
-	if v := doc.Root.Child("version"); v != nil && len(v.Children) >= 2 {
-		kicadVersion = v.Children[1].Raw
+	if v := doc.Root().Child("version"); !v.IsNil() && v.NumChildren() >= 2 {
+		kicadVersion = v.ChildAt(1).Raw()
 	}
-	if g := doc.Root.Child("generator"); g != nil && len(g.Children) >= 2 {
-		generator = kicad.AtomValue(g.Children[1])
+	if g := doc.Root().Child("generator"); !g.IsNil() && g.NumChildren() >= 2 {
+		generator = kicad.AtomValue(g.ChildAt(1))
 	}
 	return kicadVersion, generator
 }

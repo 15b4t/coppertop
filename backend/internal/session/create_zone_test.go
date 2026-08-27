@@ -43,7 +43,7 @@ func TestCreateZoneAssignsIdentityAndIndexesIt(t *testing.T) {
 	if node.Head() != "zone" {
 		t.Errorf("indexed node Head() = %q, want zone", node.Head())
 	}
-	if node.Child("filled_polygon") == nil {
+	if node.Child("filled_polygon").IsNil() {
 		t.Error("created zone has no filled_polygon -- fill did not run or produced nothing")
 	}
 }
@@ -67,11 +67,11 @@ func TestCreateZoneClearsRealViaObstacle(t *testing.T) {
 
 	node := s.Index[id]
 	fp := node.Child("filled_polygon")
-	if fp == nil {
+	if fp.IsNil() {
 		t.Fatal("no filled_polygon")
 	}
 	pts := fp.Child("pts")
-	if pts == nil {
+	if pts.IsNil() {
 		t.Fatal("filled_polygon has no pts")
 	}
 	// A rectangle with one real via hole stitched in via a keyhole slit has
@@ -79,8 +79,8 @@ func TestCreateZoneClearsRealViaObstacle(t *testing.T) {
 	// points + however many the via's clearance circle tessellates to,
 	// visited twice each at the slit) -- a cheap, real structural signal
 	// that a hole was actually cut, not just a copy of the outline.
-	if len(pts.Children) <= len(squareOutline()) {
-		t.Errorf("filled_polygon has %d points, want more than the %d-point outline (expected a stitched via hole)", len(pts.Children), len(squareOutline()))
+	if pts.NumChildren() <= len(squareOutline()) {
+		t.Errorf("filled_polygon has %d points, want more than the %d-point outline (expected a stitched via hole)", pts.NumChildren(), len(squareOutline()))
 	}
 }
 
@@ -152,19 +152,19 @@ func TestCreateZoneUndoThenRedoRestoresIt(t *testing.T) {
 	// confirm the real settings (not zeroed defaults) survived the round
 	// trip through the node, not just net/layer/outline.
 	connectNode := node.Child("connect_pads")
-	if connectNode == nil {
+	if connectNode.IsNil() {
 		t.Fatal("redone zone has no connect_pads node")
 	}
 	hasYes := false
-	for _, c := range connectNode.Children[1:] {
-		if c.Kind == kicad.KindAtom && c.Raw == "yes" {
+	for c := range connectNode.ChildrenFrom(1) {
+		if c.Kind() == kicad.KindAtom && c.Raw() == "yes" {
 			hasYes = true
 		}
 	}
 	if !hasYes {
 		t.Error("redone zone lost ConnectPadsSolid=true (connect_pads has no \"yes\")")
 	}
-	if prioNode := node.Child("priority"); prioNode == nil || prioNode.Children[1].Raw != "3" {
+	if prioNode := node.Child("priority"); prioNode.IsNil() || prioNode.ChildAt(1).Raw() != "3" {
 		t.Error("redone zone lost its priority=3")
 	}
 }

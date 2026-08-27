@@ -35,11 +35,11 @@ func TestCorpusVersionsAreAllowlisted(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: Parse: %v", e.Name(), err)
 		}
-		versionNode := doc.Root.Child("version")
-		if versionNode == nil || len(versionNode.Children) < 2 {
+		versionNode := doc.Root().Child("version")
+		if versionNode.IsNil() || versionNode.NumChildren() < 2 {
 			t.Fatalf("%s: no (version ...) node", e.Name())
 		}
-		version := versionNode.Children[1].Raw
+		version := versionNode.ChildAt(1).Raw()
 		if !IsSupportedVersion(version) {
 			t.Errorf("%s: version %q is not on the allowlist", e.Name(), version)
 		}

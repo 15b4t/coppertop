@@ -29,14 +29,14 @@ const flipTestBoard = `(kicad_pcb
   )
 )`
 
-func mustParseFlipBoard(t *testing.T) (*Document, *Node) {
+func mustParseFlipBoard(t *testing.T) (*Document, Node) {
 	t.Helper()
 	doc, err := Parse(context.Background(), flipTestBoard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fp := BuildIndex(doc.Root)["11111111-1111-1111-1111-111111111111"]
-	if fp == nil {
+	fp := BuildIndex(doc.Root())["11111111-1111-1111-1111-111111111111"]
+	if fp.IsNil() {
 		t.Fatal("test footprint not found by uuid")
 	}
 	return doc, fp
@@ -57,8 +57,8 @@ func TestFlipFootprintPositionUnchangedAngleTransformed(t *testing.T) {
 	if angle != 150 { // 180 - 30
 		t.Errorf("angle = %v, want 150 (180 - 30)", angle)
 	}
-	if l := fp.Child("layer"); AtomValue(l.Children[1]) != "B.Cu" {
-		t.Errorf("layer = %q, want B.Cu", AtomValue(l.Children[1]))
+	if l := fp.Child("layer"); AtomValue(l.ChildAt(1)) != "B.Cu" {
+		t.Errorf("layer = %q, want B.Cu", AtomValue(l.ChildAt(1)))
 	}
 }
 
@@ -68,13 +68,13 @@ func TestFlipPadNegatesYAndAngleSwapsLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var pad1 *Node
-	for _, c := range fp.Children {
-		if c.Kind == KindList && c.Head() == "pad" && AtomValue(c.Children[1]) == "1" {
+	var pad1 Node
+	for c := range fp.Children() {
+		if c.Kind() == KindList && c.Head() == "pad" && AtomValue(c.ChildAt(1)) == "1" {
 			pad1 = c
 		}
 	}
-	if pad1 == nil {
+	if pad1.IsNil() {
 		t.Fatal("pad 1 not found")
 	}
 	x, y, angle, err := AtPosition(pad1)
@@ -88,7 +88,7 @@ func TestFlipPadNegatesYAndAngleSwapsLayers(t *testing.T) {
 		t.Errorf("pad 1 angle = %v, want -45", angle)
 	}
 	layers := pad1.Child("layers")
-	got := []string{AtomValue(layers.Children[1]), AtomValue(layers.Children[2]), AtomValue(layers.Children[3])}
+	got := []string{AtomValue(layers.ChildAt(1)), AtomValue(layers.ChildAt(2)), AtomValue(layers.ChildAt(3))}
 	want := []string{"B.Cu", "B.Paste", "B.Mask"}
 	for i := range want {
 		if got[i] != want[i] {
@@ -102,18 +102,18 @@ func TestFlipPadWithNoAngleStaysZero(t *testing.T) {
 	if _, err := Flip(fp); err != nil {
 		t.Fatal(err)
 	}
-	var pad2 *Node
-	for _, c := range fp.Children {
-		if c.Kind == KindList && c.Head() == "pad" && AtomValue(c.Children[1]) == "2" {
+	var pad2 Node
+	for c := range fp.Children() {
+		if c.Kind() == KindList && c.Head() == "pad" && AtomValue(c.ChildAt(1)) == "2" {
 			pad2 = c
 		}
 	}
-	if pad2 == nil {
+	if pad2.IsNil() {
 		t.Fatal("pad 2 not found")
 	}
 	at := pad2.Child("at")
-	if len(at.Children) >= 4 {
-		t.Errorf("pad 2 (at ...) gained a 3rd argument for a zero angle: %v", at.Children)
+	if at.NumChildren() >= 4 {
+		t.Errorf("pad 2 (at ...) gained a 3rd argument for a zero angle: %s", SerializeNode(at))
 	}
 }
 
@@ -124,25 +124,27 @@ func TestFlipSilkAndCourtyardGeometry(t *testing.T) {
 	}
 
 	line := fp.Child("fp_line")
-	if start := line.Child("start"); AtomValue(start.Children[2]) != "1" {
-		t.Errorf("fp_line start.y = %q, want 1 (negated from -1)", AtomValue(start.Children[2]))
+	if start := line.Child("start"); AtomValue(start.ChildAt(2)) != "1" {
+		t.Errorf("fp_line start.y = %q, want 1 (negated from -1)", AtomValue(start.ChildAt(2)))
 	}
-	if l := line.Child("layer"); AtomValue(l.Children[1]) != "B.SilkS" {
-		t.Errorf("fp_line layer = %q, want B.SilkS", AtomValue(l.Children[1]))
+	if l := line.Child("layer"); AtomValue(l.ChildAt(1)) != "B.SilkS" {
+		t.Errorf("fp_line layer = %q, want B.SilkS", AtomValue(l.ChildAt(1)))
 	}
 
 	circle := fp.Child("fp_circle")
-	if center := circle.Child("center"); AtomValue(center.Children[2]) != "0" {
-		t.Errorf("fp_circle center.y = %q, want 0", AtomValue(center.Children[2]))
+	if center := circle.Child("center"); AtomValue(center.ChildAt(2)) != "0" {
+		t.Errorf("fp_circle center.y = %q, want 0", AtomValue(center.ChildAt(2)))
 	}
 
 	poly := fp.Child("fp_poly")
-	pts := poly.Child("pts").Children[1:] // Children[0] is the "pts" head atom, not a point
-	if AtomValue(pts[2].Children[2]) != "-1" {
-		t.Errorf("fp_poly 3rd point y = %q, want -1 (negated from 1)", AtomValue(pts[2].Children[2]))
+	// ChildAt(0) is the "pts" head atom, not a point, so the 3rd point is
+	// ChildAt(3).
+	third := poly.Child("pts").ChildAt(3)
+	if AtomValue(third.ChildAt(2)) != "-1" {
+		t.Errorf("fp_poly 3rd point y = %q, want -1 (negated from 1)", AtomValue(third.ChildAt(2)))
 	}
-	if l := poly.Child("layer"); AtomValue(l.Children[1]) != "B.CrtYd" {
-		t.Errorf("fp_poly layer = %q, want B.CrtYd", AtomValue(l.Children[1]))
+	if l := poly.Child("layer"); AtomValue(l.ChildAt(1)) != "B.CrtYd" {
+		t.Errorf("fp_poly layer = %q, want B.CrtYd", AtomValue(l.ChildAt(1)))
 	}
 }
 
@@ -152,9 +154,9 @@ func TestFlipTextUsesOneEightyMinusAngleConvention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var refProp *Node
-	for _, c := range fp.Children {
-		if c.Kind == KindList && c.Head() == "property" && AtomValue(c.Children[1]) == "Reference" {
+	var refProp Node
+	for c := range fp.Children() {
+		if c.Kind() == KindList && c.Head() == "property" && AtomValue(c.ChildAt(1)) == "Reference" {
 			refProp = c
 		}
 	}
@@ -168,8 +170,8 @@ func TestFlipTextUsesOneEightyMinusAngleConvention(t *testing.T) {
 	if angle != 165 { // 180 - 15
 		t.Errorf("Reference angle = %v, want 165 (180 - 15)", angle)
 	}
-	if l := refProp.Child("layer"); AtomValue(l.Children[1]) != "B.SilkS" {
-		t.Errorf("Reference layer = %q, want B.SilkS", AtomValue(l.Children[1]))
+	if l := refProp.Child("layer"); AtomValue(l.ChildAt(1)) != "B.SilkS" {
+		t.Errorf("Reference layer = %q, want B.SilkS", AtomValue(l.ChildAt(1)))
 	}
 }
 
@@ -214,8 +216,8 @@ func TestFlipTwiceReturnsToOriginalNumbers(t *testing.T) {
 	if x != 10 || y != 20 || angle != 30 {
 		t.Errorf("double flip = (%v, %v, %v), want original (10, 20, 30)", x, y, angle)
 	}
-	if l := fp.Child("layer"); AtomValue(l.Children[1]) != "F.Cu" {
-		t.Errorf("layer after double flip = %q, want F.Cu", AtomValue(l.Children[1]))
+	if l := fp.Child("layer"); AtomValue(l.ChildAt(1)) != "F.Cu" {
+		t.Errorf("layer after double flip = %q, want F.Cu", AtomValue(l.ChildAt(1)))
 	}
 }
 
@@ -236,7 +238,7 @@ func TestFlipRealCorpusFootprintsDoesNotError(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			idx := BuildIndex(doc.Root)
+			idx := BuildIndex(doc.Root())
 
 			tested := 0
 			for uuid, fp := range idx {
@@ -268,7 +270,7 @@ func TestFlipRealCorpusFootprintsDoesNotError(t *testing.T) {
 // comment), so a node's isolated serialization is byte-identical to its
 // span within the whole document -- no offset bookkeeping needed to compare
 // "this one node, before vs after" from the outside.
-func serializeNode(n *Node) string {
+func serializeNode(n Node) string {
 	var b strings.Builder
 	writeNode(&b, n)
 	return b.String()
@@ -298,12 +300,12 @@ func TestFlipDiffScopedToFootprintSubtree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			idx := BuildIndex(doc.Root)
+			idx := BuildIndex(doc.Root())
 
 			tested := 0
 			for targetUUID, fp := range idx {
-				before := make([]string, len(doc.Root.Children))
-				for i, c := range doc.Root.Children {
+				before := make([]string, doc.Root().NumChildren())
+				for i, c := range doc.Root().ChildrenIdx() {
 					before[i] = serializeNode(c)
 				}
 
@@ -312,7 +314,7 @@ func TestFlipDiffScopedToFootprintSubtree(t *testing.T) {
 					t.Fatalf("Flip(%s): %v", targetUUID, err)
 				}
 
-				for i, c := range doc.Root.Children {
+				for i, c := range doc.Root().ChildrenIdx() {
 					after := serializeNode(c)
 					if c == fp {
 						if after == before[i] {

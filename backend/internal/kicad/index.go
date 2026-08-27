@@ -6,7 +6,7 @@ import "strings"
 // Built once during ingest so mutation lookup is O(1); ref is never used as
 // a key, since reference designators are not unique (REF**, duplicates are
 // legal).
-type Index map[string]*Node
+type Index map[string]Node
 
 // BuildIndex walks root (a parsed kicad_pcb list) and indexes every
 // footprint by its identity value. Built once during ingest so mutation
@@ -16,10 +16,10 @@ type Index map[string]*Node
 // code (e.g. Flip's own corpus tests) assumes every entry in this index is
 // one. Phase 2's broader object lifecycle protocol (architecture Δ1), which
 // needs to reach segment/via/etc. by UUID too, uses BuildFullIndex instead.
-func BuildIndex(root *Node) Index {
+func BuildIndex(root Node) Index {
 	idx := make(Index)
-	for _, c := range root.Children {
-		if c.Kind != KindList || c.Head() != "footprint" {
+	for c := range root.Children() {
+		if c.Kind() != KindList || c.Head() != "footprint" {
 			continue
 		}
 		if id := NodeIdentity(c); id != "" {
@@ -58,10 +58,10 @@ var fullyIndexedTopLevelKinds = map[string]bool{
 // their target is actually a footprint before proceeding (a via has its own
 // (at ...) node too, so without that check a MOVE_COMPONENT sent against a
 // via's UUID would silently succeed at the wrong semantic).
-func BuildFullIndex(root *Node) Index {
+func BuildFullIndex(root Node) Index {
 	idx := make(Index)
-	for _, c := range root.Children {
-		if c.Kind != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
+	for c := range root.Children() {
+		if c.Kind() != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
 			continue
 		}
 		if id := NodeIdentity(c); id != "" {
@@ -75,21 +75,21 @@ func BuildFullIndex(root *Node) Index {
 // (tstamp ...) child), or "" if it has neither. Generalizes FootprintUUID's
 // original uuid/tstamp fallback to any indexed node type, since segment and
 // via nodes use the identical convention.
-func NodeIdentity(n *Node) string {
+func NodeIdentity(n Node) string {
 	idNode := n.Child("uuid")
-	if idNode == nil {
+	if idNode.IsNil() {
 		idNode = n.Child("tstamp")
 	}
-	if idNode == nil || len(idNode.Children) < 2 {
+	if idNode.IsNil() || idNode.NumChildren() < 2 {
 		return ""
 	}
-	return atomValue(idNode.Children[1])
+	return atomValue(idNode.ChildAt(1))
 }
 
 // FootprintUUID returns a single footprint node's identity value, or "" if
 // it has none. Kept as its own name (internal/view reads it specifically
 // for footprint metadata) but is now just NodeIdentity under the hood.
-func FootprintUUID(footprint *Node) string {
+func FootprintUUID(footprint Node) string {
 	return NodeIdentity(footprint)
 }
 
@@ -102,15 +102,15 @@ func FootprintUUID(footprint *Node) string {
 // like "smd" appear. Neither corpus file ever writes (locked no) -- KiCad
 // omits the attribute entirely for an unlocked footprint -- so any form
 // found is treated as locked.
-func FootprintLocked(footprint *Node) bool {
-	if l := footprint.Child("locked"); l != nil {
-		if len(l.Children) < 2 {
+func FootprintLocked(footprint Node) bool {
+	if l := footprint.Child("locked"); !l.IsNil() {
+		if l.NumChildren() < 2 {
 			return true // (locked) with no value: presence alone means locked
 		}
-		return atomValue(l.Children[1]) != "no"
+		return atomValue(l.ChildAt(1)) != "no"
 	}
-	for _, c := range footprint.Children {
-		if c.Kind == KindAtom && c.Raw == "locked" {
+	for c := range footprint.Children() {
+		if c.Kind() == KindAtom && c.Raw() == "locked" {
 			return true
 		}
 	}
@@ -122,15 +122,15 @@ func FootprintLocked(footprint *Node) bool {
 // is the exported form of atomValue, for other packages (e.g. internal/view)
 // that need to read a value like (layer "F.Cu") without caring whether the
 // source quoted it.
-func AtomValue(n *Node) string { return atomValue(n) }
+func AtomValue(n Node) string { return atomValue(n) }
 
 // atomValue returns an atom's semantic text: quotes and backslash escapes
 // stripped for a quoted atom, the raw text unchanged for a bare atom. This
 // project doesn't yet know whether the corpus writes (uuid ...) as a quoted
-// string or a bare token, so both are handled; kept separate from Node.Raw
+// string or a bare token, so both are handled; kept separate from Node.Raw()
 // because Raw must stay the exact source text for byte-exact round-trip.
-func atomValue(n *Node) string {
-	raw := n.Raw
+func atomValue(n Node) string {
+	raw := n.Raw()
 	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
 		return raw
 	}

@@ -65,12 +65,12 @@ func TestHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := doc.Root.Head(); got != "kicad_pcb" {
+	if got := doc.Root().Head(); got != "kicad_pcb" {
 		t.Errorf("Head() = %q, want kicad_pcb", got)
 	}
 	// Children[0] is the head atom ("kicad_pcb") itself; the "(at ...)"
 	// list is the next child.
-	at := doc.Root.Children[1]
+	at := doc.Root().ChildAt(1)
 	if got := at.Head(); got != "at" {
 		t.Errorf("Head() = %q, want at", got)
 	}

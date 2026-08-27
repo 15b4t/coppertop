@@ -7,23 +7,41 @@ import "strings"
 // Trailing already hold the real inter-token formatting (see Node's doc
 // comment) rather than a reconstruction of it.
 func Serialize(doc *Document) string {
+	if doc == nil {
+		return ""
+	}
 	var b strings.Builder
-	writeNode(&b, doc.Root)
-	b.WriteString(doc.Trailing)
+	b.Grow(len(doc.src) + 64)
+	writeNode(&b, doc.Root())
+	b.WriteString(doc.Trailing())
 	return b.String()
 }
 
-func writeNode(b *strings.Builder, n *Node) {
-	b.WriteString(n.Leading)
-	switch n.Kind {
-	case KindAtom:
-		b.WriteString(n.Raw)
-	case KindList:
-		b.WriteByte('(')
-		for _, c := range n.Children {
-			writeNode(b, c)
-		}
-		b.WriteString(n.Trailing)
-		b.WriteByte(')')
+// SerializeNode writes a single node's subtree back to source text, without
+// the document's post-root trailing bytes. Used to report or diff one
+// object (a created segment, a library footprint) in isolation.
+func SerializeNode(n Node) string {
+	if n.IsNil() {
+		return ""
 	}
+	var b strings.Builder
+	writeNode(&b, n)
+	return b.String()
+}
+
+func writeNode(b *strings.Builder, n Node) {
+	if n.IsNil() {
+		return
+	}
+	b.WriteString(n.Leading())
+	if n.Kind() == KindAtom {
+		b.WriteString(n.Raw())
+		return
+	}
+	b.WriteByte('(')
+	for c := range n.Children() {
+		writeNode(b, c)
+	}
+	b.WriteString(n.Trailing())
+	b.WriteByte(')')
 }

@@ -41,7 +41,7 @@ import (
 // anyway (Obstacle.Clearance is a caller-supplied field precisely so the
 // wiring step, which does have access to that data, can resolve it).
 
-func mustParseCorpus(t *testing.T) *kicad.Node {
+func mustParseCorpus(t *testing.T) kicad.Node {
 	t.Helper()
 	data, err := os.ReadFile("../../testdata/boards/medium.kicad_pcb")
 	if err != nil {
@@ -53,65 +53,65 @@ func mustParseCorpus(t *testing.T) *kicad.Node {
 	if err != nil {
 		t.Fatalf("parsing corpus file: %v", err)
 	}
-	return doc.Root
+	return doc.Root()
 }
 
 // findZone returns the first (zone ...) child of root whose net_name and
 // layer match, or nil.
-func findZone(root *kicad.Node, netName, layer string) *kicad.Node {
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "zone" {
+func findZone(root kicad.Node, netName, layer string) kicad.Node {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "zone" {
 			continue
 		}
 		nn := c.Child("net_name")
 		ly := c.Child("layer")
-		if nn == nil || ly == nil || len(nn.Children) < 2 || len(ly.Children) < 2 {
+		if nn.IsNil() || ly.IsNil() || nn.NumChildren() < 2 || ly.NumChildren() < 2 {
 			continue
 		}
-		if kicad.AtomValue(nn.Children[1]) == netName && kicad.AtomValue(ly.Children[1]) == layer {
+		if kicad.AtomValue(nn.ChildAt(1)) == netName && kicad.AtomValue(ly.ChildAt(1)) == layer {
 			return c
 		}
 	}
-	return nil
+	return kicad.Node{}
 }
 
 // allZones returns every (zone ...) top-level child of root.
-func allZones(root *kicad.Node) []*kicad.Node {
-	var out []*kicad.Node
-	for _, c := range root.Children {
-		if c.Kind == kicad.KindList && c.Head() == "zone" {
+func allZones(root kicad.Node) []kicad.Node {
+	var out []kicad.Node
+	for c := range root.Children() {
+		if c.Kind() == kicad.KindList && c.Head() == "zone" {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-func mustFloat(t *testing.T, n *kicad.Node) float64 {
+func mustFloat(t *testing.T, n kicad.Node) float64 {
 	t.Helper()
 	f, err := strconv.ParseFloat(kicad.AtomValue(n), 64)
 	if err != nil {
-		t.Fatalf("parsing float from %q: %v", n.Raw, err)
+		t.Fatalf("parsing float from %q: %v", n.Raw(), err)
 	}
 	return f
 }
 
 // zoneOutline reads a zone's (polygon (pts (xy x y) ...)) into a Ring.
-func zoneOutline(t *testing.T, zone *kicad.Node) Ring {
+func zoneOutline(t *testing.T, zone kicad.Node) Ring {
 	t.Helper()
 	poly := zone.Child("polygon")
-	if poly == nil {
+	if poly.IsNil() {
 		t.Fatal("zone has no (polygon ...) node")
 	}
 	pts := poly.Child("pts")
-	if pts == nil {
+	if pts.IsNil() {
 		t.Fatal("zone's polygon has no (pts ...) node")
 	}
 	var ring Ring
-	for _, c := range pts.Children {
-		if c.Kind != kicad.KindList || c.Head() != "xy" || len(c.Children) < 3 {
+	for c := range pts.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "xy" || c.NumChildren() < 3 {
 			continue
 		}
-		ring = append(ring, Point{X: mustFloat(t, c.Children[1]), Y: mustFloat(t, c.Children[2])})
+		ring = append(ring, Point{X: mustFloat(t, c.ChildAt(1)), Y: mustFloat(t, c.ChildAt(2))})
 	}
 	if len(ring) < 3 {
 		t.Fatalf("zone outline has %d points, want >= 3", len(ring))
@@ -121,23 +121,23 @@ func zoneOutline(t *testing.T, zone *kicad.Node) Ring {
 
 // filledPolygonRings reads every (filled_polygon (layer L) (pts ...)) child
 // of a zone into a Ring, regardless of layer.
-func filledPolygonRings(t *testing.T, zone *kicad.Node) []Ring {
+func filledPolygonRings(t *testing.T, zone kicad.Node) []Ring {
 	t.Helper()
 	var rings []Ring
-	for _, c := range zone.Children {
-		if c.Kind != kicad.KindList || c.Head() != "filled_polygon" {
+	for c := range zone.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "filled_polygon" {
 			continue
 		}
 		pts := c.Child("pts")
-		if pts == nil {
+		if pts.IsNil() {
 			continue
 		}
 		var ring Ring
-		for _, xy := range pts.Children {
-			if xy.Kind != kicad.KindList || xy.Head() != "xy" || len(xy.Children) < 3 {
+		for xy := range pts.Children() {
+			if xy.Kind() != kicad.KindList || xy.Head() != "xy" || xy.NumChildren() < 3 {
 				continue
 			}
-			ring = append(ring, Point{X: mustFloat(t, xy.Children[1]), Y: mustFloat(t, xy.Children[2])})
+			ring = append(ring, Point{X: mustFloat(t, xy.ChildAt(1)), Y: mustFloat(t, xy.ChildAt(2))})
 		}
 		if len(ring) >= 3 {
 			rings = append(rings, ring)
@@ -150,17 +150,17 @@ func filledPolygonRings(t *testing.T, zone *kicad.Node) []Ring {
 // value -- the real, file-sourced clearance value this package's
 // synthetic obstacle in TestFillAgainstRealVCCDDRZone below uses, rather
 // than an invented number.
-func connectPadsClearance(t *testing.T, zone *kicad.Node) float64 {
+func connectPadsClearance(t *testing.T, zone kicad.Node) float64 {
 	t.Helper()
 	cp := zone.Child("connect_pads")
-	if cp == nil {
+	if cp.IsNil() {
 		t.Fatal("zone has no (connect_pads ...) node")
 	}
 	cl := cp.Child("clearance")
-	if cl == nil || len(cl.Children) < 2 {
+	if cl.IsNil() || cl.NumChildren() < 2 {
 		t.Fatal("zone's connect_pads has no (clearance ...) value")
 	}
-	return mustFloat(t, cl.Children[1])
+	return mustFloat(t, cl.ChildAt(1))
 }
 
 // TestCorpusKeepoutZonesHaveNoFilledPolygon checks a real structural fact
@@ -176,7 +176,7 @@ func TestCorpusKeepoutZonesHaveNoFilledPolygon(t *testing.T) {
 	zones := allZones(root)
 	keepoutCount := 0
 	for _, z := range zones {
-		if z.Child("keepout") == nil {
+		if z.Child("keepout").IsNil() {
 			continue
 		}
 		keepoutCount++
@@ -190,9 +190,9 @@ func TestCorpusKeepoutZonesHaveNoFilledPolygon(t *testing.T) {
 	t.Logf("checked %d real keepout zones, all with zero filled_polygon children", keepoutCount)
 }
 
-func zoneTstamp(zone *kicad.Node) string {
-	if ts := zone.Child("tstamp"); ts != nil && len(ts.Children) >= 2 {
-		return kicad.AtomValue(ts.Children[1])
+func zoneTstamp(zone kicad.Node) string {
+	if ts := zone.Child("tstamp"); !ts.IsNil() && ts.NumChildren() >= 2 {
+		return kicad.AtomValue(ts.ChildAt(1))
 	}
 	return "<unknown>"
 }
@@ -207,7 +207,7 @@ func zoneTstamp(zone *kicad.Node) string {
 func TestCorpusGNDPourIsManyDisjointFragments(t *testing.T) {
 	root := mustParseCorpus(t)
 	zone := findZone(root, "GND", "F.Cu")
-	if zone == nil {
+	if zone.IsNil() {
 		t.Fatal("could not find the real GND/F.Cu zone in the corpus")
 	}
 	fragments := filledPolygonRings(t, zone)
@@ -240,7 +240,7 @@ func TestCorpusGNDPourIsManyDisjointFragments(t *testing.T) {
 func TestFillAgainstRealVCCDDRZone(t *testing.T) {
 	root := mustParseCorpus(t)
 	zone := findZone(root, "VCC-DDR", "F.Cu")
-	if zone == nil {
+	if zone.IsNil() {
 		t.Fatal("could not find the real VCC-DDR/F.Cu zone in the corpus")
 	}
 	outline := zoneOutline(t, zone)
@@ -304,28 +304,28 @@ func TestFillAgainstRealVCCDDRZone(t *testing.T) {
 // findViasInZone scans every (via ...) node in root for one on the given
 // net whose position falls inside outline, returning each as a
 // ConnectSolid Obstacle (matching the real zone's connect_pads "yes").
-func findViasInZone(t *testing.T, root *kicad.Node, outline Ring, net int, clearance float64) []Obstacle {
+func findViasInZone(t *testing.T, root kicad.Node, outline Ring, net int, clearance float64) []Obstacle {
 	t.Helper()
 	var out []Obstacle
-	for _, c := range root.Children {
-		if c.Kind != kicad.KindList || c.Head() != "via" {
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "via" {
 			continue
 		}
 		netNode := c.Child("net")
 		atNode := c.Child("at")
 		sizeNode := c.Child("size")
-		if netNode == nil || atNode == nil || sizeNode == nil ||
-			len(netNode.Children) < 2 || len(atNode.Children) < 3 || len(sizeNode.Children) < 2 {
+		if netNode.IsNil() || atNode.IsNil() || sizeNode.IsNil() ||
+			netNode.NumChildren() < 2 || atNode.NumChildren() < 3 || sizeNode.NumChildren() < 2 {
 			continue
 		}
-		if int(mustFloat(t, netNode.Children[1])) != net {
+		if int(mustFloat(t, netNode.ChildAt(1))) != net {
 			continue
 		}
-		center := Point{X: mustFloat(t, atNode.Children[1]), Y: mustFloat(t, atNode.Children[2])}
+		center := Point{X: mustFloat(t, atNode.ChildAt(1)), Y: mustFloat(t, atNode.ChildAt(2))}
 		if !outline.Contains(center) {
 			continue
 		}
-		size := mustFloat(t, sizeNode.Children[1])
+		size := mustFloat(t, sizeNode.ChildAt(1))
 		out = append(out, Obstacle{
 			Name:       "via@net" + strconv.Itoa(net),
 			Shape:      ShapeCircle,
@@ -347,7 +347,7 @@ func findViasInZone(t *testing.T, root *kicad.Node, outline Ring, net int, clear
 func TestCorpusZoneOutlinesAreRealNonTrivialPolygons(t *testing.T) {
 	root := mustParseCorpus(t)
 	zone := findZone(root, "GND", "F.Cu")
-	if zone == nil {
+	if zone.IsNil() {
 		t.Fatal("could not find the real GND/F.Cu zone")
 	}
 	outline := zoneOutline(t, zone)

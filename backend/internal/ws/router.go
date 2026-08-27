@@ -129,11 +129,11 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	r.mu.Lock()
 	meta, geo := view.Project(r.sess.Doc)
-	traces := view.Traces(r.sess.Doc.Root)
-	vias := view.Vias(r.sess.Doc.Root)
-	arcs := view.Arcs(r.sess.Doc.Root)
-	graphics := view.Graphics(r.sess.Doc.Root)
-	zonePolys := view.ZoneFills(r.sess.Doc.Root)
+	traces := view.Traces(r.sess.Doc.Root())
+	vias := view.Vias(r.sess.Doc.Root())
+	arcs := view.Arcs(r.sess.Doc.Root())
+	graphics := view.Graphics(r.sess.Doc.Root())
+	zonePolys := view.ZoneFills(r.sess.Doc.Root())
 	docVersion := r.sess.DocVersion
 	r.mu.Unlock()
 
