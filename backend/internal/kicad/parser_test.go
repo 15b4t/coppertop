@@ -75,3 +75,49 @@ func TestHead(t *testing.T) {
 		t.Errorf("Head() = %q, want at", got)
 	}
 }
+
+// TestParseAsRootHead covers ParseAs's generalized root check: the head must
+// match wantRoot, "" accepts any head, and Parse still pins "kicad_pcb" so
+// the board-upload path cannot accept a schematic or a footprint file.
+func TestParseAsRootHead(t *testing.T) {
+	const sch = `(kicad_sch (version 20230121) (paper "A4"))`
+	const mod = `(footprint "R_0805" (layer "F.Cu"))`
+	const pcb = `(kicad_pcb (version 20221018))`
+
+	for _, tc := range []struct {
+		name, src, wantRoot string
+		wantErr             bool
+	}{
+		{"schematic as schematic", sch, RootKiCadSch, false},
+		{"footprint as footprint", mod, RootFootprint, false},
+		{"board as board", pcb, RootKiCadPCB, false},
+		{"schematic as board", sch, RootKiCadPCB, true},
+		{"board as schematic", pcb, RootKiCadSch, true},
+		{"any head accepted", sch, "", false},
+		{"any head accepted, footprint", mod, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := ParseAs(context.Background(), tc.src, tc.wantRoot)
+			switch {
+			case tc.wantErr && err == nil:
+				t.Fatalf("ParseAs(%q, %q) succeeded, want an error", tc.src, tc.wantRoot)
+			case !tc.wantErr && err != nil:
+				t.Fatalf("ParseAs(%q, %q): %v", tc.src, tc.wantRoot, err)
+			case tc.wantErr:
+				return
+			}
+			if got := Serialize(doc); got != tc.src {
+				t.Fatalf("round-trip mismatch:\n want %q\n  got %q", tc.src, got)
+			}
+		})
+	}
+
+	// Parse is ParseAs pinned to the board head: this is the upload path's
+	// safety property, so it gets its own explicit assertion.
+	if _, err := Parse(context.Background(), sch); err == nil {
+		t.Fatal("Parse accepted a .kicad_sch source; the board path must reject it")
+	}
+	if _, err := Parse(context.Background(), mod); err == nil {
+		t.Fatal("Parse accepted a .kicad_mod source; the board path must reject it")
+	}
+}

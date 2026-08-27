@@ -24,41 +24,19 @@ import (
 // ParseSource parses raw .kicad_sch source into a lossless *kicad.Document,
 // reusing internal/kicad's lexer/parser/serializer exactly as they are.
 //
-// It exists because of a real, load-bearing finding of this spike:
-// kicad.Parse (internal/kicad/parser.go) hardcodes a single check --
-// `root.Head() != "kicad_pcb"` -- that unconditionally rejects any other
-// root list name, including a real .kicad_sch file's own "kicad_sch" head.
-// Every other part of the lexer and generic list-parsing algorithm is
-// format-agnostic and needs zero changes to parse a schematic file's
-// syntax, confirming the grammar-level half of
-// docs/architecture/phase_03.md Δ1's hypothesis; this one line is the
-// sole blocker, and it lives in the one exported entrypoint this package is
-// allowed to call without modifying internal/kicad's files (out of scope
-// for this spike, and under active parallel edit).
-//
-// The workaround: swap only the fixed 10-byte "(kicad_sch" prefix for
-// "(kicad_pcb" before calling kicad.Parse, then restore the original head
-// atom's Raw text on the returned tree before handing it back. Every other
-// byte of the file flows through kicad.Parse/kicad.Serialize completely
-// untouched by this package -- TestParseSourceRoundTrip in schview_test.go
-// proves the swap-and-restore is exactly reversible by re-serializing and
-// diffing against the real original file bytes, not just the shimmed copy.
+// A .kicad_sch file is the same S-expression grammar as a .kicad_pcb file --
+// same parenthesized lists, same bare/quoted atom rules, same escaping --
+// confirming the grammar-level half of docs/architecture/phase_03.md Δ1's
+// hypothesis. The root list's head is the only difference the grammar sees,
+// so kicad.ParseAs handles it directly with no shimming of the source bytes;
+// this package's earlier 10-byte "(kicad_sch" -> "(kicad_pcb" prefix swap
+// existed only because kicad.Parse hardcoded the board's root head, and is
+// gone.
 func ParseSource(ctx context.Context, src string) (*kicad.Document, error) {
-	const realHead = "(kicad_sch"
-	const shimHead = "(kicad_pcb"
-	if !strings.HasPrefix(src, realHead) {
-		return nil, fmt.Errorf("schview: source does not start with %q", realHead)
-	}
-	shimmed := shimHead + src[len(realHead):]
-
-	doc, err := kicad.Parse(ctx, shimmed)
+	doc, err := kicad.ParseAs(ctx, src, kicad.RootKiCadSch)
 	if err != nil {
-		return nil, fmt.Errorf("schview: parsing shimmed source: %w", err)
+		return nil, fmt.Errorf("schview: %w", err)
 	}
-	if len(doc.Root.Children) == 0 || doc.Root.Children[0].Kind != kicad.KindAtom {
-		return nil, fmt.Errorf("schview: root node has no head atom")
-	}
-	doc.Root.Children[0].Raw = "kicad_sch" // restore true identity, in-memory only
 	return doc, nil
 }
 

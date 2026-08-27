@@ -57,13 +57,11 @@ type Footprint struct {
 // library file's own content never states which library it belongs to --
 // verified: no library-name field exists inside the .kicad_mod grammar.
 func parseFootprintFile(filePath, src string) (*Footprint, error) {
-	root, _, err := parseSExpr(src)
+	doc, err := parseFootprintSource(src)
 	if err != nil {
 		return nil, fmt.Errorf("footprintlib: %s: %w", filePath, err)
 	}
-	if root.Kind != kicad.KindList || root.Head() != "footprint" {
-		return nil, fmt.Errorf("footprintlib: %s: root is %q, want \"footprint\"", filePath, root.Head())
-	}
+	root := doc.Root
 	if len(root.Children) < 2 || root.Children[1].Kind != kicad.KindAtom {
 		return nil, fmt.Errorf("footprintlib: %s: footprint node missing its name argument", filePath)
 	}

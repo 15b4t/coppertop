@@ -37,7 +37,7 @@ func TestInstantiate_ReturnsInsertableSubtree(t *testing.T) {
 	}
 	// And it must itself re-parse cleanly (proves it's not just plausible
 	// text but an actually well-formed S-expression).
-	if _, _, err := parseSExpr(serialized); err != nil {
+	if _, err := parseFootprintSource(serialized); err != nil {
 		t.Fatalf("Instantiate's output does not re-parse: %v", err)
 	}
 

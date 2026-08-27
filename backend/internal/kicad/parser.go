@@ -18,11 +18,37 @@ type Document struct {
 	Trailing string
 }
 
-// Parse parses src into a lossless Document, enforcing the §7.1 guards: max
-// size, max nesting depth, max token count, and context cancellation. The
-// first token must be "kicad_pcb"; callers wanting a 10s timeout should
-// pass a context created with context.WithTimeout.
+// Parse parses src as a .kicad_pcb file: ParseAs with the root head pinned
+// to "kicad_pcb". Kept as the board-ingest entrypoint in its own right so
+// the upload path keeps its safety property -- a schematic or a footprint
+// library file cannot be accepted as a board just because it happens to
+// share the grammar.
 func Parse(ctx context.Context, src string) (*Document, error) {
+	return ParseAs(ctx, src, RootKiCadPCB)
+}
+
+// The root list heads this grammar is used for. The lexer and the
+// list-parsing algorithm are entirely format-agnostic; the root head is the
+// only thing that distinguishes these files at the syntax level, which is
+// why generalizing it (rather than reimplementing the grammar per format)
+// is all that is needed to read them.
+const (
+	RootKiCadPCB  = "kicad_pcb" // .kicad_pcb board file
+	RootKiCadSch  = "kicad_sch" // .kicad_sch schematic file
+	RootFootprint = "footprint" // .kicad_mod footprint library file
+)
+
+// ParseAs parses src into a lossless Document, enforcing the §7.1 guards:
+// max size, max nesting depth, max token count, and context cancellation.
+// The root list's head must equal wantRoot; pass "" to accept any head.
+// Callers wanting a 10s timeout should pass a context created with
+// context.WithTimeout.
+//
+// wantRoot is a plain string parameter rather than an injected strategy
+// because nothing here is polymorphic -- the format difference between a
+// board, a schematic and a footprint file, as far as this grammar is
+// concerned, is exactly one atom.
+func ParseAs(ctx context.Context, src, wantRoot string) (*Document, error) {
 	if len(src) > MaxSourceBytes {
 		return nil, fmt.Errorf("kicad: source exceeds max size %d bytes", MaxSourceBytes)
 	}
@@ -39,8 +65,8 @@ func Parse(ctx context.Context, src string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	if root.Head() != "kicad_pcb" {
-		return nil, fmt.Errorf("kicad: unsupported file: first token is %q, want \"kicad_pcb\"", root.Head())
+	if wantRoot != "" && root.Head() != wantRoot {
+		return nil, fmt.Errorf("kicad: unsupported file: first token is %q, want %q", root.Head(), wantRoot)
 	}
 
 	// parseList already advanced past the closing ")", so p.tok is already
