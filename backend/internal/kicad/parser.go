@@ -6,8 +6,29 @@ import (
 )
 
 // MaxSourceBytes and MaxDepth are the ingest guards from §7.1.
+//
+// MaxSourceBytes was raised from 64MB to 128MB once the arena representation
+// (arena.go) made a board of that size affordable to hold: at the measured
+// ~2.7x resident-to-source ratio a maxed-out board costs ~345MB per open
+// session, where under the previous 80-byte-per-node representation the same
+// file would have cost ~1.2GB. The cap was genuinely binding on real boards,
+// not hypothetically -- two real files had to be rejected at 64MB
+// (jetson-agx-thor-baseboard 81MB, vme-wren 66MB); both parse and round-trip
+// byte-exact under the new cap, verified directly rather than assumed.
+//
+// The other §7.1 guards are what still bound adversarial input, and none of
+// them moved: maxTokens (50M) binds first on pathological input, since 128MB
+// of nothing but "(" would be 128M tokens. MaxDepth is deliberately NOT
+// scaled with this -- it is a stack-overflow guard against hostile input, not
+// a capacity knob. Measured maximum nesting depth across the whole corpus is
+// 6-7 against a guard of 128; raising it helps no legitimate file and only
+// widens the adversarial window.
+//
+// Note the per-account storage quota (migrations/0002_accounts.sql, 1 GiB
+// default) is the other limit a large board runs into: at this cap an account
+// holds ~8 maximum-size boards before their revisions matter.
 const (
-	MaxSourceBytes = 64 * 1024 * 1024
+	MaxSourceBytes = 128 * 1024 * 1024
 	MaxDepth       = 128
 )
 
