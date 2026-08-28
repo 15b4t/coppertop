@@ -51,15 +51,22 @@ type nodeRec struct {
 //
 // A list's children form a singly-linked ring: tail names the *last* child,
 // and the last child's nextSibling points back at the first. Appending is
-// therefore O(1) -- splice after tail, move tail -- which matters because the
-// root of a real board has on the order of a million direct children
-// (1,554,041 top-level lists on testdata/boards/large.kicad_pcb) and every
-// created object appends one more. A plain first-child chain would have to
-// walk that ring on every Create*, ~150ms of cache-missing pointer chasing
-// per created trace on the large board. Storing a separate lastChild index
-// instead would fix that too, but costs a 7th field and pushes nodeRec from
-// 24 to 28 bytes -- 23MB more on the same board -- for information the ring
-// already encodes.
+// therefore O(1) -- splice after tail, move tail.
+//
+// The load-bearing reason is ingest, not editing. The root of
+// testdata/boards/large.kicad_pcb has 36,125 direct children; if parseList
+// appended each one by walking to find the tail, building that one list would
+// cost sum(1..36125) ~= 652M pointer chases. parseList avoids that by linking
+// children locally as it goes (see parser.go), so strictly it does not need
+// the ring -- but every Create* does append to that same root at runtime, and
+// a walk to its tail measures 170us on this board. The ring makes that O(1).
+//
+// Weigh that honestly if you are tempted to simplify: 170us per created
+// object is not a latency problem, so a plain first-child chain would also
+// have been defensible and would not carry the mutate-while-iterating hazard
+// documented on Node.Children. What the ring is NOT worth doing is storing a
+// separate lastChild index: that costs a 7th field, pushing nodeRec from 24 to
+// 28 bytes and +23MB on this board, for information the ring already encodes.
 
 const (
 	// noNode is the absent-index sentinel: a list with no children at all.

@@ -127,9 +127,10 @@ func (p *parser) parseValue(depth int) (int32, error) {
 // return p.tok is the token immediately after the closing ")".
 //
 // Children are linked into the parent's ring as they are parsed, tracking
-// first and last locally rather than re-walking: a real board's root has over
-// a million direct children, so an append that had to find the tail would
-// make ingest quadratic.
+// first and last locally rather than calling AppendChild: the root of
+// testdata/boards/large.kicad_pcb has 36,125 direct children, so an append
+// that had to find the tail would make ingest quadratic in that count --
+// sum(1..36125) ~= 652M pointer chases to build one list.
 func (p *parser) parseList(depth int) (int32, error) {
 	if depth > MaxDepth {
 		return noNode, fmt.Errorf("kicad: max nesting depth %d exceeded", MaxDepth)
