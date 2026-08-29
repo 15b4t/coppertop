@@ -94,16 +94,36 @@ func (b *BlobStore) Put(ctx context.Context, data []byte) (sha256Hex string, err
 	// as "already there" until something downstream fails to read it.
 	if inserted || !b.exists(ctx, hash) {
 		if _, err := b.objStore.Put(ctx, BlobKey(hash), bytes.NewReader(data)); err != nil {
-			if inserted {
-				// This call was the only reference; nothing else depends
-				// on the row, so it's safe to remove entirely rather than
-				// leave a phantom reference to bytes that were never written.
-				_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
-			}
+			b.rollbackIncrement(ctx, hash, inserted)
 			return "", fmt.Errorf("writing blob: %w", err)
 		}
 	}
 	return hash, nil
+}
+
+// rollbackIncrement undoes exactly the ref_count increment the upsert above
+// performed for this call, regardless of which branch it took: if inserted,
+// this call was the row's only reference, so nothing else depends on it and
+// it's safe to remove entirely; otherwise the row pre-existed and only this
+// call's +1 needs undoing (removing the row too if that brings it back to
+// zero), since a caller elsewhere may still hold a reference to the
+// original count. Without this, a self-heal rewrite that itself fails on an
+// already-existing row would permanently strand ref_count one higher than
+// the number of real references, leaking that blob forever (it can never
+// reach zero and be garbage-collected in Release).
+func (b *BlobStore) rollbackIncrement(ctx context.Context, hash string, inserted bool) {
+	if inserted {
+		_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
+		return
+	}
+	var refCount int
+	err := b.pool.QueryRow(ctx, `
+		UPDATE blob_refs SET ref_count = ref_count - 1 WHERE sha256 = $1
+		RETURNING ref_count
+	`, hash).Scan(&refCount)
+	if err == nil && refCount <= 0 {
+		_, _ = b.pool.Exec(ctx, `DELETE FROM blob_refs WHERE sha256 = $1`, hash)
+	}
 }
 
 // exists reports whether hash's blob is actually readable from objStore,
