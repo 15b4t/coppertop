@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
@@ -328,14 +329,17 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, error) {
 	resolved := env
 	logTargetUUID := env.TargetUUID
+	rollbackKind := session.RollbackForward
 	switch env.Action {
 	case ActionUndo:
+		rollbackKind = session.RollbackUndo
 		targetUUID, action, params, err := r.sess.Undo()
 		if err != nil {
 			return Envelope{}, err
 		}
 		resolved = Envelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: Action(action), TargetUUID: targetUUID, Parameters: params}
 	case ActionRedo:
+		rollbackKind = session.RollbackRedo
 		targetUUID, action, params, err := r.sess.Redo()
 		if err != nil {
 			return Envelope{}, err
@@ -470,6 +474,17 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		params = json.RawMessage("{}")
 	}
 	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion); err != nil {
+		// The mutation above already committed to the live session (patched
+		// the AST, bumped DocVersion, pushed an undo entry) before this log
+		// write was attempted -- undo exactly that now, so the NACK this
+		// error triggers (nackForError, below in the caller) reflects
+		// reality: the client is told nothing happened, and nothing did.
+		// Without this, the mutation would stick in-memory while the client
+		// retries with a fresh seq, risking a duplicate CREATE_* (only the
+		// duplicate ever recoverable from session_commands) -- see BUG-001.
+		if rbErr := r.sess.RollbackLastMutation(rollbackKind); rbErr != nil {
+			log.Printf("ws: CRITICAL: session %s rollback after log-append failure also failed (session/log now diverged): log error=%v rollback error=%v", r.ProjectID, err, rbErr)
+		}
 		return Envelope{}, err
 	}
 	return resolved, nil

@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"fmt"
 	"sync"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
@@ -162,6 +163,100 @@ func (s *Session) applyEntryLocked(entry undoEntry) (reverse undoEntry, action, 
 		return undoEntry{}, "", "", nil, err
 	}
 	return undoEntry{targetUUID: entry.targetUUID, cmd: redoCmd}, action, entry.targetUUID, params, nil
+}
+
+// RollbackKind selects which of Session's three mutation shapes just ran,
+// since RollbackLastMutation needs to know which stack received the push it
+// must undo and how to restore the other stack.
+type RollbackKind int
+
+const (
+	// RollbackForward undoes the effect of Apply, CreateSegment, CreateVia,
+	// CreateFootprint, CreateZone, CreateGraphic, CreateText, DeleteObject,
+	// or EditObject -- every mutation that pushes onto undoStack and clears
+	// redoStack.
+	RollbackForward RollbackKind = iota
+	// RollbackUndo undoes the effect of Undo, which pushes onto redoStack.
+	RollbackUndo
+	// RollbackRedo undoes the effect of Redo, which pushes onto undoStack.
+	RollbackRedo
+)
+
+// RollbackLastMutation undoes the single most recent mutation as if the
+// request that caused it had never been made: unlike a real Undo/Redo, it
+// leaves neither stack holding a trace the mutation could be resurrected
+// from, and it restores DocVersion to its value before that mutation
+// rather than advancing it further.
+//
+// Callers use this when a mutation applied successfully in-memory but a
+// subsequent required step (ws.applyLocked's command-log append) failed,
+// so the whole thing must look like it never happened -- the fixed
+// mutation order (§5.5: validate -> capture inverse -> patch ->
+// doc_version++ -> append to session_commands -> ACK) exists precisely so
+// this path is rare, but a transient log-append failure must not leave
+// the client's NACK'd "nothing happened" belief silently false.
+//
+// Precondition: called immediately after the corresponding mutating call
+// returned success, with nothing else having touched the session in
+// between. This holds for every caller today: ws.SessionRouter holds its
+// own lock for a whole request, and there is exactly one SessionRouter per
+// Session, so no concurrent mutation can have touched either stack in the
+// meantime.
+//
+// One disclosed, narrow gap: rolling back a RollbackForward mutation
+// cannot recover a pre-existing redoStack the forward mutation itself
+// discarded (standard undo/redo semantics: any new forward mutation always
+// clears redo history, whether or not it's later rolled back) -- the
+// client loses that redo capability same as if the mutation had simply
+// succeeded, which is a cosmetic regression, not a data-integrity one.
+func (s *Session) RollbackLastMutation(kind RollbackKind) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	switch kind {
+	case RollbackForward:
+		if len(s.undoStack) == 0 {
+			return fmt.Errorf("session: no mutation to roll back")
+		}
+		entry := s.undoStack[len(s.undoStack)-1]
+		if _, _, _, _, err := s.applyEntryLocked(entry); err != nil {
+			return err
+		}
+		s.undoStack = s.undoStack[:len(s.undoStack)-1]
+		s.DocVersion -= 2 // cancel both the forward mutation's ++ and this reversal's own ++
+		return nil
+
+	case RollbackUndo:
+		if len(s.redoStack) == 0 {
+			return fmt.Errorf("session: no undo to roll back")
+		}
+		entry := s.redoStack[len(s.redoStack)-1]
+		reverse, _, _, _, err := s.applyEntryLocked(entry)
+		if err != nil {
+			return err
+		}
+		s.redoStack = s.redoStack[:len(s.redoStack)-1]
+		s.undoStack = append(s.undoStack, reverse)
+		s.DocVersion -= 2
+		return nil
+
+	case RollbackRedo:
+		if len(s.undoStack) == 0 {
+			return fmt.Errorf("session: no redo to roll back")
+		}
+		entry := s.undoStack[len(s.undoStack)-1]
+		reverse, _, _, _, err := s.applyEntryLocked(entry)
+		if err != nil {
+			return err
+		}
+		s.undoStack = s.undoStack[:len(s.undoStack)-1]
+		s.redoStack = append(s.redoStack, reverse)
+		s.DocVersion -= 2
+		return nil
+
+	default:
+		return fmt.Errorf("session: unknown rollback kind %d", kind)
+	}
 }
 
 // resultParams reads a footprint's CURRENT state into the same parameter
