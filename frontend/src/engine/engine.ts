@@ -343,7 +343,12 @@ export class PCBViewerEngine {
    * need to roll back (§6.6: "NACK ... client rolls back to pre-drag
    * transform"). Cleared on ACK (the optimistic value was correct) or
    * NACK (rolled back). Phase 1 sends one mutation per gesture and this
-   * engine only ever has one selection, so at most one is ever pending. */
+   * engine only ever has one selection, so at most one is ever pending --
+   * moveSelected/rotateSelected/flipSelected each refuse to start a new
+   * gesture while this is still set, which is what actually keeps that
+   * true rather than merely assuming it (a rapid second drag/rotate/flip
+   * before the first's ACK/NACK returns would otherwise silently drop the
+   * first mutation's rollback data, or roll back to the wrong baseline). */
   private pendingRollback: {
     seq: number;
     uuid: string;
@@ -1565,6 +1570,13 @@ export class PCBViewerEngine {
       this.events.emit("mutationRejected", { reason: "locked" });
       return;
     }
+    // pendingRollback holds at most one entry (see its doc comment) -- a
+    // second gesture started before the first's ACK/NACK returns would
+    // silently overwrite it, dropping the first mutation's rollback data
+    // if it's later NACK'd. Refusing to start a new gesture while one is
+    // still in flight is what actually keeps that assumption true, rather
+    // than merely asserting it.
+    if (this.pendingRollback) return;
     const prevPos = [...fp.pos] as [number, number, number];
     const { x, y } = this.dragSession.computePosition(
       { x: fp.pos[0], y: fp.pos[1] },
@@ -1587,6 +1599,7 @@ export class PCBViewerEngine {
       this.events.emit("mutationRejected", { reason: "locked" });
       return;
     }
+    if (this.pendingRollback) return; // see moveSelected's doc comment
     const prevPos = [...fp.pos] as [number, number, number];
     const angle = this.dragSession.computeAngle(fp.pos[2], deltaAngle, snapEnabled);
     fp.pos = [fp.pos[0], fp.pos[1], angle];
@@ -1613,6 +1626,7 @@ export class PCBViewerEngine {
       this.events.emit("mutationRejected", { reason: "locked" });
       return;
     }
+    if (this.pendingRollback) return; // see moveSelected's doc comment
     const prevPos = [...fp.pos] as [number, number, number];
     const prevLayer = fp.layer;
     const prevFlipped = fp.flipped;
