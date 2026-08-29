@@ -178,21 +178,24 @@ func padAngleTransform(old float64) float64  { return -old }
 func textAngleTransform(old float64) float64 { return 180 - old }
 
 // flipPositionAndAngle negates a node's local (at ...) y and applies
-// angleTransform to its angle, reusing AtPosition/SetPosition/SetAngle --
-// already correct for the "elide a zero angle" and "append the 3rd
+// angleTransform to its angle, reusing AtPosition/SetPositionYOnly/SetAngle
+// -- already correct for the "elide a zero angle" and "append the 3rd
 // argument if it becomes non-zero" rules -- rather than duplicating that
-// logic here.
+// logic here. x is read only to compute nothing (SetPositionYOnly needs no
+// x argument at all) -- deliberately not routed through SetPosition, which
+// would reformat the untouched x atom through float64 (CLAUDE.md non-
+// negotiable #5: don't reformat atoms you didn't mutate).
 func flipPositionAndAngle(n Node, angleTransform func(float64) float64) ([]AtomEdit, error) {
-	x, y, angle, err := AtPosition(n)
+	_, y, angle, err := AtPosition(n)
 	if err != nil {
 		return nil, err
 	}
-	prevX, prevY, err := SetPosition(n, x, -y)
+	prevY, err := SetPositionYOnly(n, -y)
 	if err != nil {
 		return nil, err
 	}
 	at := n.Child("at")
-	edits := []AtomEdit{rawEdit(at.ChildAt(1), prevX), rawEdit(at.ChildAt(2), prevY)}
+	edits := []AtomEdit{rawEdit(at.ChildAt(2), prevY)}
 
 	prevAngleRaw, hadAngle, err := SetAngle(n, angleTransform(angle))
 	if err != nil {

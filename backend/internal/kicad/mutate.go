@@ -171,6 +171,23 @@ func SetPosition(footprint Node, x, y float64) (prevX, prevY string, err error) 
 	return prevX, prevY, nil
 }
 
+// SetPositionYOnly sets a footprint's y in its (at ...) node in place,
+// leaving the x atom's raw text completely untouched. Used by Flip, where
+// x is invariant under the mirror transform (see flip.go's doc comment):
+// unlike SetPosition, which is built for MOVE_COMPONENT where both x and y
+// are legitimately new values, this must not reformat x through float64
+// merely because the caller happens to still know its value.
+func SetPositionYOnly(footprint Node, y float64) (prevY string, err error) {
+	at, _, err := atArgs(footprint)
+	if err != nil {
+		return "", err
+	}
+	ay := at.ChildAt(2)
+	prevY = ay.Raw()
+	ay.SetRaw(formatNumber(y))
+	return prevY, nil
+}
+
 // RestorePosition sets the (at ...) x/y atoms back to previously captured
 // raw text exactly (used by undo), rather than reformatting through
 // float64, so an undo is guaranteed to reproduce the prior bytes exactly.
