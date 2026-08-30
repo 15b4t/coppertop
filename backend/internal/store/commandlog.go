@@ -102,3 +102,18 @@ func (c *CommandLog) FetchUpTo(ctx context.Context, projectID string, targetDocV
 	}
 	return out, rows.Err()
 }
+
+// MaxSeq returns the highest seq already logged for projectID, or 0 if
+// none has been logged yet -- for a caller that needs to log a batch of
+// mutations outside a live WS connection's own monotonic seq counter
+// (Phase 3 slice 5's update-PCB-from-schematic sync,
+// ws.SessionRouter.LogSyncedMutation's own doc comment explains why a
+// fixed or reused seq value would violate session_commands' (project_id,
+// seq) primary key).
+func (c *CommandLog) MaxSeq(ctx context.Context, projectID string) (uint64, error) {
+	var maxSeq uint64
+	err := c.pool.QueryRow(ctx,
+		`SELECT COALESCE(MAX(seq), 0) FROM session_commands WHERE project_id = $1`, projectID,
+	).Scan(&maxSeq)
+	return maxSeq, err
+}

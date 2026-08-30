@@ -46,6 +46,20 @@ func New(id, projectID string, doc *kicad.Document) *Session {
 	}
 }
 
+// rootSheetUUID returns this document's own root `(uuid ...)` value --
+// real KiCad paths every placed symbol instance's own `(instances (project
+// ... (path "/<this>" ...)))` by it, even in a single-sheet document (see
+// kicad.NewSymbolInstance's own doc comment for the real evidence this was
+// verified against). Must be called with s.mu already held (all current
+// callers are Create* methods, which hold it for their whole call).
+func (s *Session) rootSheetUUID() string {
+	u := s.Doc.Root().Child("uuid")
+	if u.IsNil() || u.NumChildren() < 2 {
+		return ""
+	}
+	return kicad.AtomValue(u.ChildAt(1))
+}
+
 // Snapshot returns the current state serialized, and the doc_version it
 // corresponds to, without writing anywhere.
 func (s *Session) Snapshot() (serialized string, docVersion uint64) {

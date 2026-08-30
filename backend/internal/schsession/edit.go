@@ -81,7 +81,29 @@ func (c editFieldsCommand) Apply(node kicad.Node) (Command, error) {
 		if err != nil {
 			return nil, err
 		}
-		return restorePropertiesCommand{edits: prev}, nil
+
+		// A symbol instance's own (instances (project ... (path ...
+		// (reference "...") (unit ...)))) block carries a SECOND copy of
+		// the reference, alongside the top-level (property "Reference"
+		// ...) applyPropertyEdits just changed -- real, verified fact
+		// (complex_hierarchy.kicad_sch's own placed instances, e.g. line
+		// 695's `(reference "P2")` inside `(path "/..." ...)`). A real
+		// bug found via real kicad-cli verification (not this project's
+		// own lenient parser): leaving these two out of sync makes
+		// kicad-cli's own schematic loader refuse the file outright
+		// ("Failed to load schematic", exit 3) -- this project's own
+		// round-trip tests never caught it because they only check
+		// byte-exactness, not real KiCad's own cross-field consistency
+		// rules. Single-sheet-only scope (tmp/phase-3/ROADMAP.md decision
+		// #3) means there is exactly one (project (path ...)) to update,
+		// not architecture Δ4's still-open multi-sheet-path question.
+		var instPrev string
+		var instChanged bool
+		if c.p.Reference != nil {
+			instPrev, instChanged = setInstanceReference(node, *c.p.Reference)
+		}
+
+		return restorePropertiesCommand{edits: prev, instanceRefPrev: instPrev, instanceRefChanged: instChanged}, nil
 
 	case "label":
 		if c.p.Text == nil {
@@ -126,8 +148,61 @@ func findPropertyNode(sym kicad.Node, name string) kicad.Node {
 	return kicad.Node{}
 }
 
+// setInstanceReference sets sym's own (instances (project ... (path ...
+// (reference "...") ...))) reference value to newRef, returning the
+// previous already-quoted raw text and whether a node was actually found
+// to edit (single-sheet-only scope: at most one (project (path ...))
+// pair exists, per setInstanceReference's own caller doc comment).
+func setInstanceReference(sym kicad.Node, newRef string) (prevRaw string, found bool) {
+	inst := sym.Child("instances")
+	if inst.IsNil() {
+		return "", false
+	}
+	proj := inst.Child("project")
+	if proj.IsNil() {
+		return "", false
+	}
+	path := proj.Child("path")
+	if path.IsNil() {
+		return "", false
+	}
+	ref := path.Child("reference")
+	if ref.IsNil() || ref.NumChildren() < 2 {
+		return "", false
+	}
+	prevRaw = ref.ChildAt(1).Raw()
+	ref.ChildAt(1).SetRaw(kicad.QuoteString(newRef))
+	return prevRaw, true
+}
+
+// restoreInstanceReference sets the same node back to prevRaw exactly --
+// the inverse counterpart of setInstanceReference, same
+// capture-exact-raw-text-for-undo discipline as restorePositionCommand's
+// own footprint/symbol position fields.
+func restoreInstanceReference(sym kicad.Node, prevRaw string) {
+	inst := sym.Child("instances")
+	if inst.IsNil() {
+		return
+	}
+	proj := inst.Child("project")
+	if proj.IsNil() {
+		return
+	}
+	path := proj.Child("path")
+	if path.IsNil() {
+		return
+	}
+	ref := path.Child("reference")
+	if ref.IsNil() || ref.NumChildren() < 2 {
+		return
+	}
+	ref.ChildAt(1).SetRaw(prevRaw)
+}
+
 type restorePropertiesCommand struct {
-	edits []propertyEdit
+	edits              []propertyEdit
+	instanceRefChanged bool
+	instanceRefPrev    string
 }
 
 func (c restorePropertiesCommand) ActionName() string { return ActionEditObject }
@@ -137,7 +212,24 @@ func (c restorePropertiesCommand) Apply(node kicad.Node) (Command, error) {
 	if err != nil {
 		return nil, err
 	}
-	return restorePropertiesCommand{edits: redo}, nil
+
+	result := restorePropertiesCommand{edits: redo}
+	if c.instanceRefChanged {
+		var curRaw string
+		if inst := node.Child("instances"); !inst.IsNil() {
+			if proj := inst.Child("project"); !proj.IsNil() {
+				if path := proj.Child("path"); !path.IsNil() {
+					if ref := path.Child("reference"); !ref.IsNil() && ref.NumChildren() >= 2 {
+						curRaw = ref.ChildAt(1).Raw()
+					}
+				}
+			}
+		}
+		restoreInstanceReference(node, c.instanceRefPrev)
+		result.instanceRefChanged = true
+		result.instanceRefPrev = curRaw
+	}
+	return result, nil
 }
 
 type restoreTextCommand struct {

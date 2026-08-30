@@ -7,6 +7,7 @@ import { LayersPanel } from "./panels/LayersPanel";
 import { NetClassPanel } from "./panels/NetClassPanel";
 import { NetsPanel } from "./panels/NetsPanel";
 import { RoutingPanel } from "./panels/RoutingPanel";
+import { SyncPcbPanel } from "./panels/SyncPcbPanel";
 import { ZonePanel } from "./panels/ZonePanel";
 
 export interface SidebarProps {
@@ -41,6 +42,7 @@ export function Sidebar({ engine, projectId }: SidebarProps) {
       <NetsPanel engine={engine} />
       <NetClassPanel projectId={projectId} />
       <DrcPanel engine={engine} projectId={projectId} />
+      <SyncPcbPanel projectId={projectId} />
     </aside>
   );
 }

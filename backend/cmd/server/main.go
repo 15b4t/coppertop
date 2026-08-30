@@ -122,6 +122,8 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/projects/{id}/schematic/save", handleSaveSchematic(pool, blobStore, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/netlist", handleNetlist(sandbox, pool, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/erc", handleERC(sandbox, pool, schRegistry, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/sync-pcb/preview", handleSyncPreview(sandbox, pool, registry, schRegistry, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/sync-pcb/apply", handleSyncApply(sandbox, pool, registry, schRegistry, authSvc, limits))
 	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
 	mux.HandleFunc("GET /api/symbols/search", handleSearchSymbols(authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {

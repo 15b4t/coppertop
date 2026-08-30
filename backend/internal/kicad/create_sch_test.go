@@ -146,6 +146,43 @@ func TestNewLabel_Shape(t *testing.T) {
 	}
 }
 
+// TestSchAtNode_AlwaysThreeArgs is a regression test for a real bug found
+// via real Docker-backed kicad-cli verification (Phase 3 slice 5): a
+// schematic symbol's own placement `(at ...)`, a property's own `(at ...)`,
+// and a label's own `(at ...)` must ALWAYS carry all three arguments, even
+// when angle is 0 -- unlike a PCB footprint's own `(at ...)` (NewAtNode),
+// which correctly omits a zero angle. Reusing NewAtNode for the schematic
+// side produced a 2-argument `(at X Y)` real kicad-cli's own schematic
+// loader rejects outright ("Failed to load schematic", exit 3). Verified
+// against real corpus files (create_sch.go's schAtNode doc comment cites
+// the exact lines), asserted here as a permanent guard against
+// reintroducing NewAtNode on this side.
+func TestSchAtNode_AlwaysThreeArgs(t *testing.T) {
+	doc := parseCorpusSchematic(t, "complex_hierarchy.kicad_sch")
+	style := DetectIdentityStyle(doc.Root())
+
+	sym := doc.NewSymbolInstance(NewSymbolInstanceParams{
+		LibID: "Device:R", X: 10, Y: 20, Angle: 0, Unit: 1,
+		Reference: "R1", Value: "10k", ProjectName: "p", RootSheetUUID: "root-uuid",
+	}, "sym-uuid", style)
+	if at := sym.Child("at"); at.IsNil() || at.NumChildren() != 4 {
+		t.Fatalf("symbol's own (at ...) has %d children, want 4 (head + 3 args)", at.NumChildren())
+	}
+	for c := range sym.Children() {
+		if c.Head() != "property" || c.NumChildren() < 2 {
+			continue
+		}
+		if at := c.Child("at"); at.IsNil() || at.NumChildren() != 4 {
+			t.Errorf("property %s's (at ...) has %d children, want 4", AtomValue(c.ChildAt(1)), at.NumChildren())
+		}
+	}
+
+	label := doc.NewLabel("NET1", 1, 2, 0, "l-uuid", style)
+	if at := label.Child("at"); at.IsNil() || at.NumChildren() != 4 {
+		t.Fatalf("label's own (at ...) has %d children, want 4", at.NumChildren())
+	}
+}
+
 // TestNewSymbolInstance_Shape verifies structural correctness of the
 // placed-instance constructor's real, verified shape (create_sch.go's own
 // doc comment cites complex_hierarchy.kicad_sch lines 675-699).

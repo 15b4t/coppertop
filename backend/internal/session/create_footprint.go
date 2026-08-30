@@ -6,6 +6,7 @@ import (
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/footprintlib"
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+	"github.com/15b4t/pcb_design_ai/backend/internal/view"
 )
 
 // footprintLibraryOnce lazily loads the hosted footprint library exactly
@@ -40,6 +41,18 @@ type CreateFootprintParams struct {
 	// (ErrUnsupportedLayer) -- see that error's doc comment for why
 	// back-side placement isn't supported by this first cut.
 	Layer string `json:"layer"`
+	// Reference is optional -- "" leaves the library file's own template
+	// reference untouched (e.g. "R" for Resistor_SMD's own default), same
+	// behavior this field's addition must not change for every existing
+	// caller (the WS CREATE_FOOTPRINT path never sets this). A non-empty
+	// value overwrites it, needed for Phase 3 slice 5's update-PCB-from-
+	// schematic sync (cmd/server/syncpcb.go), which places a footprint
+	// under the SAME reference designator its matching netlist component
+	// already has -- without this, every synced footprint would keep the
+	// library template's own generic reference, making reference-based
+	// matching (this platform's own single-sheet-scope simplification for
+	// Δ4's UUID-path question) useless the moment a second one landed.
+	Reference string `json:"reference,omitempty"`
 }
 
 // CreateFootprint places a hosted-library footprint on the board under
@@ -80,6 +93,9 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 
 	stripLibraryOnlyFields(node)
 	setFootprintLayer(node, layer)
+	if p.Reference != "" {
+		setFootprintReference(node, p.Reference)
+	}
 
 	docStyle := kicad.DetectIdentityStyle(s.Doc.Root())
 	restyleSubElementIdentities(node)
@@ -131,6 +147,45 @@ func setFootprintLayer(footprint kicad.Node, layer string) {
 		raw = `"` + layer + `"`
 	}
 	layerNode.ChildAt(1).SetRaw(raw)
+}
+
+// setFootprintReference overwrites a placed footprint's own reference
+// designator in place, preserving whichever real shape the library file
+// already uses -- KiCad 9's own `(property "Reference" "R" ...)` or KiCad
+// 7's `(fp_text reference "R" ...)` (both real, verified shapes;
+// view.FootprintRefValue's own doc comment cites the same two forms for
+// the read side). Silently does nothing if neither is found -- a library
+// footprint missing this field entirely has never been observed in this
+// project's own seed corpus, but this must not panic if it ever were.
+func setFootprintReference(footprint kicad.Node, reference string) {
+	for c := range footprint.Children() {
+		if c.Kind() != kicad.KindList || c.NumChildren() < 3 {
+			continue
+		}
+		switch c.Head() {
+		case "property":
+			if kicad.AtomValue(c.ChildAt(1)) == "Reference" {
+				setQuotedLike(c.ChildAt(2), reference)
+				return
+			}
+		case "fp_text":
+			if kicad.AtomValue(c.ChildAt(1)) == "reference" {
+				setQuotedLike(c.ChildAt(2), reference)
+				return
+			}
+		}
+	}
+}
+
+// setQuotedLike sets n's raw text to value, quoted or bare matching n's
+// own existing quote style -- same discipline setFootprintLayer already
+// establishes for a different field.
+func setQuotedLike(n kicad.Node, value string) {
+	raw := value
+	if isQuotedIdentityRaw(n.Raw()) {
+		raw = `"` + value + `"`
+	}
+	n.SetRaw(raw)
 }
 
 // insertAfterLayer inserts child immediately after the footprint's own
@@ -193,5 +248,6 @@ func footprintFields(node kicad.Node) (CreateFootprintParams, error) {
 	if layerNode := node.Child("layer"); !layerNode.IsNil() && layerNode.NumChildren() >= 2 {
 		layer = strings.Trim(layerNode.ChildAt(1).Raw(), `"`)
 	}
-	return CreateFootprintParams{FootprintID: footprintID, X: x, Y: y, Angle: angle, Layer: layer}, nil
+	ref, _ := view.FootprintRefValue(node)
+	return CreateFootprintParams{FootprintID: footprintID, X: x, Y: y, Angle: angle, Layer: layer, Reference: ref}, nil
 }

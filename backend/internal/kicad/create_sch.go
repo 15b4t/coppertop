@@ -84,7 +84,7 @@ func (d *Document) NewLabel(text string, x, y, angle float64, identity string, s
 	return d.List("",
 		d.Atom("", "label"),
 		d.Atom(" ", QuoteString(text)),
-		d.NewAtNode(x, y, angle),
+		d.schAtNode(x, y, angle),
 		d.fontEffects(false),
 		d.identityChild(style, identity),
 	)
@@ -117,6 +117,13 @@ type NewSymbolInstanceParams struct {
 	Datasheet   string // "" if none
 	Pins        []SymbolPin
 	ProjectName string // this platform's own `(instances (project "..." ...))` label -- see doc comment below
+	// RootSheetUUID is the target schematic document's own root
+	// `(uuid ...)` value -- real KiCad paths every placed instance's
+	// `(instances (project ... (path "/<RootSheetUUID>" ...)))` by it, even
+	// in a single-sheet document with no real hierarchy (see
+	// NewSymbolInstance's own doc comment for the real evidence this was
+	// verified against).
+	RootSheetUUID string
 }
 
 // NewSymbolInstance constructs a new placed `(symbol ...)` instance,
@@ -153,13 +160,26 @@ type NewSymbolInstanceParams struct {
 // project ID so the field is at least stable and non-empty, not a
 // guessed/invented external fact.
 //
-// path is always "/" (the root, and only, sheet) -- single-sheet-only.
+// path is "/" + RootSheetUUID -- single-sheet-only, so this is always the
+// root (and only) sheet's own path, but NOT a bare "/" (a real, corrected
+// file-format fact: an earlier draft used a bare "/", which real
+// kicad-cli's own schematic loader rejects outright, "Failed to load
+// schematic", exit 3 -- caught by real Docker-backed kicad-cli
+// verification during Phase 3 slice 5, not by this project's own lenient
+// parser or its byte-exact round-trip tests, neither of which check
+// cross-field consistency against a real KiCad loader. Verified against a
+// real placed instance, backend/testdata/schematics/Arduino_Uno.kicad_sch
+// line 779: `(path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55" ...)`, where
+// e63e39d7-... is that exact file's own root `(uuid ...)` value -- i.e.
+// even a single-sheet schematic's own placed instances path by the root
+// sheet's real UUID, never a bare "/", contrary to this constructor's own
+// original doc comment).
 func (d *Document) NewSymbolInstance(p NewSymbolInstanceParams, identity string, style IdentityStyle) Node {
 	sym := d.List("",
 		d.Atom("", "symbol"),
 		d.singleValue("lib_id", QuoteString(p.LibID)),
 	)
-	sym.AppendChild(d.NewAtNode(p.X, p.Y, p.Angle))
+	sym.AppendChild(d.schAtNode(p.X, p.Y, p.Angle))
 	if p.Mirror == "x" || p.Mirror == "y" {
 		sym.AppendChild(d.List(" ", d.Atom("", "mirror"), d.Atom(" ", p.Mirror)))
 	}
@@ -184,7 +204,7 @@ func (d *Document) NewSymbolInstance(p NewSymbolInstanceParams, identity string,
 
 	path := d.List(" ",
 		d.Atom("", "path"),
-		d.Atom(" ", QuoteString("/")),
+		d.Atom(" ", QuoteString("/"+p.RootSheetUUID)),
 		d.List(" ", d.Atom("", "reference"), d.Atom(" ", QuoteString(p.Reference))),
 		d.List(" ", d.Atom("", "unit"), d.Atom(" ", strconv.Itoa(p.Unit))),
 	)
@@ -194,12 +214,38 @@ func (d *Document) NewSymbolInstance(p NewSymbolInstanceParams, identity string,
 	return sym
 }
 
+// schAtNode builds a schematic-side `(at X Y ANGLE)` node that always
+// carries all three arguments, even when angle is 0 -- a real, verified
+// difference from the PCB side's NewAtNode (which omits a zero angle,
+// matching real placed *footprints'* own convention): every real placed
+// *schematic symbol's* own `(at ...)` node, and every real
+// `(property ...)` node's own `(at ...)`, always carries the angle
+// argument, confirmed against every single one in
+// backend/testdata/schematics/Arduino_Uno.kicad_sch (both the symbol's own
+// placement, e.g. line 754's `(at 39.37 39.37 0)`, and every property, e.g.
+// line 13's `(at 0 7.62 0)` -- grep-checked, not sampled). A real bug this
+// fixed: reusing NewAtNode (2-argument `(at X Y)` for a zero angle) for
+// either of these produced a file real kicad-cli's own schematic loader
+// rejects outright ("Failed to load schematic", exit 3) -- caught by real
+// Docker-backed kicad-cli verification (Phase 3 slice 5) after an initial,
+// wrong guess (this project's own byte-exact round-trip tests don't check
+// this kind of real-loader structural requirement, and neither does this
+// project's own lenient parser).
+func (d *Document) schAtNode(x, y, angle float64) Node {
+	return d.List(" ",
+		d.Atom("", "at"),
+		d.Atom(" ", formatNumber(x)),
+		d.Atom(" ", formatNumber(y)),
+		d.Atom(" ", formatNumber(angle)),
+	)
+}
+
 func (d *Document) symbolProperty(name, value string, x, y float64, hide bool) Node {
 	return d.List(" ",
 		d.Atom("", "property"),
 		d.Atom(" ", QuoteString(name)),
 		d.Atom(" ", QuoteString(value)),
-		d.NewAtNode(x, y, 0),
+		d.schAtNode(x, y, 0),
 		d.fontEffects(hide),
 	)
 }

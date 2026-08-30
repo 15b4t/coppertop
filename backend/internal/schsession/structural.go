@@ -196,6 +196,7 @@ func (s *Session) CreateSymbol(identity string, p CreateSymbolParams) error {
 	node := s.Doc.NewSymbolInstance(kicad.NewSymbolInstanceParams{
 		LibID: p.SymbolID, X: p.X, Y: p.Y, Angle: p.Angle, Mirror: p.Mirror, Unit: unit,
 		Reference: reference, Value: symDef.Name, Pins: pins, ProjectName: s.ProjectName,
+		RootSheetUUID: s.rootSheetUUID(),
 	}, identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node

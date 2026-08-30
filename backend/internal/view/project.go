@@ -145,7 +145,7 @@ func projectFootprint(fp kicad.Node, geo *GeometryBuffers) FootprintMeta {
 		fm.Flipped = strings.HasPrefix(fm.Layer, "B.")
 	}
 
-	fm.Ref, fm.Value = footprintRefValue(fp)
+	fm.Ref, fm.Value = FootprintRefValue(fp)
 
 	if x, y, angle, err := kicad.AtPosition(fp); err == nil {
 		fm.Pos = [3]float64{x, y, angle}
@@ -583,12 +583,17 @@ func textItem(n kicad.Node, kind string) (TextItem, bool) {
 	return item, true
 }
 
-// footprintRefValue reads a footprint's reference designator and value.
+// FootprintRefValue reads a footprint's reference designator and value.
 // Verified against real corpus files (SOURCES.md): KiCad 9.0 stores these
 // as (property "Reference" "R6" ...) / (property "Value" ...); KiCad 7 has
 // no (property ...) node for these and uses (fp_text reference "R52" ...)
 // / (fp_text value ...) instead. Both are checked.
-func footprintRefValue(fp kicad.Node) (ref, value string) {
+//
+// Exported (not just this package's own projectFootprint internal use) so
+// Phase 3 slice 5's update-PCB-from-schematic sync (cmd/server/syncpcb.go)
+// can match a netlist component's own Ref against an already-placed board
+// footprint without a second implementation of this same read.
+func FootprintRefValue(fp kicad.Node) (ref, value string) {
 	for c := range fp.Children() {
 		if c.Kind() != kicad.KindList || c.NumChildren() < 3 {
 			continue

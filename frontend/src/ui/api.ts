@@ -767,6 +767,50 @@ export async function runERC(projectId: string): Promise<ErcResponse> {
   return (await resp.json()) as ErcResponse;
 }
 
+// --- Update PCB from schematic (backend/cmd/server/syncpcb.go, Phase 3 slice 5) ---
+
+export interface SyncComponentDiff {
+  ref: string;
+  value: string;
+  footprint_id?: string;
+  status: "add" | "present" | "unresolved_footprint";
+}
+
+export interface SyncDiffResponse {
+  to_add: SyncComponentDiff[];
+  present: SyncComponentDiff[];
+  unresolved: SyncComponentDiff[];
+  to_remove: string[];
+}
+
+/** Computes (without applying) the diff between the schematic's current
+ * netlist and the board's current footprint set (R-SCH-7's "reviewable
+ * change preview before it is applied"). Single-sheet-only scope: matches
+ * by reference designator alone (see syncpcb.go's own doc comment for
+ * why that's sufficient here but not architecture Δ4's full answer). */
+export async function syncPcbPreview(projectId: string): Promise<SyncDiffResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/sync-pcb/preview`, { method: "POST" });
+  await throwIfNotOk(resp, "sync preview");
+  return (await resp.json()) as SyncDiffResponse;
+}
+
+export interface SyncApplyResponse {
+  added: string[];
+  failed: Record<string, string>;
+  skipped: SyncDiffResponse;
+}
+
+/** Applies the "to add" half of the diff: one real, undoable, logged
+ * CREATE_FOOTPRINT per netlist component missing from the board,
+ * placed in a simple staging grid (the netlist carries no placement hint
+ * at all). Never removes a board footprint automatically, even one no
+ * longer in the netlist (R-SCH-7). */
+export async function syncPcbApply(projectId: string): Promise<SyncApplyResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/sync-pcb/apply`, { method: "POST" });
+  await throwIfNotOk(resp, "sync apply");
+  return (await resp.json()) as SyncApplyResponse;
+}
+
 /** api_key is a query param, not a header: browsers can't set custom
  * headers on a WebSocket handshake. internal/auth.Service.FromWSRequest
  * accepts a `session_token` query param specifically for this route (its

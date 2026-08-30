@@ -126,3 +126,70 @@ func TestEditObjectReferenceThenUndo(t *testing.T) {
 		t.Fatalf("Reference after undo = %q, want R1", got)
 	}
 }
+
+// TestEditObjectReference_KeepsInstancesPathInSync is a regression test for
+// a real bug found via real Docker-backed kicad-cli verification (Phase 3
+// slice 5): a symbol instance's own (instances (project ... (path ...
+// (reference "...") ...)))) block carries a SECOND copy of the reference,
+// alongside the top-level (property "Reference" ...) EditObject changes --
+// leaving these two out of sync makes real kicad-cli's own schematic
+// loader refuse the file outright ("Failed to load schematic", exit 3),
+// even though this project's own byte-exact round-trip tests never catch
+// it (they don't check cross-field consistency against a real loader).
+// Uses a real corpus symbol (which, unlike this package's own minimal
+// testSchematic fixture, has a real (instances ...) block to exercise).
+func TestEditObjectReference_KeepsInstancesPathInSync(t *testing.T) {
+	const realSymbolUUID = "00000000-0000-0000-0000-000056d71773" // J1, Arduino_Uno.kicad_sch
+	s := newRealCorpusSession(t, "Arduino_Uno.kicad_sch")
+
+	node, ok := s.Index[realSymbolUUID]
+	if !ok {
+		t.Fatalf("test assumption violated: symbol %s not found", realSymbolUUID)
+	}
+	instanceRefBefore := readInstanceReferenceForTest(t, node)
+	if instanceRefBefore != "J1" {
+		t.Fatalf("test assumption violated: instance reference = %q, want J1", instanceRefBefore)
+	}
+
+	newRef := "J99"
+	if err := s.EditObject(realSymbolUUID, EditObjectParams{Reference: &newRef}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readProperty(node, "Reference"); got != "J99" {
+		t.Fatalf("top-level Reference property = %q, want J99", got)
+	}
+	if got := readInstanceReferenceForTest(t, node); got != "J99" {
+		t.Fatalf("instances/project/path/reference = %q, want J99 (must match the top-level property)", got)
+	}
+
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readProperty(node, "Reference"); got != "J1" {
+		t.Fatalf("top-level Reference property after undo = %q, want J1", got)
+	}
+	if got := readInstanceReferenceForTest(t, node); got != "J1" {
+		t.Fatalf("instances/project/path/reference after undo = %q, want J1 (must match the top-level property)", got)
+	}
+}
+
+func readInstanceReferenceForTest(t *testing.T, sym kicad.Node) string {
+	t.Helper()
+	inst := sym.Child("instances")
+	if inst.IsNil() {
+		t.Fatal("symbol has no (instances ...) block")
+	}
+	proj := inst.Child("project")
+	if proj.IsNil() {
+		t.Fatal("(instances ...) has no (project ...) child")
+	}
+	path := proj.Child("path")
+	if path.IsNil() {
+		t.Fatal("(project ...) has no (path ...) child")
+	}
+	ref := path.Child("reference")
+	if ref.IsNil() || ref.NumChildren() < 2 {
+		t.Fatal("(path ...) has no (reference ...) child")
+	}
+	return kicad.AtomValue(ref.ChildAt(1))
+}

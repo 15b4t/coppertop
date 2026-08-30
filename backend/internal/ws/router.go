@@ -89,6 +89,39 @@ func NewSessionRouter(sess *session.Session, lease *store.LeaseStore, log *store
 // the WS protocol to call Session().Save(...) directly.
 func (r *SessionRouter) Session() *session.Session { return r.sess }
 
+// LogSyncedMutation appends one already-applied mutation to this router's
+// own command log, for a plain-HTTP batch caller (Phase 3 slice 5's
+// update-PCB-from-schematic sync, cmd/server/syncpcb.go) that calls
+// Session().CreateFootprint(...) directly rather than going through
+// HandleEnvelope -- CLAUDE.md's fixed mutation order and architecture
+// Δ4's own "sync is not a special, unaudited code path that bypasses the
+// command log" requirement both still apply to a mutation that happened to
+// arrive over HTTP instead of a WS envelope. docVersion should be
+// Session's own DocVersion read immediately after the mutation call that
+// produced it, matching the "docVersion is the state *after* applying this
+// command" contract CommandLog.Append already documents.
+//
+// seq is caller-supplied rather than an internally tracked counter (unlike
+// every WS-originated log entry, whose seq comes from that connection's
+// own monotonic counter) -- session_commands' primary key is
+// (project_id, seq), so the caller must supply a value that has never been
+// used for this project before (e.g. querying MAX(seq)+1 once before a
+// whole batch of synced mutations and incrementing locally per entry).
+// Reusing seq=0 (or any fixed value) for every call would collide on the
+// second synced mutation in a batch -- the exact same class of real bug
+// already found and fixed for schematic_commands' own seq handling
+// earlier in this phase (frontend/src/engine/schematic/engine.ts's
+// refreshFromServer doc comment); do not repeat it here.
+//
+// This deliberately does NOT broadcast a PATCH to any attached WS
+// connection (unlike applyLocked) -- a disclosed limitation: a client with
+// an open WS session won't see a sync-applied change reflected live; it
+// needs to reload to pick up the new state, the same way it would after
+// another user's Save from an entirely different tab.
+func (r *SessionRouter) LogSyncedMutation(ctx context.Context, seq uint64, action, targetUUID string, params json.RawMessage, docVersion uint64) error {
+	return r.log.Append(ctx, r.ProjectID, seq, action, targetUUID, params, docVersion)
+}
+
 // Attach registers c with the router and attempts to acquire the write
 // lease for it, sending the initial LEASE frame. The first connection to
 // attach normally gets write access; later connections are read-only until
