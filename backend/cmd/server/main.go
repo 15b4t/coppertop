@@ -79,6 +79,15 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	blobStore := store.NewBlobStore(objStore, pool)
 	sandbox := newBatchSandbox(batchWorkDir)
 
+	// schRegistry/schHub are a second, independent WS serving stack for a
+	// project's .kicad_sch document (Phase 3 slice 2) -- a separate Hub
+	// (not a second route dispatched through the same one) since Hub binds
+	// one Handler for its whole lifetime, and registry/schRegistry must
+	// never share an in-memory router cache (see SchematicRegistry's own
+	// doc comment).
+	schRegistry := newSchematicRegistry(pool, blobStore)
+	schHub := ws.NewHub(origins, schRegistry, authSvc)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
 
@@ -109,11 +118,15 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("DELETE /api/projects/{id}/net-class-patterns/{index}", handleDeleteNetClassPattern(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("PUT /api/projects/{id}/design-rule-presets", handleSetDesignRulePresets(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/schematic", handleGetSchematic(pool, blobStore, authSvc))
-	mux.HandleFunc("POST /api/projects/{id}/schematic", handleUploadSchematic(pool, blobStore, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/schematic", handleUploadSchematic(pool, blobStore, authSvc, limits, schRegistry))
+	mux.HandleFunc("POST /api/projects/{id}/schematic/save", handleSaveSchematic(pool, blobStore, schRegistry, authSvc, limits))
 	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
 	mux.HandleFunc("GET /api/symbols/search", handleSearchSymbols(authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
+	})
+	mux.HandleFunc("GET /ws/projects/{id}/schematic", func(w http.ResponseWriter, r *http.Request) {
+		schHub.Upgrade(w, r, r.PathValue("id"))
 	})
 	return withCORS(origins, mux)
 }

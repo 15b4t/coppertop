@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // realSchematic reads a real, cited corpus file
@@ -206,5 +209,128 @@ func TestUploadSchematicReplacesPrevious(t *testing.T) {
 	}
 	if len(out.Schematic.Sheets) != 2 {
 		t.Errorf("len(Sheets) = %d, want 2 (complex_hierarchy.kicad_sch's own sheets)", len(out.Schematic.Sheets))
+	}
+}
+
+// dialAndDrainSchematicLoad connects to projectID's schematic WS endpoint,
+// reads and discards LEASE and SCHEMATIC_LOAD, and returns the open
+// connection ready for mutation frames -- mirrors
+// dialAndDrainBoardLoad (main_test.go) for the schematic route.
+func dialAndDrainSchematicLoad(t *testing.T, srv *httptest.Server, token, projectID string) *websocket.Conn {
+	t.Helper()
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+token)
+	headers.Set("Origin", "http://allowed.example")
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/projects/" + projectID + "/schematic"
+	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
+	if err != nil {
+		t.Fatalf("Dial: %v (resp %v)", err, wsResp)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage (LEASE): %v", err)
+	}
+	var lease map[string]any
+	if err := json.Unmarshal(msg, &lease); err != nil {
+		t.Fatal(err)
+	}
+	if lease["type"] != "LEASE" {
+		t.Fatalf("first frame = %v, want LEASE", lease)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, loadMsg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage (SCHEMATIC_LOAD): %v", err)
+	}
+	var load map[string]any
+	if err := json.Unmarshal(loadMsg, &load); err != nil {
+		t.Fatal(err)
+	}
+	if load["type"] != "SCHEMATIC_LOAD" {
+		t.Fatalf("second frame = %v, want SCHEMATIC_LOAD", load)
+	}
+	return conn
+}
+
+// TestCreateSymbolThenSaveThenReload is Phase 3 slice 2's own end-to-end
+// path: upload a project + a real schematic, connect over WS, place a real
+// hosted-library symbol (CREATE_SYMBOL), save, and confirm a fresh GET
+// (which re-parses the newly saved blob from scratch, not the live
+// in-memory session) reports the new symbol -- proving the save path
+// actually persisted the mutation, not just applied it in memory.
+func TestCreateSymbolThenSaveThenReload(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	uploadResp := uploadTestSchematic(t, srv, token, upload.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	defer func() { _ = uploadResp.Body.Close() }()
+	if uploadResp.StatusCode != http.StatusCreated {
+		t.Fatalf("schematic upload status = %d, want 201", uploadResp.StatusCode)
+	}
+
+	before := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = before.Body.Close() }()
+	var beforeOut schematicResponse
+	if err := json.NewDecoder(before.Body).Decode(&beforeOut); err != nil {
+		t.Fatal(err)
+	}
+	symbolsBefore := len(beforeOut.Schematic.Symbols)
+
+	conn := dialAndDrainSchematicLoad(t, srv, token, upload.ID)
+
+	env := map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_SYMBOL",
+		"parameters": map[string]any{"symbol_id": "Device:LED", "x": 100, "y": 100, "unit": 1},
+	}
+	b, _ := json.Marshal(env)
+	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, ackMsg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage (ACK): %v", err)
+	}
+	var ack map[string]any
+	if err := json.Unmarshal(ackMsg, &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_SYMBOL" {
+		t.Fatalf("ACK = %v", ack)
+	}
+
+	saveReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/schematic/save", nil)
+	saveResp, err := http.DefaultClient.Do(saveReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = saveResp.Body.Close() }()
+	if saveResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(saveResp.Body)
+		t.Fatalf("save status = %d, body = %s", saveResp.StatusCode, body)
+	}
+
+	after := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = after.Body.Close() }()
+	var afterOut schematicResponse
+	if err := json.NewDecoder(after.Body).Decode(&afterOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(afterOut.Schematic.Symbols) != symbolsBefore+1 {
+		t.Fatalf("symbol count after save+reload = %d, want %d", len(afterOut.Schematic.Symbols), symbolsBefore+1)
+	}
+	found := false
+	for _, sym := range afterOut.Schematic.Symbols {
+		if sym.LibID == "Device:LED" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("saved+reloaded schematic does not contain the newly placed Device:LED symbol")
 	}
 }

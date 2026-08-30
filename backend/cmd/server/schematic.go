@@ -122,7 +122,13 @@ type uploadSchematicResponse struct {
 // byte-for-byte is rejected outright -- T-1's discipline
 // (architecture/phase_03.md Δ1), extended to .kicad_sch, is a precondition
 // for ever storing one, not just a later test.
-func handleUploadSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+//
+// schRegistry.evict is called on success (Phase 3 slice 2): a re-upload
+// while a live authoring WS session for the old file is cached would
+// otherwise leave that session's in-memory doc silently stale against the
+// new sch_uri this call just wrote -- the next WS connect must re-load
+// from the freshly uploaded blob, not resume the old cached session.
+func handleUploadSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.Service, limits *Limits, schRegistry *SchematicRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
@@ -213,11 +219,122 @@ func handleUploadSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, authS
 			}
 			_ = limits.Quota.ReleaseStorage(r.Context(), accountID, prevBytes)
 		}
+		schRegistry.evict(projectID)
 
 		writeJSON(w, http.StatusCreated, uploadSchematicResponse{
 			KicadVersion: kicadVersion,
 			Generator:    generator,
 			WriteAccess:  kicad.IsSupportedSchematicVersion(kicadVersion),
+		})
+	}
+}
+
+// handleSaveSchematic triggers a non-destructive save of a project's live
+// in-memory schematic authoring session (Phase 3 slice 2), the schematic
+// counterpart of handleSave: reserve quota -> put a new content-addressed
+// blob -> verify by reading it back and re-parsing -> update sch_uri/
+// sch_bytes -> release the old blob. Unlike handleSave, there is no
+// separate revisions table (this slice's own disclosed, narrower scope --
+// see migration 0007_schematic_session.sql's own comment): the project row
+// itself IS the one current checkpoint, same model the original upload
+// path (handleUploadSchematic) already established.
+//
+// Requires a live schsession.Session to already exist for this project
+// (SchematicRegistry.routerFor, itself requiring a schematic to have been
+// uploaded at least once) -- a project that has never had a schematic
+// connected over WS at least once returns 404, the same "nothing to save
+// yet" signal handleSave's own routerFor failure path gives on the board
+// side.
+func handleSaveSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, schRegistry *SchematicRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if !limits.allowSave(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+			return
+		}
+
+		router, err := schRegistry.routerFor(r.Context(), projectID)
+		if err != nil {
+			log.Printf("save schematic: loading project %s: %v", projectID, err)
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		sess := router.Session()
+		serialized, docVersion := sess.Snapshot()
+		data := []byte(serialized)
+
+		if err := limits.Quota.ReserveStorage(r.Context(), accountID, int64(len(data))); err != nil {
+			if errors.Is(err, store.ErrStorageQuotaExceeded) {
+				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
+				return
+			}
+			log.Printf("reserve storage (schematic save): %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseNewReservation := func() { _ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data))) }
+
+		hash, err := blobStore.Put(r.Context(), data)
+		if err != nil {
+			releaseNewReservation()
+			log.Printf("store schematic revision blob: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		written, err := blobStore.Get(r.Context(), hash)
+		if err != nil || string(written) != serialized {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("schematic save verify failed (read-back mismatch): %v", err)
+			writeJSON(w, http.StatusConflict, map[string]any{"type": "ERROR", "code": "SAVE_VERIFY_FAILED", "fatal": false})
+			return
+		}
+		if _, err := schview.ParseSource(r.Context(), string(written)); err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("schematic save verify failed (re-parse): %v", err)
+			writeJSON(w, http.StatusConflict, map[string]any{"type": "ERROR", "code": "SAVE_VERIFY_FAILED", "fatal": false})
+			return
+		}
+
+		var prevURI *string
+		var prevBytes int64
+		if err := pool.QueryRow(r.Context(), `SELECT sch_uri, sch_bytes FROM projects WHERE id = $1`, projectID).
+			Scan(&prevURI, &prevBytes); err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("read prior schematic (save): %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if _, err := pool.Exec(r.Context(),
+			`UPDATE projects SET sch_uri = $1, sch_bytes = $2 WHERE id = $3`,
+			store.BlobKey(hash), len(data), projectID); err != nil {
+			_ = blobStore.Release(context.Background(), hash)
+			releaseNewReservation()
+			log.Printf("update sch_uri (save): %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if prevURI != nil && *prevURI != "" {
+			if prevHash, ok := store.ParseBlobKey(*prevURI); ok {
+				_ = blobStore.Release(r.Context(), prevHash)
+			}
+			_ = limits.Quota.ReleaseStorage(r.Context(), accountID, prevBytes)
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"type": "SAVED", "uri": store.BlobKey(hash), "doc_version": docVersion,
 		})
 	}
 }

@@ -1,0 +1,205 @@
+package kicad
+
+import "strconv"
+
+// This file's constructors are schematic-side counterparts of create.go's
+// board-side ones (NewSegment, NewVia, ...): "this platform's own
+// consistent, single-line format for newly-created nodes" (NewSegment's own
+// doc comment), not a claim of byte-for-byte matching KiCad's own
+// multi-line pretty-printing for hand-authored content. Every shape below
+// is verified against real corpus files
+// (backend/testdata/schematics/complex_hierarchy.kicad_sch), cited per
+// constructor.
+
+// NewWire constructs a new (wire ...) node, matching the real, verified
+// shape (complex_hierarchy.kicad_sch line 493): "(wire (pts (xy X1 Y1) (xy
+// X2 Y2)) (stroke (width 0) (type solid)) (uuid|tstamp ID))". Real files
+// use stroke width 0 (meaning "default width," the same convention used
+// elsewhere in this format) for every wire in this project's corpus.
+func (d *Document) NewWire(x1, y1, x2, y2 float64, identity string, style IdentityStyle) Node {
+	pts := d.List(" ", d.Atom("", "pts"),
+		d.List(" ", d.Atom("", "xy"), d.Atom(" ", formatNumber(x1)), d.Atom(" ", formatNumber(y1))),
+		d.List(" ", d.Atom("", "xy"), d.Atom(" ", formatNumber(x2)), d.Atom(" ", formatNumber(y2))),
+	)
+	stroke := d.List(" ",
+		d.Atom("", "stroke"),
+		d.singleValue("width", formatNumber(0)),
+		d.List(" ", d.Atom("", "type"), d.Atom(" ", "solid")),
+	)
+	return d.List("", d.Atom("", "wire"), pts, stroke, d.identityChild(style, identity))
+}
+
+// NewJunction constructs a new (junction ...) node, matching the real,
+// verified shape (complex_hierarchy.kicad_sch line 468): "(junction (at X
+// Y) (diameter 1.016) (color 0 0 0 0) (uuid|tstamp ID))". diameter 1.016 and
+// color "0 0 0 0" (meaning "use the theme default," the corpus's own only
+// observed value for both fields) are constants, not per-instance
+// parameters -- every real junction in this project's corpus uses them.
+func (d *Document) NewJunction(x, y float64, identity string, style IdentityStyle) Node {
+	color := d.List(" ",
+		d.Atom("", "color"),
+		d.Atom(" ", "0"), d.Atom(" ", "0"), d.Atom(" ", "0"), d.Atom(" ", "0"),
+	)
+	return d.List("",
+		d.Atom("", "junction"),
+		d.xyPair("at", x, y),
+		d.singleValue("diameter", formatNumber(1.016)),
+		color,
+		d.identityChild(style, identity),
+	)
+}
+
+// NewNoConnect constructs a new (no_connect ...) node, matching the real,
+// verified shape (complex_hierarchy.kicad_sch line 490): "(no_connect (at X
+// Y) (uuid|tstamp ID))".
+func (d *Document) NewNoConnect(x, y float64, identity string, style IdentityStyle) Node {
+	return d.List("", d.Atom("", "no_connect"), d.xyPair("at", x, y), d.identityChild(style, identity))
+}
+
+// schFontSize is this platform's own fixed default text size (mm) for
+// newly-created label/property text -- matches the corpus's own single
+// most common real value (frontend/src/engine/schematic/bake.ts's
+// DEFAULT_FONT_SIZE), not a per-node parameter this first cut exposes.
+const schFontSize = 1.27
+
+func (d *Document) fontEffects(hide bool) Node {
+	font := d.List(" ", d.Atom("", "font"),
+		d.List(" ", d.Atom("", "size"), d.Atom(" ", formatNumber(schFontSize)), d.Atom(" ", formatNumber(schFontSize))),
+	)
+	if hide {
+		return d.List(" ", d.Atom("", "effects"), font, d.Atom(" ", "hide"))
+	}
+	return d.List(" ", d.Atom("", "effects"), font)
+}
+
+// NewLabel constructs a new (label ...) local net label, matching the
+// real, verified shape (complex_hierarchy.kicad_sch line 670): `(label
+// "TEXT" (at X Y ANGLE) (effects (font (size 1.524 1.524)) (justify left
+// bottom)) (uuid|tstamp ID))`. This constructor omits the real file's own
+// `(fields_autoplaced)` marker and `(justify ...)` hint -- both are cosmetic
+// KiCad auto-placement metadata (confirmed optional: this project's own
+// schview extraction never reads either), not structural to what a label
+// means, so newly-created labels default to plain, unjustified text.
+func (d *Document) NewLabel(text string, x, y, angle float64, identity string, style IdentityStyle) Node {
+	return d.List("",
+		d.Atom("", "label"),
+		d.Atom(" ", QuoteString(text)),
+		d.NewAtNode(x, y, angle),
+		d.fontEffects(false),
+		d.identityChild(style, identity),
+	)
+}
+
+// SymbolPin is one placed-instance pin reference this platform writes as
+// `(pin "NUMBER" (uuid|tstamp ID))` -- verified against
+// complex_hierarchy.kicad_sch (e.g. line 690: `(pin "1" (uuid ...))`).
+// Number is the library definition's own pin number (schview.Pin.Number);
+// Identity is a freshly generated identity for this specific placed pin
+// (distinct from both the symbol instance's own identity and the library
+// definition's pin, since a real file gives every placed pin its own uuid
+// -- confirmed: no real placed pin reuses its symbol instance's uuid).
+type SymbolPin struct {
+	Number   string
+	Identity string
+}
+
+// NewSymbolInstanceParams is everything NewSymbolInstance needs beyond
+// identity/style -- the placement-time facts a caller (schsession.CreateSymbol)
+// already has after resolving a symbollib.Symbol and picking a unit/reference.
+type NewSymbolInstanceParams struct {
+	LibID       string // "Library:Name", e.g. "Device:R" -- the placed instance's lib_id, matching its lib_symbols cache key
+	X, Y, Angle float64
+	Mirror      string // "x", "y", or "" -- same convention as schview.Symbol.Mirror
+	Unit        int
+	Reference   string
+	Value       string
+	Footprint   string // "" if none chosen yet
+	Datasheet   string // "" if none
+	Pins        []SymbolPin
+	ProjectName string // this platform's own `(instances (project "..." ...))` label -- see doc comment below
+}
+
+// NewSymbolInstance constructs a new placed `(symbol ...)` instance,
+// matching the real, verified shape
+// (complex_hierarchy.kicad_sch lines 675-699, the placed CONN_2 instance):
+// "(symbol (lib_id "Lib:Name") (at X Y ANGLE) [(mirror M)] (unit U) (in_bom
+// yes) (on_board yes) (dnp no) (uuid|tstamp ID) (property "Reference" "REF"
+// (at ..) (effects ..)) (property "Value" "VAL" (at ..) (effects ..))
+// (property "Footprint" "FP" (at ..) (effects (font ..) hide)) (property
+// "Datasheet" "DS" (at ..) (effects (font ..) hide)) (pin "N" (uuid ID))...
+// (instances (project "NAME" (path "/" (reference "REF") (unit U)))))".
+//
+// Property `(at ...)` positions are a deliberate, disclosed simplification:
+// real KiCad rotates/mirrors each property's own library-template offset
+// together with the symbol instance's own transform, which is real,
+// verified geometry this project's render path already implements for
+// *body* graphics (transform.ts's symbolTransform) but not yet for
+// per-property text placement, and property position is purely cosmetic
+// (it does not affect connectivity, netlist, ERC, or DRC -- confirmed by
+// this project's own schview extraction, which reads Reference/Value only
+// as plain strings, never their position). This constructor places
+// Reference/Value at small fixed offsets from the instance's own absolute
+// (X, Y) instead, and Footprint/Datasheet hidden at the instance origin --
+// the same "this platform's own consistent format for newly-created
+// nodes" latitude NewSegment's doc comment already establishes, applied
+// here to a cosmetic field specifically so it isn't confused with a
+// guessed structural fact.
+//
+// ProjectName fills the `(instances (project "NAME" ...))` block's project
+// label. Real KiCad uses the actual KiCad project's own name here, which
+// this platform's document model has no equivalent concept of yet (single-
+// sheet-only, tmp/phase-3/ROADMAP.md decision #3 -- there is no multi-file
+// project structure to name); the caller passes this platform's own
+// project ID so the field is at least stable and non-empty, not a
+// guessed/invented external fact.
+//
+// path is always "/" (the root, and only, sheet) -- single-sheet-only.
+func (d *Document) NewSymbolInstance(p NewSymbolInstanceParams, identity string, style IdentityStyle) Node {
+	sym := d.List("",
+		d.Atom("", "symbol"),
+		d.singleValue("lib_id", QuoteString(p.LibID)),
+	)
+	sym.AppendChild(d.NewAtNode(p.X, p.Y, p.Angle))
+	if p.Mirror == "x" || p.Mirror == "y" {
+		sym.AppendChild(d.List(" ", d.Atom("", "mirror"), d.Atom(" ", p.Mirror)))
+	}
+	sym.AppendChild(d.singleValue("unit", strconv.Itoa(p.Unit)))
+	sym.AppendChild(d.List(" ", d.Atom("", "in_bom"), d.Atom(" ", "yes")))
+	sym.AppendChild(d.List(" ", d.Atom("", "on_board"), d.Atom(" ", "yes")))
+	sym.AppendChild(d.List(" ", d.Atom("", "dnp"), d.Atom(" ", "no")))
+	sym.AppendChild(d.identityChild(style, identity))
+
+	sym.AppendChild(d.symbolProperty("Reference", p.Reference, p.X+2, p.Y-2, false))
+	sym.AppendChild(d.symbolProperty("Value", p.Value, p.X+2, p.Y+2, false))
+	sym.AppendChild(d.symbolProperty("Footprint", p.Footprint, p.X, p.Y, true))
+	sym.AppendChild(d.symbolProperty("Datasheet", p.Datasheet, p.X, p.Y, true))
+
+	for _, pin := range p.Pins {
+		sym.AppendChild(d.List(" ",
+			d.Atom("", "pin"),
+			d.Atom(" ", QuoteString(pin.Number)),
+			d.identityChild(style, pin.Identity),
+		))
+	}
+
+	path := d.List(" ",
+		d.Atom("", "path"),
+		d.Atom(" ", QuoteString("/")),
+		d.List(" ", d.Atom("", "reference"), d.Atom(" ", QuoteString(p.Reference))),
+		d.List(" ", d.Atom("", "unit"), d.Atom(" ", strconv.Itoa(p.Unit))),
+	)
+	project := d.List(" ", d.Atom("", "project"), d.Atom(" ", QuoteString(p.ProjectName)), path)
+	sym.AppendChild(d.List(" ", d.Atom("", "instances"), project))
+
+	return sym
+}
+
+func (d *Document) symbolProperty(name, value string, x, y float64, hide bool) Node {
+	return d.List(" ",
+		d.Atom("", "property"),
+		d.Atom(" ", QuoteString(name)),
+		d.Atom(" ", QuoteString(value)),
+		d.NewAtNode(x, y, 0),
+		d.fontEffects(hide),
+	)
+}

@@ -71,6 +71,42 @@ func BuildFullIndex(root Node) Index {
 	return idx
 }
 
+// schematicIndexedTopLevelKinds are the top-level node types Phase 3's
+// schematic object lifecycle protocol (architecture Δ5) can target by
+// UUID: symbol/wire/junction/label/no_connect/text/sheet, verified against
+// real corpus files (backend/testdata/schematics/) to all carry the same
+// (uuid ...)/(tstamp ...) identity convention as the PCB side's indexed
+// kinds. A separate set from fullyIndexedTopLevelKinds (not a union) since
+// a schematic and a board never share one document/index -- keeping them
+// apart also means a schematic-only kind (e.g. "symbol") is never
+// accidentally indexable against a *board* document, where "symbol" has no
+// meaning at all.
+var schematicIndexedTopLevelKinds = map[string]bool{
+	"symbol":     true,
+	"wire":       true,
+	"junction":   true,
+	"label":      true,
+	"no_connect": true,
+	"text":       true,
+	"sheet":      true,
+}
+
+// BuildSchematicIndex is BuildFullIndex's schematic-side counterpart --
+// indexes every top-level node schsession.Session can create/delete/edit
+// by its identity value.
+func BuildSchematicIndex(root Node) Index {
+	idx := make(Index)
+	for c := range root.Children() {
+		if c.Kind() != KindList || !schematicIndexedTopLevelKinds[c.Head()] {
+			continue
+		}
+		if id := NodeIdentity(c); id != "" {
+			idx[id] = c
+		}
+	}
+	return idx
+}
+
 // NodeIdentity returns a top-level node's identity value (its (uuid ...) or
 // (tstamp ...) child), or "" if it has neither. Generalizes FootprintUUID's
 // original uuid/tstamp fallback to any indexed node type, since segment and
