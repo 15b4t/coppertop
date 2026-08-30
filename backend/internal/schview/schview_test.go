@@ -2,6 +2,7 @@ package schview
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,6 +140,126 @@ func TestExtractArduinoUno(t *testing.T) {
 		if s.Reference == "" {
 			t.Errorf("symbol %q (uuid %s) has no Reference property", s.LibID, s.UUID)
 		}
+	}
+}
+
+// TestExtractArduinoUnoAnnotations covers the three sheet-level node types
+// added after the original spike (label, no_connect, free text), with
+// counts independently grep-verified against the real file (`grep -c '^  (label '`
+// etc. -- the leading two-space indent matters, since it's what
+// distinguishes a sheet-level node from something nested inside a symbol
+// definition).
+func TestExtractArduinoUnoAnnotations(t *testing.T) {
+	src := readCorpus(t, "Arduino_Uno.kicad_sch")
+	doc, err := ParseSource(context.Background(), src)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	sch, err := Extract(doc)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if len(sch.Labels) != 26 {
+		t.Errorf("len(Labels) = %d, want 26", len(sch.Labels))
+	}
+	if len(sch.NoConnects) != 1 {
+		t.Errorf("len(NoConnects) = %d, want 1", len(sch.NoConnects))
+	}
+	if len(sch.Texts) != 1 {
+		t.Errorf("len(Texts) = %d, want 1", len(sch.Texts))
+	}
+	for _, l := range sch.Labels {
+		if l.UUID == "" {
+			t.Errorf("label %q has no uuid", l.Text)
+		}
+	}
+}
+
+// TestExtractSymbolDefConnGeneric confirms real symbol-body graphics are
+// extracted from a single-unit connector definition: 7 rectangles (6 pin
+// stubs + 1 outline box) and 6 pins, all tagged unit 1 -- the real counts
+// checked directly against Connector_Generic:Conn_01x06's own
+// "Conn_01x06_1_1" sub-block in Arduino_Uno.kicad_sch (this def has no
+// separate unit-0 sub-block at all, unlike a multi-unit part).
+func TestExtractSymbolDefConnGeneric(t *testing.T) {
+	src := readCorpus(t, "Arduino_Uno.kicad_sch")
+	doc, err := ParseSource(context.Background(), src)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	sch, err := Extract(doc)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	def, ok := sch.SymbolDefs["Connector_Generic:Conn_01x06"]
+	if !ok {
+		t.Fatalf("missing SymbolDefs entry for Connector_Generic:Conn_01x06")
+	}
+	if len(def.Rectangles) != 7 {
+		t.Errorf("len(Rectangles) = %d, want 7", len(def.Rectangles))
+	}
+	if len(def.Pins) != 6 {
+		t.Errorf("len(Pins) = %d, want 6", len(def.Pins))
+	}
+	if len(def.Circles) != 0 || len(def.Polylines) != 0 {
+		t.Errorf("expected no circles/polylines on a connector def, got %d/%d", len(def.Circles), len(def.Polylines))
+	}
+	for _, r := range def.Rectangles {
+		if r.Unit != 1 {
+			t.Errorf("rectangle unit = %d, want 1 (this def has no separate unit-0 sub-block)", r.Unit)
+		}
+	}
+	for _, p := range def.Pins {
+		if p.Unit != 1 {
+			t.Errorf("pin unit = %d, want 1", p.Unit)
+		}
+		if p.ElectricalType != "passive" {
+			t.Errorf("pin %q electrical type = %q, want passive", p.Number, p.ElectricalType)
+		}
+		if p.GraphicStyle != "line" {
+			t.Errorf("pin %q graphic style = %q, want line", p.Number, p.GraphicStyle)
+		}
+		if p.Name == "" || p.Number == "" {
+			t.Errorf("pin missing name/number: %+v", p)
+		}
+	}
+}
+
+// TestExtractSymbolDefVCCUnitZeroShared confirms the multi-unit "unit 0 is
+// shared graphics" mechanism (SymbolDef's own doc comment) against a real
+// power-symbol definition: complex_hierarchy_schlib:VCC nests a "VCC_0_1"
+// sub-block (1 polyline + 1 circle, the body/flag shape drawn regardless of
+// which unit is placed) and a separate "VCC_1_1" sub-block (the pin) --
+// confirmed directly against the real file, not assumed from the general
+// KiCad multi-unit convention.
+func TestExtractSymbolDefVCCUnitZeroShared(t *testing.T) {
+	src := readCorpus(t, "complex_hierarchy.kicad_sch")
+	doc, err := ParseSource(context.Background(), src)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	sch, err := Extract(doc)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	def, ok := sch.SymbolDefs["complex_hierarchy_schlib:VCC"]
+	if !ok {
+		t.Fatalf("missing SymbolDefs entry for complex_hierarchy_schlib:VCC")
+	}
+	if len(def.Polylines) != 1 || def.Polylines[0].Unit != 0 {
+		t.Errorf("Polylines = %+v, want exactly one, unit 0", def.Polylines)
+	}
+	if len(def.Circles) != 1 || def.Circles[0].Unit != 0 {
+		t.Errorf("Circles = %+v, want exactly one, unit 0", def.Circles)
+	}
+	if len(def.Pins) != 1 || def.Pins[0].Unit != 1 {
+		t.Fatalf("Pins = %+v, want exactly one, unit 1", def.Pins)
+	}
+	if def.Pins[0].ElectricalType != "power_in" {
+		t.Errorf("pin electrical type = %q, want power_in", def.Pins[0].ElectricalType)
 	}
 }
 
@@ -296,6 +417,66 @@ func TestWriteSVGProducesNonEmptyOutput(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("SVG output missing %q", want)
 		}
+	}
+}
+
+// TestJSONRoundTripPreservesDistinctFields guards against a real mistake
+// this package's own JSON tags could reintroduce: a struct tag written as
+// `X, Y float64 `json:"x"“ compiles fine but silently gives both fields
+// the identical tag, so Y clobbers X on marshal. This test marshals a
+// Schematic with deliberately distinct X/Y (and X1/Y1/X2/Y2, CX/CY) values
+// on every affected type and confirms round-tripping through JSON preserves
+// each one separately, not collapsed onto a shared key.
+func TestJSONRoundTripPreservesDistinctFields(t *testing.T) {
+	sch := &Schematic{
+		Symbols:    []Symbol{{UUID: "s1", X: 1, Y: 2}},
+		Wires:      []Wire{{UUID: "w1", X1: 1, Y1: 2, X2: 3, Y2: 4}},
+		Junctions:  []Junction{{UUID: "j1", X: 1, Y: 2}},
+		Sheets:     []Sheet{{UUID: "sh1", X: 1, Y: 2, W: 3, H: 4}},
+		Labels:     []Label{{UUID: "l1", X: 1, Y: 2}},
+		NoConnects: []NoConnect{{UUID: "n1", X: 1, Y: 2}},
+		Texts:      []Text{{UUID: "t1", X: 1, Y: 2}},
+		SymbolDefs: map[string]*SymbolDef{
+			"lib:Part": {
+				LibID:      "lib:Part",
+				Rectangles: []Rectangle{{X1: 1, Y1: 2, X2: 3, Y2: 4}},
+				Circles:    []Circle{{CX: 1, CY: 2, R: 3}},
+				Polylines:  []Polyline{{Points: []Point{{X: 1, Y: 2}, {X: 3, Y: 4}}}},
+				Pins:       []Pin{{X: 1, Y: 2, Angle: 3, Name: "1", Number: "1"}},
+			},
+		},
+	}
+
+	data, err := json.Marshal(sch)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var got Schematic
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if got.Symbols[0].X != 1 || got.Symbols[0].Y != 2 {
+		t.Errorf("Symbol X/Y = %v/%v, want 1/2", got.Symbols[0].X, got.Symbols[0].Y)
+	}
+	if got.Wires[0].X1 != 1 || got.Wires[0].Y1 != 2 || got.Wires[0].X2 != 3 || got.Wires[0].Y2 != 4 {
+		t.Errorf("Wire coords = %+v, want X1=1 Y1=2 X2=3 Y2=4", got.Wires[0])
+	}
+	if got.Sheets[0].X != 1 || got.Sheets[0].Y != 2 || got.Sheets[0].W != 3 || got.Sheets[0].H != 4 {
+		t.Errorf("Sheet coords = %+v, want X=1 Y=2 W=3 H=4", got.Sheets[0])
+	}
+	def := got.SymbolDefs["lib:Part"]
+	if def.Rectangles[0].X1 != 1 || def.Rectangles[0].Y1 != 2 || def.Rectangles[0].X2 != 3 || def.Rectangles[0].Y2 != 4 {
+		t.Errorf("Rectangle coords = %+v, want X1=1 Y1=2 X2=3 Y2=4", def.Rectangles[0])
+	}
+	if def.Circles[0].CX != 1 || def.Circles[0].CY != 2 || def.Circles[0].R != 3 {
+		t.Errorf("Circle coords = %+v, want CX=1 CY=2 R=3", def.Circles[0])
+	}
+	if len(def.Polylines[0].Points) != 2 || def.Polylines[0].Points[1].X != 3 || def.Polylines[0].Points[1].Y != 4 {
+		t.Errorf("Polyline points = %+v, want [{1 2} {3 4}]", def.Polylines[0].Points)
+	}
+	if def.Pins[0].X != 1 || def.Pins[0].Y != 2 || def.Pins[0].Angle != 3 {
+		t.Errorf("Pin coords = %+v, want X=1 Y=2 Angle=3", def.Pins[0])
 	}
 }
 

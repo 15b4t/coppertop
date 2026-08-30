@@ -1,0 +1,210 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// realSchematic reads a real, cited corpus file
+// (backend/testdata/schematics/SOURCES.md) rather than a fabricated
+// literal -- CLAUDE.md's "do not guess file-format facts" rule.
+func realSchematic(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "schematics", name))
+	if err != nil {
+		t.Fatalf("reading %s: %v", name, err)
+	}
+	return string(b)
+}
+
+func uploadTestSchematic(t *testing.T, srv *httptest.Server, token, projectID, src string) *http.Response {
+	t.Helper()
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+projectID+"/schematic", strings.NewReader(src))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestGetSchematicOnProjectWithNoSchematic(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	resp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var out schematicResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.HasSchematic {
+		t.Error("HasSchematic = true for a project uploaded with no .kicad_sch")
+	}
+	if out.Schematic != nil {
+		t.Error("Schematic payload should be nil when none has been uploaded")
+	}
+}
+
+// TestUploadThenGetSchematicRoundTrip confirms the whole slice-1 path end to
+// end against a real file: upload a board project, attach a real
+// Arduino_Uno.kicad_sch, then GET it back and confirm the extracted counts
+// match schview's own extraction tests (independently grep-verified against
+// the same file).
+func TestUploadThenGetSchematicRoundTrip(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+	src := realSchematic(t, "Arduino_Uno.kicad_sch")
+
+	uploadResp := uploadTestSchematic(t, srv, token, upload.ID, src)
+	defer func() { _ = uploadResp.Body.Close() }()
+	if uploadResp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(uploadResp.Body)
+		t.Fatalf("schematic upload status = %d, body = %s", uploadResp.StatusCode, body)
+	}
+	var uploaded uploadSchematicResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&uploaded); err != nil {
+		t.Fatal(err)
+	}
+	if uploaded.KicadVersion != "20221206" {
+		t.Errorf("KicadVersion = %q, want 20221206", uploaded.KicadVersion)
+	}
+	if !uploaded.WriteAccess {
+		t.Error("WriteAccess = false, want true for an allowlisted schematic version")
+	}
+
+	getResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = getResp.Body.Close() }()
+	if getResp.StatusCode != http.StatusOK {
+		t.Fatalf("get status = %d, want 200", getResp.StatusCode)
+	}
+	var out schematicResponse
+	if err := json.NewDecoder(getResp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.HasSchematic {
+		t.Fatal("HasSchematic = false after a successful schematic upload")
+	}
+	if out.Schematic == nil {
+		t.Fatal("Schematic payload is nil after a successful upload")
+	}
+	if len(out.Schematic.Symbols) != 9 {
+		t.Errorf("len(Symbols) = %d, want 9", len(out.Schematic.Symbols))
+	}
+	if len(out.Schematic.Wires) != 37 {
+		t.Errorf("len(Wires) = %d, want 37", len(out.Schematic.Wires))
+	}
+	if len(out.Schematic.Labels) != 26 {
+		t.Errorf("len(Labels) = %d, want 26", len(out.Schematic.Labels))
+	}
+	def, ok := out.Schematic.SymbolDefs["Connector_Generic:Conn_01x06"]
+	if !ok {
+		t.Fatal("missing real symbol-def graphics for Connector_Generic:Conn_01x06 over the wire")
+	}
+	if len(def.Rectangles) != 7 || len(def.Pins) != 6 {
+		t.Errorf("Conn_01x06 def = %d rectangles, %d pins; want 7, 6", len(def.Rectangles), len(def.Pins))
+	}
+}
+
+func TestUploadSchematicRejectsGarbage(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	resp := uploadTestSchematic(t, srv, token, upload.ID, "not a kicad file")
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUploadSchematicRejectsWrongFileKind(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	// A real .kicad_pcb is syntactically valid s-expressions but the wrong
+	// root head -- must be rejected, not silently accepted as a schematic.
+	resp := uploadTestSchematic(t, srv, token, upload.ID, testBoard(t))
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 (a .kicad_pcb body is not a valid .kicad_sch)", resp.StatusCode)
+	}
+}
+
+func TestUploadSchematicRejectsUnauthenticated(t *testing.T) {
+	srv := newTestServer(t)
+	resp, err := http.Post(srv.URL+"/api/projects/does-not-matter/schematic", "application/octet-stream", strings.NewReader(realSchematic(t, "Arduino_Uno.kicad_sch"))) //nolint:noctx
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestUploadSchematicForbiddenForNonOwner(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	ownerToken := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, ownerToken)
+
+	otherToken := signupAndLogin(t, authSvc)
+	resp := uploadTestSchematic(t, srv, otherToken, upload.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+// TestUploadSchematicReplacesPrevious confirms a second upload becomes the
+// project's new current schematic (mirrors saveProjectPro's checkpoint-
+// replace discipline), not an additional revision -- this slice is
+// deliberately not revisioned yet (tmp/phase-3/ROADMAP.md).
+func TestUploadSchematicReplacesPrevious(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	firstResp := uploadTestSchematic(t, srv, token, upload.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	_ = firstResp.Body.Close()
+	if firstResp.StatusCode != http.StatusCreated {
+		t.Fatalf("first upload status = %d, want 201", firstResp.StatusCode)
+	}
+
+	secondResp := uploadTestSchematic(t, srv, token, upload.ID, realSchematic(t, "complex_hierarchy.kicad_sch"))
+	defer func() { _ = secondResp.Body.Close() }()
+	if secondResp.StatusCode != http.StatusCreated {
+		t.Fatalf("second upload status = %d, want 201", secondResp.StatusCode)
+	}
+	var uploaded uploadSchematicResponse
+	if err := json.NewDecoder(secondResp.Body).Decode(&uploaded); err != nil {
+		t.Fatal(err)
+	}
+	if uploaded.KicadVersion != "20230121" {
+		t.Errorf("KicadVersion = %q, want 20230121 (complex_hierarchy.kicad_sch's own version)", uploaded.KicadVersion)
+	}
+
+	getResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = getResp.Body.Close() }()
+	var out schematicResponse
+	if err := json.NewDecoder(getResp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Schematic.Symbols) != 27 {
+		t.Errorf("len(Symbols) = %d, want 27 (complex_hierarchy.kicad_sch's count, not Arduino_Uno's)", len(out.Schematic.Symbols))
+	}
+	if len(out.Schematic.Sheets) != 2 {
+		t.Errorf("len(Sheets) = %d, want 2 (complex_hierarchy.kicad_sch's own sheets)", len(out.Schematic.Sheets))
+	}
+}

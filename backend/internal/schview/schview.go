@@ -46,25 +46,26 @@ func ParseSource(ctx context.Context, src string) (*kicad.Document, error) {
 // (reference)/(unit) pair, sheet paths carry a (page) instead. Both are
 // represented here uniformly, with the unused field left zero.
 type InstancePath struct {
-	Project   string
-	Path      string // "/" or "/<sheet-uuid>[/<sheet-uuid>...]"
-	Page      string // sheet instances only
-	Reference string // symbol instances only
-	Unit      int    // symbol instances only
+	Project   string `json:"project,omitempty"`
+	Path      string `json:"path"`                // "/" or "/<sheet-uuid>[/<sheet-uuid>...]"
+	Page      string `json:"page,omitempty"`      // sheet instances only
+	Reference string `json:"reference,omitempty"` // symbol instances only
+	Unit      int    `json:"unit,omitempty"`      // symbol instances only
 }
 
 // Symbol is one placed `(symbol (lib_id ...) ...)` instance.
 type Symbol struct {
-	UUID      string
-	LibID     string
-	X, Y      float64
-	Angle     float64
-	Mirror    string // "x", "y", or "" if absent
-	Unit      int
-	Reference string
-	Value     string
-	Footprint string
-	Instances []InstancePath
+	UUID      string         `json:"uuid"`
+	LibID     string         `json:"lib_id"`
+	X         float64        `json:"x"`
+	Y         float64        `json:"y"`
+	Angle     float64        `json:"angle"`
+	Mirror    string         `json:"mirror,omitempty"` // "x", "y", or "" if absent
+	Unit      int            `json:"unit"`
+	Reference string         `json:"reference"`
+	Value     string         `json:"value"`
+	Footprint string         `json:"footprint,omitempty"`
+	Instances []InstancePath `json:"instances,omitempty"`
 }
 
 // Wire is a two-point `(wire (pts (xy ..) (xy ..)) ...)` segment. Real
@@ -73,46 +74,182 @@ type Symbol struct {
 // only the first and last point are kept -- WireAllPoints exists for a
 // caller that needs every point.
 type Wire struct {
-	UUID           string
-	X1, Y1, X2, Y2 float64
-	PointCount     int // total (xy ..) points actually present, for callers that need to know if >2 was seen
+	UUID       string  `json:"uuid"`
+	X1         float64 `json:"x1"`
+	Y1         float64 `json:"y1"`
+	X2         float64 `json:"x2"`
+	Y2         float64 `json:"y2"`
+	PointCount int     `json:"point_count"` // total (xy ..) points actually present, for callers that need to know if >2 was seen
 }
 
 // Junction is a `(junction (at x y) ...)` node.
 type Junction struct {
-	UUID string
-	X, Y float64
+	UUID string  `json:"uuid"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
 }
 
 // Sheet is a `(sheet (at x y) (size w h) ...)` hierarchical sheet
 // placeholder -- the node a parent schematic uses to embed a child
 // .kicad_sch file.
 type Sheet struct {
-	UUID      string
-	Name      string // (property "Sheetname" ...)
-	File      string // (property "Sheetfile" ...)
-	X, Y      float64
-	W, H      float64
-	Instances []InstancePath
+	UUID      string         `json:"uuid"`
+	Name      string         `json:"name"` // (property "Sheetname" ...)
+	File      string         `json:"file"` // (property "Sheetfile" ...)
+	X         float64        `json:"x"`
+	Y         float64        `json:"y"`
+	W         float64        `json:"w"`
+	H         float64        `json:"h"`
+	Instances []InstancePath `json:"instances,omitempty"`
+}
+
+// Label is a `(label "text" (at x y angle) ...)` local net label. Real shape
+// confirmed against Arduino_Uno.kicad_sch (e.g. line 649): `(label "RX{slash}0"
+// (at 74.93 77.47 180) (fields_autoplaced) (effects ...) (uuid ...))`.
+// `hierarchical_label`/`global_label` are a different node head entirely and
+// do not appear anywhere in this package's corpus (grep-verified) -- not
+// extracted here; see docs/spikes/phase02_kicad_sch_spike.md's disclosed gap.
+type Label struct {
+	UUID  string  `json:"uuid"`
+	Text  string  `json:"text"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Angle float64 `json:"angle"`
+}
+
+// NoConnect is a `(no_connect (at x y) (uuid ...))` node, confirmed against
+// complex_hierarchy.kicad_sch (e.g. line 490).
+type NoConnect struct {
+	UUID string  `json:"uuid"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+}
+
+// Text is a free `(text "text" (at x y angle) (effects ...) (uuid ...))`
+// node, confirmed against ampli_ht.kicad_sch (e.g. line 974) -- real text
+// can contain literal "\n" sequences and (effects ...) can carry `bold`/
+// `italic` keywords, neither of which this struct interprets; callers get
+// the raw string and let the renderer decide.
+type Text struct {
+	UUID  string  `json:"uuid"`
+	Value string  `json:"value"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Angle float64 `json:"angle"`
+}
+
+// Point is one `(xy x y)` entry of a `(pts ...)` list.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Rectangle is a `(rectangle (start x1 y1) (end x2 y2) (stroke ...) (fill
+// ...))` symbol-body graphic, confirmed against real lib_symbols entries
+// (e.g. Arduino_Uno.kicad_sch's Conn_01x06_1_1 sub-symbol). StrokeType and
+// FillType are stored as the raw keyword actually present in the file
+// (e.g. "default", "none", "background") -- this package does not assume a
+// closed set for either, since the corpus already shows more than one real
+// fill value ("none" and "background" both occur).
+type Rectangle struct {
+	Unit        int     `json:"unit"`
+	X1          float64 `json:"x1"`
+	Y1          float64 `json:"y1"`
+	X2          float64 `json:"x2"`
+	Y2          float64 `json:"y2"`
+	StrokeWidth float64 `json:"stroke_width"`
+	StrokeType  string  `json:"stroke_type"`
+	FillType    string  `json:"fill_type"`
+}
+
+// Circle is a `(circle (center x y) (radius r) (stroke ...) (fill ...))`
+// symbol-body graphic, confirmed against real lib_symbols entries (e.g.
+// complex_hierarchy.kicad_sch's VCC_0_1 sub-symbol).
+type Circle struct {
+	Unit        int     `json:"unit"`
+	CX          float64 `json:"cx"`
+	CY          float64 `json:"cy"`
+	R           float64 `json:"r"`
+	StrokeWidth float64 `json:"stroke_width"`
+	StrokeType  string  `json:"stroke_type"`
+	FillType    string  `json:"fill_type"`
+}
+
+// Polyline is a `(polyline (pts (xy ..) (xy ..) ...) (stroke ...) (fill
+// ...))` symbol-body graphic, confirmed against real lib_symbols entries
+// (e.g. Arduino_Uno.kicad_sch's power-symbol sub-symbols). Unlike Wire
+// (which only keeps two endpoints, matching this spike's wire corpus),
+// every point is kept here -- a symbol body's real shape (e.g. a
+// power-flag arrow) depends on interior vertices, not just the first/last.
+type Polyline struct {
+	Unit        int     `json:"unit"`
+	Points      []Point `json:"points"`
+	StrokeWidth float64 `json:"stroke_width"`
+	StrokeType  string  `json:"stroke_type"`
+	FillType    string  `json:"fill_type"`
+}
+
+// Pin is a `(pin <electrical-type> <graphic-style> (at x y angle) (length
+// l) (name "n" ...) (number "n" ...))` symbol-body pin, confirmed against
+// real lib_symbols entries. ElectricalType values actually observed in this
+// package's corpus: "input", "output", "passive", "power_in", "power_out".
+// GraphicStyle values actually observed: "line", "inverted" (inverted only
+// seen on a "passive"-typed pin). Neither field is validated against a
+// closed set -- an unrecognized real-world value is stored as-is rather
+// than rejected, since this package's job is lossless extraction, not
+// schema enforcement.
+type Pin struct {
+	Unit           int     `json:"unit"`
+	ElectricalType string  `json:"electrical_type"`
+	GraphicStyle   string  `json:"graphic_style"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
+	Angle          float64 `json:"angle"`
+	Length         float64 `json:"length"`
+	Name           string  `json:"name"`
+	Number         string  `json:"number"`
+}
+
+// SymbolDef is one distinct library symbol definition from a file's own
+// embedded `(lib_symbols ...)` cache (architecture/phase_03.md Δ2 -- the
+// spike found this cache is authoritative for rendering an already-saved
+// file, no sym-lib-table lookup needed). A real definition nests one or
+// more `(symbol "<partname>_<unit>_<style>" ...)` sub-blocks holding the
+// actual graphics/pins (confirmed against real files: e.g.
+// "complex_hierarchy_schlib:LM358N" nests "LM358N_0_1"/"LM358N_1_1"/
+// "LM358N_2_1" for a 2-unit dual op-amp, where unit 0 holds graphics shared
+// across every unit). Rendering a placed Symbol instance with a given Unit
+// means drawing this definition's unit-0 primitives unioned with that
+// specific unit's own primitives.
+type SymbolDef struct {
+	LibID      string      `json:"lib_id"`
+	Rectangles []Rectangle `json:"rectangles,omitempty"`
+	Circles    []Circle    `json:"circles,omitempty"`
+	Polylines  []Polyline  `json:"polylines,omitempty"`
+	Pins       []Pin       `json:"pins,omitempty"`
 }
 
 // Schematic is this spike's extracted view of one parsed .kicad_sch file.
 type Schematic struct {
-	Version   string
-	Generator string
-	UUID      string // this file's own root (uuid ...) -- the sheet's own identity
+	Version   string `json:"version"`
+	Generator string `json:"generator"`
+	UUID      string `json:"uuid"` // this file's own root (uuid ...) -- the sheet's own identity
 
-	LibSymbolIDs []string // keys of this file's embedded (lib_symbols ...) cache
-	Symbols      []Symbol
-	Wires        []Wire
-	Junctions    []Junction
-	Sheets       []Sheet
+	LibSymbolIDs []string              `json:"lib_symbol_ids,omitempty"` // keys of this file's embedded (lib_symbols ...) cache
+	SymbolDefs   map[string]*SymbolDef `json:"symbol_defs,omitempty"`    // real body/pin graphics, keyed by lib_id -- see SymbolDef
+	Symbols      []Symbol              `json:"symbols,omitempty"`
+	Wires        []Wire                `json:"wires,omitempty"`
+	Junctions    []Junction            `json:"junctions,omitempty"`
+	Sheets       []Sheet               `json:"sheets,omitempty"`
+	Labels       []Label               `json:"labels,omitempty"`
+	NoConnects   []NoConnect           `json:"no_connects,omitempty"`
+	Texts        []Text                `json:"texts,omitempty"`
 
 	// RootSheetInstances is the top-level (sheet_instances ...) block --
 	// a direct list of (path (page ..)) entries, no (project ..) wrapper.
 	// This is a different shape from the per-symbol/per-sheet (instances
 	// (project ..)) blocks below it; see the spike report for why.
-	RootSheetInstances []InstancePath
+	RootSheetInstances []InstancePath `json:"root_sheet_instances,omitempty"`
 
 	// UnresolvedLibIDs lists every placed Symbol.LibID that does NOT
 	// appear as a key in this same file's own LibSymbolIDs. Empty on every
@@ -120,7 +257,7 @@ type Schematic struct {
 	// architecture/phase_03.md Δ2 (embedded-cache resolution, not a
 	// separate sym-lib-table lookup, at least for rendering an
 	// already-saved file).
-	UnresolvedLibIDs []string
+	UnresolvedLibIDs []string `json:"unresolved_lib_ids,omitempty"`
 }
 
 // Extract walks a parsed .kicad_sch document (see ParseSource) and builds a
@@ -145,6 +282,7 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 	}
 
 	libSet := make(map[string]bool)
+	sch.SymbolDefs = make(map[string]*SymbolDef)
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList {
 			continue
@@ -156,6 +294,7 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 					id := unquote(def.ChildAt(1).Raw())
 					sch.LibSymbolIDs = append(sch.LibSymbolIDs, id)
 					libSet[id] = true
+					sch.SymbolDefs[id] = parseSymbolDef(id, def)
 				}
 			}
 		case "symbol":
@@ -168,6 +307,12 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 			sch.Sheets = append(sch.Sheets, parseSheet(c))
 		case "sheet_instances":
 			sch.RootSheetInstances = parseRootSheetInstances(c)
+		case "label":
+			sch.Labels = append(sch.Labels, parseLabel(c))
+		case "no_connect":
+			sch.NoConnects = append(sch.NoConnects, parseNoConnect(c))
+		case "text":
+			sch.Texts = append(sch.Texts, parseText(c))
 		}
 	}
 
@@ -343,6 +488,205 @@ func parseRootSheetInstances(n kicad.Node) []InstancePath {
 		out = append(out, ip)
 	}
 	return out
+}
+
+func parseLabel(n kicad.Node) Label {
+	l := Label{}
+	if n.NumChildren() > 1 {
+		l.Text = unquote(n.ChildAt(1).Raw())
+	}
+	if at := n.Child("at"); !at.IsNil() {
+		if at.NumChildren() > 1 {
+			l.X = parseFloat(at.ChildAt(1).Raw())
+		}
+		if at.NumChildren() > 2 {
+			l.Y = parseFloat(at.ChildAt(2).Raw())
+		}
+		if at.NumChildren() > 3 {
+			l.Angle = parseFloat(at.ChildAt(3).Raw())
+		}
+	}
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		l.UUID = uid.ChildAt(1).Raw()
+	}
+	return l
+}
+
+func parseNoConnect(n kicad.Node) NoConnect {
+	nc := NoConnect{}
+	if at := n.Child("at"); !at.IsNil() && at.NumChildren() > 2 {
+		nc.X = parseFloat(at.ChildAt(1).Raw())
+		nc.Y = parseFloat(at.ChildAt(2).Raw())
+	}
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		nc.UUID = uid.ChildAt(1).Raw()
+	}
+	return nc
+}
+
+func parseText(n kicad.Node) Text {
+	t := Text{}
+	if n.NumChildren() > 1 {
+		t.Value = unquote(n.ChildAt(1).Raw())
+	}
+	if at := n.Child("at"); !at.IsNil() {
+		if at.NumChildren() > 1 {
+			t.X = parseFloat(at.ChildAt(1).Raw())
+		}
+		if at.NumChildren() > 2 {
+			t.Y = parseFloat(at.ChildAt(2).Raw())
+		}
+		if at.NumChildren() > 3 {
+			t.Angle = parseFloat(at.ChildAt(3).Raw())
+		}
+	}
+	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
+		t.UUID = uid.ChildAt(1).Raw()
+	}
+	return t
+}
+
+// parseSymbolDef walks one top-level `(symbol "<lib_id>" ...)` entry of a
+// file's `(lib_symbols ...)` cache, collecting graphics/pins from every
+// nested `(symbol "<partname>_<unit>_<style>" ...)` sub-block it contains
+// (see SymbolDef's doc comment for why the nesting exists and what "unit"
+// means). partname is derived from libID's own text after its last ':' --
+// real files key sub-blocks by bare part name, not the full "library:part"
+// lib_id (confirmed: "complex_hierarchy_schlib:LM358N" nests
+// "LM358N_0_1"/"LM358N_1_1"/"LM358N_2_1").
+func parseSymbolDef(libID string, n kicad.Node) *SymbolDef {
+	def := &SymbolDef{LibID: libID}
+	partName := libID
+	if i := strings.LastIndex(libID, ":"); i >= 0 {
+		partName = libID[i+1:]
+	}
+	prefix := partName + "_"
+	for sub := range n.Children() {
+		if sub.Kind() != kicad.KindList || sub.Head() != "symbol" || sub.NumChildren() < 2 {
+			continue
+		}
+		subName := unquote(sub.ChildAt(1).Raw())
+		unit := 0
+		if strings.HasPrefix(subName, prefix) {
+			rest := strings.TrimPrefix(subName, prefix)
+			if parts := strings.SplitN(rest, "_", 2); len(parts) == 2 {
+				if u, err := strconv.Atoi(parts[0]); err == nil {
+					unit = u
+				}
+			}
+		}
+		parseSymbolDefGraphics(sub, unit, def)
+	}
+	return def
+}
+
+func parseSymbolDefGraphics(n kicad.Node, unit int, def *SymbolDef) {
+	for c := range n.Children() {
+		if c.Kind() != kicad.KindList {
+			continue
+		}
+		switch c.Head() {
+		case "rectangle":
+			def.Rectangles = append(def.Rectangles, parseRectangle(c, unit))
+		case "circle":
+			def.Circles = append(def.Circles, parseCircle(c, unit))
+		case "polyline":
+			def.Polylines = append(def.Polylines, parsePolyline(c, unit))
+		case "pin":
+			def.Pins = append(def.Pins, parsePin(c, unit))
+		}
+	}
+}
+
+func parseStrokeFill(n kicad.Node) (width float64, strokeType, fillType string) {
+	if s := n.Child("stroke"); !s.IsNil() {
+		if w := s.Child("width"); !w.IsNil() && w.NumChildren() > 1 {
+			width = parseFloat(w.ChildAt(1).Raw())
+		}
+		if t := s.Child("type"); !t.IsNil() && t.NumChildren() > 1 {
+			strokeType = t.ChildAt(1).Raw()
+		}
+	}
+	if f := n.Child("fill"); !f.IsNil() {
+		if t := f.Child("type"); !t.IsNil() && t.NumChildren() > 1 {
+			fillType = t.ChildAt(1).Raw()
+		}
+	}
+	return width, strokeType, fillType
+}
+
+func parseRectangle(n kicad.Node, unit int) Rectangle {
+	r := Rectangle{Unit: unit}
+	if s := n.Child("start"); !s.IsNil() && s.NumChildren() > 2 {
+		r.X1 = parseFloat(s.ChildAt(1).Raw())
+		r.Y1 = parseFloat(s.ChildAt(2).Raw())
+	}
+	if e := n.Child("end"); !e.IsNil() && e.NumChildren() > 2 {
+		r.X2 = parseFloat(e.ChildAt(1).Raw())
+		r.Y2 = parseFloat(e.ChildAt(2).Raw())
+	}
+	r.StrokeWidth, r.StrokeType, r.FillType = parseStrokeFill(n)
+	return r
+}
+
+func parseCircle(n kicad.Node, unit int) Circle {
+	c := Circle{Unit: unit}
+	if ctr := n.Child("center"); !ctr.IsNil() && ctr.NumChildren() > 2 {
+		c.CX = parseFloat(ctr.ChildAt(1).Raw())
+		c.CY = parseFloat(ctr.ChildAt(2).Raw())
+	}
+	if rad := n.Child("radius"); !rad.IsNil() && rad.NumChildren() > 1 {
+		c.R = parseFloat(rad.ChildAt(1).Raw())
+	}
+	c.StrokeWidth, c.StrokeType, c.FillType = parseStrokeFill(n)
+	return c
+}
+
+func parsePolyline(n kicad.Node, unit int) Polyline {
+	p := Polyline{Unit: unit}
+	if pts := n.Child("pts"); !pts.IsNil() {
+		for c := range pts.Children() {
+			if c.Kind() == kicad.KindList && c.Head() == "xy" && c.NumChildren() > 2 {
+				p.Points = append(p.Points, Point{
+					X: parseFloat(c.ChildAt(1).Raw()),
+					Y: parseFloat(c.ChildAt(2).Raw()),
+				})
+			}
+		}
+	}
+	p.StrokeWidth, p.StrokeType, p.FillType = parseStrokeFill(n)
+	return p
+}
+
+func parsePin(n kicad.Node, unit int) Pin {
+	p := Pin{Unit: unit}
+	if n.NumChildren() > 1 {
+		p.ElectricalType = n.ChildAt(1).Raw()
+	}
+	if n.NumChildren() > 2 {
+		p.GraphicStyle = n.ChildAt(2).Raw()
+	}
+	if at := n.Child("at"); !at.IsNil() {
+		if at.NumChildren() > 1 {
+			p.X = parseFloat(at.ChildAt(1).Raw())
+		}
+		if at.NumChildren() > 2 {
+			p.Y = parseFloat(at.ChildAt(2).Raw())
+		}
+		if at.NumChildren() > 3 {
+			p.Angle = parseFloat(at.ChildAt(3).Raw())
+		}
+	}
+	if l := n.Child("length"); !l.IsNil() && l.NumChildren() > 1 {
+		p.Length = parseFloat(l.ChildAt(1).Raw())
+	}
+	if nm := n.Child("name"); !nm.IsNil() && nm.NumChildren() > 1 {
+		p.Name = unquote(nm.ChildAt(1).Raw())
+	}
+	if num := n.Child("number"); !num.IsNil() && num.NumChildren() > 1 {
+		p.Number = unquote(num.ChildAt(1).Raw())
+	}
+	return p
 }
 
 func allChildren(n kicad.Node, head string) []kicad.Node {
