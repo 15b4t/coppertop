@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from "react";
+import { SchematicViewerEngine } from "../engine/schematic/engine";
+import { getSchematic, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
+
+export interface SchematicViewerProps {
+  /** The PCB project this schematic belongs to -- a schematic is a second,
+   * independent file on the same project (schematic.go's own doc comment),
+   * not a separate project of its own. */
+  project: UploadResponse;
+  onExit: () => void;
+  onUnauthorized: () => void;
+}
+
+/**
+ * Phase 3 slice 1 (tmp/phase-3/ROADMAP.md): a read-only schematic viewer.
+ * Unlike PCBEditor, there is no WS connection here -- getSchematic is a
+ * plain one-shot HTTP fetch, and the engine is handed the already-parsed
+ * JSON view model directly via load() rather than streaming BOARD_LOAD
+ * buffers over a socket.
+ */
+export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicViewerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [engine, setEngine] = useState<SchematicViewerEngine | null>(null);
+  const [hasSchematic, setHasSchematic] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  // Bumped after a successful upload to re-run the fetch effect below.
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  useEffect(() => {
+    // cancelled/engineRef/canvasEl are captured by the cleanup closure
+    // below so it can tear down whatever the async fetch actually managed
+    // to create before unmount/re-run -- returning a cleanup function from
+    // *inside* the async IIFE (an earlier draft of this effect did that)
+    // doesn't register it with React at all, silently leaking the engine
+    // and its canvas on every unmount.
+    let cancelled = false;
+    let engineRef: SchematicViewerEngine | null = null;
+    let canvasEl: HTMLCanvasElement | null = null;
+    const container = containerRef.current;
+
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting for a fresh project.id/reloadNonce, same "initial fetch" shape ProjectDashboard's own refresh effect already disables this rule for
+    setLoadError(null);
+    setHasSchematic(null);
+    setEngine(null);
+
+    void (async () => {
+      try {
+        const resp = await getSchematic(project.id);
+        if (cancelled) return;
+        setHasSchematic(resp.has_schematic);
+        if (resp.has_schematic && resp.schematic && container) {
+          const canvas = document.createElement("canvas");
+          canvas.className = "h-full w-full";
+          container.appendChild(canvas);
+          canvasEl = canvas;
+          const e = new SchematicViewerEngine(canvas);
+          engineRef = e;
+          if (cancelled) {
+            e.destroy();
+            container.removeChild(canvas);
+            return;
+          }
+          setEngine(e);
+          await e.load(resp.schematic);
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          onUnauthorized();
+          return;
+        }
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (engineRef) engineRef.destroy();
+      if (canvasEl && container) container.removeChild(canvasEl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onUnauthorized is a stable callback from App.tsx
+  }, [project.id, reloadNonce]);
+
+  const handleUpload = async (file: File) => {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      await uploadSchematic(project.id, file);
+      setReloadNonce((n) => n + 1);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 px-4">
+        <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Schematic (read-only)</h1>
+        <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
+          Back to projects
+        </button>
+      </header>
+
+      {/* min-h-0 on this wrapper matters -- without it, a flex child's
+          default min-height:auto lets its content (the canvas, sized by
+          PixiJS's own resizeTo measurement of `main`) push `main` taller
+          than the viewport actually allows, which then feeds back into
+          resizeTo as a too-large screen size. Exact same structure
+          PCBEditor.tsx already uses around its own Sidebar+main pair. */}
+      <div className="flex min-h-0 flex-1">
+        <main ref={containerRef} className="relative flex-1">
+          {loadError && <p className="p-4 text-sm text-red-400">{loadError}</p>}
+
+          {hasSchematic === false && (
+            <div className="flex h-full flex-col items-center justify-center gap-3">
+              <p className="text-sm text-neutral-400">This project has no schematic yet.</p>
+              <label className="flex cursor-pointer items-center gap-2 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600">
+                {uploading ? "Uploading..." : "Upload a .kicad_sch file"}
+                <input
+                  type="file"
+                  accept=".kicad_sch"
+                  disabled={uploading}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleUpload(file);
+                  }}
+                />
+              </label>
+              {uploadError && <span className="text-xs text-red-400">{uploadError}</span>}
+            </div>
+          )}
+
+          {hasSchematic === null && !loadError && <p className="p-4 text-sm text-neutral-500">Loading...</p>}
+          {!engine && hasSchematic && !loadError && <p className="p-4 text-sm text-neutral-500">Rendering...</p>}
+        </main>
+      </div>
+    </div>
+  );
+}

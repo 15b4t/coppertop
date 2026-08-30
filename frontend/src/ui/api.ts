@@ -429,6 +429,199 @@ export async function setDesignRulePresets(
   return (await resp.json()) as NetClassesResponse;
 }
 
+// --- Schematic (backend/cmd/server/schematic.go, internal/schview) ---
+//
+// Phase 3 slice 1 (tmp/phase-3/ROADMAP.md): a render-only schematic viewer.
+// A project's .kicad_sch is a second, independent file (same pattern as
+// .kicad_pro above -- schematic.go's own doc comment), fetched as a plain
+// JSON resource. No WS protocol surface, no undo/redo, no doc_version --
+// these types mirror internal/schview's Go structs field-for-field (same
+// json tags), not shared/protocol.ts's WS envelope shapes.
+
+export interface SchInstancePath {
+  project?: string;
+  path: string;
+  page?: string;
+  reference?: string;
+  unit?: number;
+}
+
+export interface SchSymbolInstance {
+  uuid: string;
+  lib_id: string;
+  x: number;
+  y: number;
+  angle: number;
+  mirror?: string;
+  unit: number;
+  reference: string;
+  value: string;
+  footprint?: string;
+  instances?: SchInstancePath[];
+}
+
+export interface SchWire {
+  uuid: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  point_count: number;
+}
+
+export interface SchJunction {
+  uuid: string;
+  x: number;
+  y: number;
+}
+
+export interface SchSheet {
+  uuid: string;
+  name: string;
+  file: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  instances?: SchInstancePath[];
+}
+
+export interface SchLabel {
+  uuid: string;
+  text: string;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export interface SchNoConnect {
+  uuid: string;
+  x: number;
+  y: number;
+}
+
+export interface SchText {
+  uuid: string;
+  value: string;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export interface SchPoint {
+  x: number;
+  y: number;
+}
+
+/** stroke_type/fill_type are the raw keyword schview.go's own Rectangle/
+ * Circle/Polyline structs preserve (e.g. "default", "none", "background")
+ * -- not a closed TS union, since the real corpus already shows more than
+ * one fill value and this package doesn't assume a closed set either. */
+export interface SchRectangle {
+  unit: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stroke_width: number;
+  stroke_type: string;
+  fill_type: string;
+}
+
+export interface SchCircle {
+  unit: number;
+  cx: number;
+  cy: number;
+  r: number;
+  stroke_width: number;
+  stroke_type: string;
+  fill_type: string;
+}
+
+export interface SchPolyline {
+  unit: number;
+  points: SchPoint[];
+  stroke_width: number;
+  stroke_type: string;
+  fill_type: string;
+}
+
+/** electrical_type/graphic_style are the raw keyword actually present
+ * (schview.Pin's own doc comment lists what's been observed in the real
+ * corpus) -- not validated against a closed set here either. */
+export interface SchPin {
+  unit: number;
+  electrical_type: string;
+  graphic_style: string;
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  name: string;
+  number: string;
+}
+
+/** One distinct library symbol definition, keyed by lib_id in
+ * Schematic.symbol_defs -- real body/pin graphics, not a placeholder shape.
+ * unit 0 (on any of Rectangles/Circles/Polylines/Pins) means "shared across
+ * every unit"; a placed SchSymbolInstance with a given `unit` should render
+ * this def's unit-0 primitives unioned with that specific unit's own
+ * (schview.SymbolDef's own doc comment). */
+export interface SchSymbolDef {
+  lib_id: string;
+  rectangles?: SchRectangle[];
+  circles?: SchCircle[];
+  polylines?: SchPolyline[];
+  pins?: SchPin[];
+}
+
+export interface Schematic {
+  version: string;
+  generator: string;
+  uuid: string;
+  lib_symbol_ids?: string[];
+  symbol_defs?: Record<string, SchSymbolDef>;
+  symbols?: SchSymbolInstance[];
+  wires?: SchWire[];
+  junctions?: SchJunction[];
+  /** Rendered as boxes only in this slice -- Sheetfile is exposed but not
+   * walked into (single-sheet-first, tmp/phase-3/ROADMAP.md decision #3). */
+  sheets?: SchSheet[];
+  labels?: SchLabel[];
+  no_connects?: SchNoConnect[];
+  texts?: SchText[];
+  root_sheet_instances?: SchInstancePath[];
+  unresolved_lib_ids?: string[];
+}
+
+export interface SchematicResponse {
+  has_schematic: boolean;
+  kicad_version?: string;
+  generator?: string;
+  write_access: boolean;
+  schematic?: Schematic;
+}
+
+/** Read-only fetch -- a project with no schematic yet reports
+ * has_schematic: false with no `schematic` payload, not an error. */
+export async function getSchematic(projectId: string): Promise<SchematicResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/schematic`);
+  await throwIfNotOk(resp, "get schematic");
+  return (await resp.json()) as SchematicResponse;
+}
+
+export interface UploadSchematicResponse {
+  kicad_version: string;
+  generator: string;
+  write_access: boolean;
+}
+
+export async function uploadSchematic(projectId: string, file: File): Promise<UploadSchematicResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/schematic`, { method: "POST", body: file });
+  await throwIfNotOk(resp, "upload schematic");
+  return (await resp.json()) as UploadSchematicResponse;
+}
+
 // --- DRC (backend/cmd/server/drc.go) ----------------------------------
 
 export interface DrcViolationItem {

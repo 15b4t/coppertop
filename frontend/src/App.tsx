@@ -3,8 +3,13 @@ import { isAuthed, type UploadResponse } from "./ui/api";
 import { AuthScreen } from "./ui/auth/AuthScreen";
 import { PCBEditor } from "./ui/PCBEditor";
 import { ProjectDashboard } from "./ui/ProjectDashboard";
+import { SchematicViewer } from "./ui/SchematicViewer";
 
-type View = { name: "auth" } | { name: "dashboard" } | { name: "editor"; project: UploadResponse };
+type View =
+  | { name: "auth" }
+  | { name: "dashboard" }
+  | { name: "editor"; project: UploadResponse }
+  | { name: "schematic"; project: UploadResponse };
 
 /**
  * Top-level view state machine: auth gate -> project dashboard -> placement
@@ -28,9 +33,20 @@ function App() {
     );
   }
 
+  if (view.name === "schematic") {
+    return (
+      <SchematicViewer
+        project={view.project}
+        onExit={() => setView({ name: "dashboard" })}
+        onUnauthorized={() => setView({ name: "auth" })}
+      />
+    );
+  }
+
   return (
     <ProjectDashboard
       onOpenProject={(project) => setView({ name: "editor", project })}
+      onOpenSchematic={(project) => setView({ name: "schematic", project })}
       onUnauthorized={() => setView({ name: "auth" })}
     />
   );

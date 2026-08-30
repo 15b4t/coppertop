@@ -18,6 +18,12 @@ export interface ProjectDashboardProps {
    * either one just uploaded/duplicated (UploadResponse) or one already in
    * the list (constructed from its ProjectSummary). */
   onOpenProject: (project: UploadResponse) => void;
+  /** Opens the read-only schematic viewer (Phase 3 slice 1,
+   * tmp/phase-3/ROADMAP.md) for a project -- whether or not it has a
+   * schematic yet is decided inside SchematicViewer itself (it shows an
+   * upload affordance when none exists), not here, since ProjectSummary
+   * doesn't carry a has_schematic field. */
+  onOpenSchematic: (project: UploadResponse) => void;
   /** The session's bearer token is invalid/expired (a 401 from any call
    * here) -- the caller (App.tsx) resets to the auth screen. */
   onUnauthorized: () => void;
@@ -30,7 +36,7 @@ export interface ProjectDashboardProps {
  * PCBEditor.tsx owned a single UploadForm and nothing else, so a second
  * project was unreachable from the browser.
  */
-export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashboardProps) {
+export function ProjectDashboard({ onOpenProject, onOpenSchematic, onUnauthorized }: ProjectDashboardProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +136,15 @@ export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashb
 
   const handleOpen = (p: ProjectSummary) => {
     onOpenProject({
+      id: p.id,
+      kicad_version: p.kicad_version,
+      generator: p.generator,
+      write_access: p.write_access,
+    });
+  };
+
+  const handleOpenSchematic = (p: ProjectSummary) => {
+    onOpenSchematic({
       id: p.id,
       kicad_version: p.kicad_version,
       generator: p.generator,
@@ -247,6 +262,7 @@ export function ProjectDashboard({ onOpenProject, onUnauthorized }: ProjectDashb
                 renaming={renamingId === p.id}
                 confirmingDelete={confirmingDeleteId === p.id}
                 onOpen={() => handleOpen(p)}
+                onOpenSchematic={() => handleOpenSchematic(p)}
                 onStartRename={() => setRenamingId(p.id)}
                 onCancelRename={() => setRenamingId(null)}
                 onCommitRename={(name) =>
@@ -280,6 +296,7 @@ interface ProjectRowProps {
   renaming: boolean;
   confirmingDelete: boolean;
   onOpen: () => void;
+  onOpenSchematic: () => void;
   onStartRename: () => void;
   onCancelRename: () => void;
   onCommitRename: (name: string) => void;
@@ -296,6 +313,7 @@ function ProjectRow({
   renaming,
   confirmingDelete,
   onOpen,
+  onOpenSchematic,
   onStartRename,
   onCancelRename,
   onCommitRename,
@@ -367,6 +385,9 @@ function ProjectRow({
         <div className="flex shrink-0 items-center gap-3 text-xs">
           <button type="button" disabled={busy} onClick={onOpen} className="text-blue-400 hover:text-blue-300">
             Open
+          </button>
+          <button type="button" disabled={busy} onClick={onOpenSchematic} className="text-blue-400 hover:text-blue-300">
+            Schematic
           </button>
           <button type="button" disabled={busy || renaming} onClick={onStartRename} className="text-neutral-400 hover:text-neutral-200">
             Rename
