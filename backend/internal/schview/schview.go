@@ -278,7 +278,7 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 		sch.Generator = unquote(g.ChildAt(1).Raw())
 	}
 	if u := root.Child("uuid"); !u.IsNil() && u.NumChildren() > 1 {
-		sch.UUID = u.ChildAt(1).Raw()
+		sch.UUID = unquote(u.ChildAt(1).Raw())
 	}
 
 	libSet := make(map[string]bool)
@@ -348,7 +348,7 @@ func parseSymbol(n kicad.Node) Symbol {
 		s.Unit, _ = strconv.Atoi(u.ChildAt(1).Raw())
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		s.UUID = uid.ChildAt(1).Raw()
+		s.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	for _, p := range allChildren(n, "property") {
 		if p.NumChildren() < 3 {
@@ -374,7 +374,7 @@ func parseSymbol(n kicad.Node) Symbol {
 func parseWire(n kicad.Node) Wire {
 	w := Wire{}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		w.UUID = uid.ChildAt(1).Raw()
+		w.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	if pts := n.Child("pts"); !pts.IsNil() {
 		var xy []kicad.Node
@@ -406,7 +406,7 @@ func parseJunction(n kicad.Node) Junction {
 		j.Y = parseFloat(at.ChildAt(2).Raw())
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		j.UUID = uid.ChildAt(1).Raw()
+		j.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	return j
 }
@@ -422,7 +422,7 @@ func parseSheet(n kicad.Node) Sheet {
 		sh.H = parseFloat(sz.ChildAt(2).Raw())
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		sh.UUID = uid.ChildAt(1).Raw()
+		sh.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	for _, p := range allChildren(n, "property") {
 		if p.NumChildren() < 3 {
@@ -507,7 +507,7 @@ func parseLabel(n kicad.Node) Label {
 		}
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		l.UUID = uid.ChildAt(1).Raw()
+		l.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	return l
 }
@@ -519,7 +519,7 @@ func parseNoConnect(n kicad.Node) NoConnect {
 		nc.Y = parseFloat(at.ChildAt(2).Raw())
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		nc.UUID = uid.ChildAt(1).Raw()
+		nc.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	return nc
 }
@@ -541,7 +541,7 @@ func parseText(n kicad.Node) Text {
 		}
 	}
 	if uid := n.Child("uuid"); !uid.IsNil() && uid.NumChildren() > 1 {
-		t.UUID = uid.ChildAt(1).Raw()
+		t.UUID = unquote(uid.ChildAt(1).Raw())
 	}
 	return t
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinEndpoint, symbolTransform } from "./transform";
+import { applyWorldTransform, pinEndpoint, symbolTransform } from "./transform";
 
 describe("symbolTransform", () => {
   it("translates only when angle is 0 and not mirrored", () => {
@@ -65,5 +65,29 @@ describe("pinEndpoint", () => {
     const p = pinEndpoint({ x: 0, y: 3.81, angle: 270, length: 1.27 });
     expect(p.x).toBeCloseTo(0, 6);
     expect(p.y).toBeCloseTo(2.54, 6); // the real R_1_1 body rectangle's top edge
+  });
+});
+
+describe("applyWorldTransform", () => {
+  it("is the identity for an untransformed pose", () => {
+    const t = symbolTransform({ x: 10, y: 20, angle: 0 });
+    const p = applyWorldTransform({ x: 3, y: 4 }, t);
+    expect(p.x).toBeCloseTo(13, 6);
+    expect(p.y).toBeCloseTo(24, 6);
+  });
+
+  it("rotates a local point 90 degrees around the instance origin", () => {
+    const t = symbolTransform({ x: 0, y: 0, angle: 90 });
+    const p = applyWorldTransform({ x: 1, y: 0 }, t);
+    // Same convention as symbolTransform's own rotation: +x maps to +y.
+    expect(p.x).toBeCloseTo(0, 6);
+    expect(p.y).toBeCloseTo(1, 6);
+  });
+
+  it("mirrors a local point before translating", () => {
+    const t = symbolTransform({ x: 5, y: 5, angle: 0, mirror: "y" });
+    const p = applyWorldTransform({ x: 2, y: 3 }, t);
+    expect(p.x).toBeCloseTo(3, 6); // 5 + (-2)
+    expect(p.y).toBeCloseTo(8, 6); // 5 + 3
   });
 });

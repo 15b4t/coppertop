@@ -19,6 +19,35 @@ func parseCorpusSchematic(t *testing.T, filename string) *Document {
 	return doc
 }
 
+// TestDetectSchematicIdentityStyle_FindsRealSchematicConvention is a
+// regression test for a real bug (schsession.CreateSymbol originally
+// called the PCB-side DetectIdentityStyle directly against a schematic
+// document): DetectIdentityStyle only scans PCB-specific top-level kinds
+// (footprint/segment/via/zone/gr_line/gr_text), none of which a schematic
+// document has at all, so it always fell through to its "no indexed node
+// found" default (quoted uuid) regardless of what convention the real
+// file actually used. DetectSchematicIdentityStyle must find the real
+// convention instead.
+func TestDetectSchematicIdentityStyle_FindsRealSchematicConvention(t *testing.T) {
+	doc := parseCorpusSchematic(t, "complex_hierarchy.kicad_sch")
+
+	pcbSide := DetectIdentityStyle(doc.Root())
+	schSide := DetectSchematicIdentityStyle(doc.Root())
+
+	if pcbSide.Quoted != true || pcbSide.FieldName != "uuid" {
+		t.Fatalf("test assumption violated: DetectIdentityStyle against a schematic should hit its own no-match default (quoted uuid), got %+v", pcbSide)
+	}
+	// complex_hierarchy.kicad_sch's own real wire/junction/symbol nodes use
+	// bare (unquoted) uuid values (verified directly: e.g. line 493's real
+	// wire `(uuid 034634e9-549f-4ce5-b63e-bf0169cac132)`, no quotes).
+	if schSide.Quoted {
+		t.Errorf("DetectSchematicIdentityStyle.Quoted = true, want false (this real file's own convention is unquoted)")
+	}
+	if schSide.FieldName != "uuid" {
+		t.Errorf("DetectSchematicIdentityStyle.FieldName = %q, want uuid", schSide.FieldName)
+	}
+}
+
 // TestNewWireThenDeleteRoundTripsToOriginal mirrors
 // TestCreateSegmentThenDeleteRoundTripsToOriginal for the schematic side's
 // first new node type.

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { SchematicViewerEngine } from "../engine/schematic/engine";
-import { getSchematic, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
+import { SchematicSidebar } from "./SchematicSidebar";
+import { SchematicToolbar } from "./SchematicToolbar";
+import { getSchematic, schWsURL, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
 
 export interface SchematicViewerProps {
   /** The PCB project this schematic belongs to -- a schematic is a second,
@@ -12,11 +14,29 @@ export interface SchematicViewerProps {
 }
 
 /**
- * Phase 3 slice 1 (tmp/phase-3/ROADMAP.md): a read-only schematic viewer.
- * Unlike PCBEditor, there is no WS connection here -- getSchematic is a
- * plain one-shot HTTP fetch, and the engine is handed the already-parsed
- * JSON view model directly via load() rather than streaming BOARD_LOAD
- * buffers over a socket.
+ * Phase 3 slice 2 (tmp/phase-3/ROADMAP.md): the live schematic editor.
+ * Slice 1's plain-HTTP getSchematic() is still used for the initial
+ * "does this project even have a schematic yet" check (a project with none
+ * shows the upload prompt below, exactly as before) -- but once one
+ * exists, this component opens the schematic's own WS session
+ * (ws.SchematicRouter, an independent write-lease/undo-history/session
+ * from the board's) instead of calling engine.load() with a one-shot
+ * fetch, so CREATE_SYMBOL/CREATE_WIRE/MOVE_SYMBOL/etc. actually reach the
+ * server.
+ *
+ * Exactly ONE `<main ref={containerRef}>` exists across every render of
+ * this component -- an earlier draft returned two entirely different JSX
+ * trees (one before hasSchematic resolved, a second with Toolbar/Sidebar
+ * once it did), each with its own `<main ref={containerRef}>` element.
+ * containerRef.current is captured *synchronously* at the top of the
+ * effect below, before the async getSchematic() call resolves; by the
+ * time it resolved and tried to append the canvas, React had already
+ * swapped in the second branch's own, different `<main>` element, so the
+ * canvas was appended to an already-detached DOM node -- present in memory,
+ * invisible on screen, no console error (caught by real browser
+ * verification, not code-reading: canvas never appeared after uploading a
+ * schematic). Keeping one stable layout with conditionally-rendered
+ * *content* inside it, not conditionally-rendered *layouts*, is the fix.
  */
 export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -29,18 +49,15 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
-    // cancelled/engineRef/canvasEl are captured by the cleanup closure
-    // below so it can tear down whatever the async fetch actually managed
-    // to create before unmount/re-run -- returning a cleanup function from
-    // *inside* the async IIFE (an earlier draft of this effect did that)
-    // doesn't register it with React at all, silently leaking the engine
-    // and its canvas on every unmount.
+    // Same cancelled/engineRef/canvasEl discipline Slice 1 established --
+    // see this file's git history for why a cleanup returned from inside
+    // the async IIFE doesn't register with React at all.
     let cancelled = false;
     let engineRef: SchematicViewerEngine | null = null;
     let canvasEl: HTMLCanvasElement | null = null;
     const container = containerRef.current;
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting for a fresh project.id/reloadNonce, same "initial fetch" shape ProjectDashboard's own refresh effect already disables this rule for
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting for a fresh project.id/reloadNonce
     setLoadError(null);
     setHasSchematic(null);
     setEngine(null);
@@ -50,7 +67,7 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
         const resp = await getSchematic(project.id);
         if (cancelled) return;
         setHasSchematic(resp.has_schematic);
-        if (resp.has_schematic && resp.schematic && container) {
+        if (resp.has_schematic && container) {
           const canvas = document.createElement("canvas");
           canvas.className = "h-full w-full";
           container.appendChild(canvas);
@@ -63,7 +80,7 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
             return;
           }
           setEngine(e);
-          await e.load(resp.schematic);
+          e.connect(project.id, schWsURL(project.id));
         }
       } catch (err) {
         if (err instanceof UnauthorizedError) {
@@ -100,22 +117,23 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 px-4">
-        <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Schematic (read-only)</h1>
-        <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
-          Back to projects
-        </button>
-      </header>
+    <div className="flex h-screen w-screen flex-col">
+      {hasSchematic ? (
+        <SchematicToolbar engine={engine} projectId={project.id} onExit={onExit} />
+      ) : (
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-neutral-950 px-4 text-neutral-100">
+          <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Schematic</h1>
+          <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
+            Back to projects
+          </button>
+        </header>
+      )}
 
-      {/* min-h-0 on this wrapper matters -- without it, a flex child's
-          default min-height:auto lets its content (the canvas, sized by
-          PixiJS's own resizeTo measurement of `main`) push `main` taller
-          than the viewport actually allows, which then feeds back into
-          resizeTo as a too-large screen size. Exact same structure
-          PCBEditor.tsx already uses around its own Sidebar+main pair. */}
       <div className="flex min-h-0 flex-1">
-        <main ref={containerRef} className="relative flex-1">
+        {hasSchematic && <SchematicSidebar engine={engine} />}
+        <main ref={containerRef} className="relative flex-1 bg-neutral-950 text-neutral-100">
+          {hasSchematic && !engine && <p className="p-4 text-sm text-neutral-500">Connecting...</p>}
+
           {loadError && <p className="p-4 text-sm text-red-400">{loadError}</p>}
 
           {hasSchematic === false && (
@@ -139,7 +157,6 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
           )}
 
           {hasSchematic === null && !loadError && <p className="p-4 text-sm text-neutral-500">Loading...</p>}
-          {!engine && hasSchematic && !loadError && <p className="p-4 text-sm text-neutral-500">Rendering...</p>}
         </main>
       </div>
     </div>

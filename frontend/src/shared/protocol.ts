@@ -323,3 +323,165 @@ export interface BoardLoadMeta {
   zones: Zone[];
   warnings: Warning[];
 }
+
+// --- Phase 3 slice 2: schematic authoring protocol ---
+// Mirrors backend/internal/ws/schematic_envelope.go field-for-field. A
+// separate SchAction/SchEnvelope/Sch*ControlFrame set, not a reuse of
+// Action/Envelope above -- the Go side keeps these as two distinct types
+// for the same reason (schematic_envelope.go's own doc comment), and this
+// file should mirror that rather than force one union that could dispatch
+// a schematic frame against the PCB engine or vice versa.
+
+export type SchAction =
+  | "MOVE_SYMBOL"
+  | "ROTATE_SYMBOL"
+  | "MIRROR_SYMBOL"
+  | "UNDO"
+  | "REDO"
+  | "CREATE_SYMBOL"
+  | "CREATE_WIRE"
+  | "CREATE_JUNCTION"
+  | "CREATE_LABEL"
+  | "CREATE_NO_CONNECT"
+  | "DELETE_OBJECT"
+  | "EDIT_OBJECT";
+
+export interface MoveSymbolParams {
+  x: number;
+  y: number;
+}
+
+export interface RotateSymbolParams {
+  angle: number;
+}
+
+export interface MirrorSymbolParams {
+  axis: string; // "x", "y", or "" to clear
+}
+
+export interface CreateWireParams {
+  start_x: number;
+  start_y: number;
+  end_x: number;
+  end_y: number;
+}
+
+export interface CreateJunctionParams {
+  x: number;
+  y: number;
+}
+
+export interface CreateLabelParams {
+  text: string;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export interface CreateNoConnectParams {
+  x: number;
+  y: number;
+}
+
+// CreateSymbolParams is SchEnvelope.parameters for CREATE_SYMBOL. Mirrors
+// backend/internal/schsession's CreateSymbolParams. symbol_id is
+// symbollib's own stable "Library:Name" identity (GET /api/symbols/search).
+// reference is optional -- "" (or omitted) auto-assigns the next available
+// designator server-side (R-SCH-4).
+export interface CreateSymbolParams {
+  symbol_id: string;
+  x: number;
+  y: number;
+  angle?: number;
+  mirror?: string;
+  unit?: number;
+  reference?: string;
+}
+
+// SchEditObjectParams is SchEnvelope.parameters for EDIT_OBJECT against a
+// schematic object -- reference/value/footprint/datasheet apply to a
+// symbol instance's own properties; text applies to a label.
+export interface SchEditObjectParams {
+  reference?: string;
+  value?: string;
+  footprint?: string;
+  datasheet?: string;
+  text?: string;
+}
+
+export type SchEnvelopeParams =
+  | MoveSymbolParams
+  | RotateSymbolParams
+  | MirrorSymbolParams
+  | CreateWireParams
+  | CreateJunctionParams
+  | CreateLabelParams
+  | CreateNoConnectParams
+  | CreateSymbolParams
+  | SchEditObjectParams
+  | Record<string, never>;
+
+export interface SchEnvelope {
+  seq: number;
+  doc_version: number;
+  action: SchAction;
+  target_uuid?: string;
+  parameters: SchEnvelopeParams;
+}
+
+export interface SchAckFrame {
+  type: "ACK";
+  seq: number;
+  doc_version: number;
+  action?: SchAction;
+  target_uuid?: string;
+  parameters?: SchEnvelopeParams;
+}
+
+export interface SchNackFrame {
+  type: "NACK";
+  seq: number;
+  reason: NackReason;
+  detail?: string;
+}
+
+export interface SchPatchFrame {
+  type: "PATCH";
+  doc_version: number;
+  action: SchAction;
+  target_uuid: string;
+  parameters: SchEnvelopeParams;
+}
+
+export interface SchResyncFrame {
+  type: "RESYNC";
+  doc_version: number;
+}
+
+export interface SchSavedFrame {
+  type: "SAVED";
+  uri: string;
+  doc_version: number;
+}
+
+export type SchControlFrame =
+  | SchAckFrame
+  | SchNackFrame
+  | SchPatchFrame
+  | SchResyncFrame
+  | ErrorFrame
+  | LeaseFrame
+  | SchSavedFrame;
+
+// --- SCHEMATIC_LOAD (ws/schematic_router.go's sendSchematicLoad) ---
+// Mirrors backend/internal/schview.Schematic exactly -- same shape
+// GET /api/projects/{id}/schematic already returns (see src/ui/api.ts's
+// existing Schematic/SchSymbolDef/SchSymbolInstance types), so the WS load
+// frame reuses those types rather than a second copy.
+export interface SchematicLoadFrame {
+  type: "SCHEMATIC_LOAD";
+  doc_version: number;
+  // schematic itself is typed where it already lives (src/ui/api.ts's
+  // Schematic type) to avoid a duplicate declaration of the same shape --
+  // frontend/src/engine/schematic/protocol.ts imports both and merges them.
+}

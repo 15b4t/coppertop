@@ -41,7 +41,7 @@ func (s *Session) CreateWire(identity string, p CreateWireParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	style := kicad.DetectSchematicIdentityStyle(s.Doc.Root())
 	node := s.Doc.NewWire(p.StartX, p.StartY, p.EndX, p.EndY, identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
@@ -64,7 +64,7 @@ func (s *Session) CreateJunction(identity string, p CreateJunctionParams) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	style := kicad.DetectSchematicIdentityStyle(s.Doc.Root())
 	node := s.Doc.NewJunction(p.X, p.Y, identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
@@ -89,7 +89,7 @@ func (s *Session) CreateLabel(identity string, p CreateLabelParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	style := kicad.DetectSchematicIdentityStyle(s.Doc.Root())
 	node := s.Doc.NewLabel(p.Text, p.X, p.Y, p.Angle, identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
@@ -112,7 +112,7 @@ func (s *Session) CreateNoConnect(identity string, p CreateNoConnectParams) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	style := kicad.DetectSchematicIdentityStyle(s.Doc.Root())
 	node := s.Doc.NewNoConnect(p.X, p.Y, identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
@@ -192,7 +192,7 @@ func (s *Session) CreateSymbol(identity string, p CreateSymbolParams) error {
 		pins = append(pins, kicad.SymbolPin{Number: pin.Number, Identity: kicad.NewUUID()})
 	}
 
-	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	style := kicad.DetectSchematicIdentityStyle(s.Doc.Root())
 	node := s.Doc.NewSymbolInstance(kicad.NewSymbolInstanceParams{
 		LibID: p.SymbolID, X: p.X, Y: p.Y, Angle: p.Angle, Mirror: p.Mirror, Unit: unit,
 		Reference: reference, Value: symDef.Name, Pins: pins, ProjectName: s.ProjectName,

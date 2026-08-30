@@ -33,8 +33,32 @@ type IdentityStyle struct {
 // has no indexed node at all to check -- an edge case (a brand-new or
 // completely empty board), not the common path.
 func DetectIdentityStyle(root Node) IdentityStyle {
+	return detectIdentityStyleFor(root, fullyIndexedTopLevelKinds)
+}
+
+// DetectSchematicIdentityStyle is DetectIdentityStyle's schematic-side
+// counterpart -- scans schematicIndexedTopLevelKinds (symbol/wire/
+// junction/label/no_connect/text/sheet) instead of the PCB-specific kinds.
+// A real bug this distinction fixes: schsession.CreateSymbol originally
+// called the PCB-side DetectIdentityStyle directly against a schematic
+// document, which (having no footprint/segment/via/zone/gr_line/gr_text
+// top-level nodes to find at all) always fell through to the "no indexed
+// node to check" default of quoted "uuid" -- verified wrong against a real
+// document (backend/testdata/schematics/Arduino_Uno.kicad_sch uses bare,
+// unquoted uuid values throughout): a freshly created symbol instance got
+// a quoted identity in a file whose own convention is unquoted, which a
+// second, independent bug (schview's own uuid fields using Node.Raw()
+// instead of AtomValue()) then round-tripped back to the client with the
+// literal quote characters still embedded, breaking every subsequent
+// MOVE_SYMBOL/ROTATE_SYMBOL/etc. targeting that symbol (NACK
+// unknown_target) -- caught by real browser verification, not code review.
+func DetectSchematicIdentityStyle(root Node) IdentityStyle {
+	return detectIdentityStyleFor(root, schematicIndexedTopLevelKinds)
+}
+
+func detectIdentityStyleFor(root Node, kinds map[string]bool) IdentityStyle {
 	for c := range root.Children() {
-		if c.Kind() != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
+		if c.Kind() != KindList || !kinds[c.Head()] {
 			continue
 		}
 		if idNode := c.Child("uuid"); !idNode.IsNil() && idNode.NumChildren() >= 2 {

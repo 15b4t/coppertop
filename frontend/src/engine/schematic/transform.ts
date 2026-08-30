@@ -52,6 +52,22 @@ export function pinEndpoint(pin: { x: number; y: number; angle: number; length: 
   return { x: pin.x + pin.length * Math.cos(rad), y: pin.y + pin.length * Math.sin(rad) };
 }
 
+/** Maps a local-frame point (e.g. a symbol body rectangle corner, or a
+ * pin endpoint) through an already-computed WorldTransform -- the point
+ * counterpart of symbolTransform itself, needed for hit-test bounding
+ * boxes (hitbbox.ts) since a selectable symbol's real extent is its body
+ * graphics' world-space bounds, not just its origin. */
+export function applyWorldTransform(local: { x: number; y: number }, t: WorldTransform): { x: number; y: number } {
+  const cos = Math.cos(t.rotation);
+  const sin = Math.sin(t.rotation);
+  const sx = local.x * t.scaleX;
+  const sy = local.y * t.scaleY;
+  return {
+    x: t.x + sx * cos - sy * sin,
+    y: t.y + sx * sin + sy * cos,
+  };
+}
+
 export function symbolTransform(pose: SymbolInstancePose): WorldTransform {
   let scaleX = 1;
   let scaleY = 1;

@@ -193,3 +193,45 @@ func TestStaleDocVersionEndToEnd(t *testing.T) {
 		t.Fatalf("expected SCHEMATIC_LOAD after RESYNC, got %v", load)
 	}
 }
+
+// TestReloadResendsLoadWithoutTouchingLeaseOrSeq verifies RELOAD's whole
+// reason for existing (HandleMessage's own doc comment): a client can ask
+// for a fresh SCHEMATIC_LOAD on its current connection after applying a
+// mutation, then continue sending further mutations with its own
+// already-incrementing seq counter, with no lease re-acquisition and no
+// seq collision -- the two real bugs an earlier reconnect-based design hit
+// in browser verification.
+func TestReloadResendsLoadWithoutTouchingLeaseOrSeq(t *testing.T) {
+	srv := newSchematicRouterTestServer(t)
+	conn := connectSchClient(t, srv)
+	readFrame(t, conn) // LEASE
+	drainSchematicLoad(t, conn)
+
+	sendEnvelope(t, conn, schEnvelope(1, 0, "CREATE_SYMBOL", "", map[string]any{
+		"symbol_id": "Device:C", "x": 1, "y": 2, "unit": 1,
+	}))
+	ack := readFrame(t, conn)
+	if ack["type"] != "ACK" {
+		t.Fatalf("ACK = %v", ack)
+	}
+
+	if err := conn.WriteJSON(map[string]string{"type": "RELOAD"}); err != nil {
+		t.Fatal(err)
+	}
+	reload := readFrame(t, conn)
+	if reload["type"] != "SCHEMATIC_LOAD" {
+		t.Fatalf("expected SCHEMATIC_LOAD in response to RELOAD, got %v", reload)
+	}
+	if got := reload["doc_version"]; got != float64(1) {
+		t.Fatalf("RELOAD's doc_version = %v, want 1 (reflecting the CREATE_SYMBOL already applied)", got)
+	}
+
+	// No new LEASE frame should have been sent -- RELOAD never touches the
+	// lease, unlike a reconnect. The connection's write access is still
+	// whatever it was from the original LEASE frame above.
+	sendEnvelope(t, conn, schEnvelope(2, 1, "MOVE_SYMBOL", schRouterTestUUID, map[string]any{"x": 5, "y": 6}))
+	moveAck := readFrame(t, conn)
+	if moveAck["type"] != "ACK" {
+		t.Fatalf("MOVE_SYMBOL after RELOAD = %v (want ACK -- write access and seq must both still be valid)", moveAck)
+	}
+}

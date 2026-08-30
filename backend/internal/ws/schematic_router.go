@@ -378,6 +378,28 @@ func (r *SchematicRouter) HandleConnect(c *Conn) {
 
 // HandleMessage implements Handler.
 func (r *SchematicRouter) HandleMessage(c *Conn, msg []byte) {
+	// RELOAD is a lightweight, lease-free client->server request: "resend
+	// the current live view model on this same connection," used by the
+	// frontend after any CREATE_*/DELETE_OBJECT/EDIT_OBJECT/UNDO/REDO
+	// mutation (schematic engine.ts's own refreshFromServer). It exists
+	// specifically so that path doesn't have to reconnect (acquire/release
+	// the write lease again) just to see its own just-applied mutation
+	// reflected in the view model -- an earlier draft did reconnect for
+	// this, which raced the old connection's asynchronous lease release
+	// (HandleClose -> Detach) against the new connection's lease Acquire,
+	// intermittently leaving the client stuck read-only after its own
+	// successful mutation (caught by real browser verification: the
+	// Select tool went permanently disabled after a CREATE_SYMBOL).
+	// Checked before decoding as a mutation SchEnvelope, which has no
+	// "type" field of its own on the wire (only server->client frames do).
+	var probe struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(msg, &probe); err == nil && probe.Type == "RELOAD" {
+		r.sendSchematicLoad(c)
+		return
+	}
+
 	var env SchEnvelope
 	if err := json.Unmarshal(msg, &env); err != nil {
 		r.send(c, ErrorFrame{Type: "ERROR", Code: "invalid_params", Detail: "malformed envelope", Fatal: false})

@@ -622,6 +622,45 @@ export async function uploadSchematic(projectId: string, file: File): Promise<Up
   return (await resp.json()) as UploadSchematicResponse;
 }
 
+export interface SaveSchematicResponse {
+  type: "SAVED";
+  uri: string;
+  doc_version: number;
+}
+
+/** Non-destructive save of the live schematic authoring session (Phase 3
+ * slice 2) -- mirrors saveProject exactly, against the schematic's own
+ * endpoint/session (cmd/server/schematic.go's handleSaveSchematic). */
+export async function saveSchematic(projectId: string): Promise<SaveSchematicResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/schematic/save`, { method: "POST" });
+  await throwIfNotOk(resp, "save schematic");
+  return (await resp.json()) as SaveSchematicResponse;
+}
+
+// --- Symbol library (backend/cmd/server/symbols.go) -------------------
+
+export interface SymbolSearchResult {
+  id: string;
+  library: string;
+  name: string;
+  reference_prefix: string;
+  description: string;
+  keywords: string[];
+  is_power: boolean;
+  pin_count: number;
+  unit_count: number;
+}
+
+/** Searches (or, for an empty query, browses) the hosted symbol library for
+ * the schematic editor's placement tool. Not project-scoped, same
+ * rationale as searchFootprints. */
+export async function searchSymbols(query: string): Promise<SymbolSearchResult[]> {
+  const qs = query ? `?q=${encodeURIComponent(query)}` : "";
+  const resp = await authedFetch(`/api/symbols/search${qs}`);
+  await throwIfNotOk(resp, "search symbols");
+  return (await resp.json()) as SymbolSearchResult[];
+}
+
 // --- DRC (backend/cmd/server/drc.go) ----------------------------------
 
 export interface DrcViolationItem {
@@ -664,4 +703,13 @@ export function wsURL(projectId: string): string {
   const base = API_BASE_URL.replace(/^http/, "ws");
   const token = getToken() ?? "";
   return `${base}/ws/projects/${projectId}?session_token=${encodeURIComponent(token)}`;
+}
+
+/** Schematic-side counterpart of wsURL (Phase 3 slice 2) -- same
+ * query-param auth workaround, against the separate schematic WS route
+ * (ws.SchematicRouter, an independent session/lease/log from the board's). */
+export function schWsURL(projectId: string): string {
+  const base = API_BASE_URL.replace(/^http/, "ws");
+  const token = getToken() ?? "";
+  return `${base}/ws/projects/${projectId}/schematic?session_token=${encodeURIComponent(token)}`;
 }

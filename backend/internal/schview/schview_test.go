@@ -480,6 +480,60 @@ func TestJSONRoundTripPreservesDistinctFields(t *testing.T) {
 	}
 }
 
+// TestExtract_QuotedUUIDsAreUnquoted is a regression test for a real bug
+// found during Phase 3 slice 2's browser verification (schsession/schview
+// git history): every node type's own UUID field used Node.Raw() instead
+// of kicad.AtomValue()/unquote(), so a real quoted `(uuid "...")` node
+// (KiCad 9's own convention, and this project's server-assigned identity
+// for a freshly created node -- kicad.NewSymbolInstance's own
+// identityChild) came back with the literal quote characters still
+// embedded. Invisible in Slice 1 (read-only, nothing ever fed a UUID back
+// into a mutation target), but broke every MOVE_SYMBOL/ROTATE_SYMBOL/
+// DELETE_OBJECT/etc. targeting such a node once authoring existed (NACK
+// unknown_target, since the server's own UUID index key has no quotes).
+// This project's own 3-file real corpus happens to use the unquoted
+// tstamp-style convention throughout, so it never exercised this --
+// verified directly by grep before writing this synthetic fixture, per
+// CLAUDE.md's "do not guess file-format facts": this test deliberately
+// uses a literal, minimal fixture with EVERY extracted kind's own quoted
+// uuid form, not a claim about any real file's actual convention.
+func TestExtract_QuotedUUIDsAreUnquoted(t *testing.T) {
+	src := `(kicad_sch (version 20221206) (generator eeschema) (uuid "00000000-0000-0000-0000-000000000000")
+  (lib_symbols)
+  (symbol (lib_id "Device:R") (at 1 2 0) (unit 1) (uuid "11111111-1111-1111-1111-111111111111"))
+  (wire (pts (xy 0 0) (xy 1 1)) (uuid "22222222-2222-2222-2222-222222222222"))
+  (junction (at 0 0) (uuid "33333333-3333-3333-3333-333333333333"))
+  (label "NET1" (at 0 0 0) (uuid "44444444-4444-4444-4444-444444444444"))
+  (no_connect (at 0 0) (uuid "55555555-5555-5555-5555-555555555555"))
+  (text "hello" (at 0 0 0) (uuid "66666666-6666-6666-6666-666666666666"))
+)`
+	doc, err := ParseSource(context.Background(), src)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	sch, err := Extract(doc)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	check := func(label, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s UUID = %q, want %q (unquoted)", label, got, want)
+		}
+		if strings.Contains(got, `"`) {
+			t.Errorf("%s UUID = %q contains a literal quote character", label, got)
+		}
+	}
+	check("Schematic", sch.UUID, "00000000-0000-0000-0000-000000000000")
+	check("Symbol", sch.Symbols[0].UUID, "11111111-1111-1111-1111-111111111111")
+	check("Wire", sch.Wires[0].UUID, "22222222-2222-2222-2222-222222222222")
+	check("Junction", sch.Junctions[0].UUID, "33333333-3333-3333-3333-333333333333")
+	check("Label", sch.Labels[0].UUID, "44444444-4444-4444-4444-444444444444")
+	check("NoConnect", sch.NoConnects[0].UUID, "55555555-5555-5555-5555-555555555555")
+	check("Text", sch.Texts[0].UUID, "66666666-6666-6666-6666-666666666666")
+}
+
 type sliceWriter struct{ buf *[]byte }
 
 func (w *sliceWriter) Write(p []byte) (int, error) {
