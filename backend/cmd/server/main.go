@@ -111,6 +111,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("GET /api/projects/{id}/schematic", handleGetSchematic(pool, blobStore, authSvc))
 	mux.HandleFunc("POST /api/projects/{id}/schematic", handleUploadSchematic(pool, blobStore, authSvc, limits))
 	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
+	mux.HandleFunc("GET /api/symbols/search", handleSearchSymbols(authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		hub.Upgrade(w, r, r.PathValue("id"))
 	})

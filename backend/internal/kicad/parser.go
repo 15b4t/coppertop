@@ -47,9 +47,10 @@ func Parse(ctx context.Context, src string) (*Document, error) {
 // why generalizing it (rather than reimplementing the grammar per format)
 // is all that is needed to read them.
 const (
-	RootKiCadPCB  = "kicad_pcb" // .kicad_pcb board file
-	RootKiCadSch  = "kicad_sch" // .kicad_sch schematic file
-	RootFootprint = "footprint" // .kicad_mod footprint library file
+	RootKiCadPCB       = "kicad_pcb"        // .kicad_pcb board file
+	RootKiCadSch       = "kicad_sch"        // .kicad_sch schematic file
+	RootFootprint      = "footprint"        // .kicad_mod footprint library file
+	RootKiCadSymbolLib = "kicad_symbol_lib" // .kicad_sym symbol library file
 )
 
 // ParseAs parses src into a lossless Document, enforcing the §7.1 guards:

@@ -294,7 +294,7 @@ func Extract(doc *kicad.Document) (*Schematic, error) {
 					id := unquote(def.ChildAt(1).Raw())
 					sch.LibSymbolIDs = append(sch.LibSymbolIDs, id)
 					libSet[id] = true
-					sch.SymbolDefs[id] = parseSymbolDef(id, def)
+					sch.SymbolDefs[id] = ParseSymbolDef(id, def)
 				}
 			}
 		case "symbol":
@@ -546,7 +546,7 @@ func parseText(n kicad.Node) Text {
 	return t
 }
 
-// parseSymbolDef walks one top-level `(symbol "<lib_id>" ...)` entry of a
+// ParseSymbolDef walks one top-level `(symbol "<lib_id>" ...)` entry of a
 // file's `(lib_symbols ...)` cache, collecting graphics/pins from every
 // nested `(symbol "<partname>_<unit>_<style>" ...)` sub-block it contains
 // (see SymbolDef's doc comment for why the nesting exists and what "unit"
@@ -554,7 +554,14 @@ func parseText(n kicad.Node) Text {
 // real files key sub-blocks by bare part name, not the full "library:part"
 // lib_id (confirmed: "complex_hierarchy_schlib:LM358N" nests
 // "LM358N_0_1"/"LM358N_1_1"/"LM358N_2_1").
-func parseSymbolDef(libID string, n kicad.Node) *SymbolDef {
+//
+// Exported (not just an Extract-internal helper) because internal/symbollib
+// reuses it verbatim to parse a `.kicad_sym` library file's own top-level
+// `(symbol "Name" ...)` nodes -- structurally the identical shape as one
+// schematic's embedded `(lib_symbols (symbol ...))` cache entry (both
+// verified directly against /usr/share/kicad/symbols/*.kicad_sym), just
+// reached from a different root token.
+func ParseSymbolDef(libID string, n kicad.Node) *SymbolDef {
 	def := &SymbolDef{LibID: libID}
 	partName := libID
 	if i := strings.LastIndex(libID, ":"); i >= 0 {
