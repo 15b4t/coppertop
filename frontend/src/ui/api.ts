@@ -694,6 +694,79 @@ export async function runDRC(projectId: string): Promise<DrcResponse> {
   return (await resp.json()) as DrcResponse;
 }
 
+// --- Netlist / ERC (backend/cmd/server/netlist.go, Phase 3 slice 4) ----
+
+export interface NetlistNode {
+  ref: string;
+  pin: string;
+  pin_function?: string;
+  pin_type?: string;
+}
+
+export interface NetlistNet {
+  code: string;
+  name: string;
+  class: string;
+  nodes: NetlistNode[];
+}
+
+export interface NetlistComponent {
+  ref: string;
+  value: string;
+  footprint?: string;
+}
+
+export interface NetlistResponse {
+  build_used: string;
+  components: NetlistComponent[];
+  nets: NetlistNet[];
+}
+
+/** Runs a real kicad-cli `sch export netlist` pass against the schematic's
+ * current live session (architecture/phase_03.md Δ3's "delegate" decision)
+ * and returns the parsed components/nets. */
+export async function runNetlist(projectId: string): Promise<NetlistResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/netlist`, { method: "POST" });
+  await throwIfNotOk(resp, "run netlist");
+  return (await resp.json()) as NetlistResponse;
+}
+
+export interface ErcViolationItem {
+  description: string;
+  uuid: string;
+  on_canvas: boolean;
+  pos: { x: number; y: number };
+}
+
+export interface ErcViolation {
+  description: string;
+  severity: string;
+  type: string;
+  items: ErcViolationItem[];
+}
+
+export interface ErcSheet {
+  path: string;
+  uuid_path: string;
+  violations: ErcViolation[];
+}
+
+export interface ErcResponse {
+  build_used: string;
+  kicad_version: string;
+  sheets: ErcSheet[];
+}
+
+/** Runs a real kicad-cli ERC pass against the schematic's current live
+ * session, mirroring runDRC exactly (same delegate-to-kicad-cli
+ * rationale). ERC's own report shape nests violations per sheet, unlike
+ * DRC's flat array -- see backend/cmd/server/netlist.go's own doc comment. */
+export async function runERC(projectId: string): Promise<ErcResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/erc`, { method: "POST" });
+  await throwIfNotOk(resp, "run ERC");
+  return (await resp.json()) as ErcResponse;
+}
+
 /** api_key is a query param, not a header: browsers can't set custom
  * headers on a WebSocket handshake. internal/auth.Service.FromWSRequest
  * accepts a `session_token` query param specifically for this route (its

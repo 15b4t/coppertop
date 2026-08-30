@@ -130,7 +130,7 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
       )}
 
       <div className="flex min-h-0 flex-1">
-        {hasSchematic && <SchematicSidebar engine={engine} />}
+        {hasSchematic && <SchematicSidebar engine={engine} projectId={project.id} />}
         <main ref={containerRef} className="relative flex-1 bg-neutral-950 text-neutral-100">
           {hasSchematic && !engine && <p className="p-4 text-sm text-neutral-500">Connecting...</p>}
 

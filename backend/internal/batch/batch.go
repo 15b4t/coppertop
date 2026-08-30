@@ -35,15 +35,29 @@ import (
 // defined here -- see batch_test.go.
 type Operation string
 
-// Every Operation this package defines. OpDRC/OpERC have no OperationSpec
-// yet (see operationSpecs in args.go) since no configured build supports
-// them today.
+// Every Operation this package defines -- see operationSpecs in args.go for
+// each one's real, verified argv shape, and cmd/server/export.go's
+// newBatchSandbox for which configured KiCadBuild(s) actually support each.
 const (
 	OpPCBExportSVG     Operation = "pcb_export_svg"
 	OpPCBExportGerbers Operation = "pcb_export_gerbers"
 	OpPCBExportDrill   Operation = "pcb_export_drill"
 	OpDRC              Operation = "drc"
 	OpERC              Operation = "erc"
+	// OpSchExportNetlist is `kicad-cli sch export netlist` (Phase 3 slice 4,
+	// R-SCH-6) -- verified 2026-08-31 against a real
+	// backend/testdata/schematics/Arduino_Uno.kicad_sch, both against the
+	// kicad/kicad:9.0 Docker build and (surprisingly, given the PCB side's
+	// MaxOpenableFormatVersion finding) the locally installed kicad-cli
+	// 7.0.11 binary, which opened this 20221206-format schematic
+	// successfully despite refusing PCB files past 20221018 -- .kicad_sch
+	// and .kicad_pcb evidently have independent version-openability
+	// thresholds for the same kicad-cli build, a real fact this package's
+	// single per-build MaxOpenableFormatVersion field doesn't model
+	// separately. Registered only under the Docker build for now (see
+	// newBatchSandbox's own comment) rather than adding that per-format
+	// distinction on the strength of one file's evidence.
+	OpSchExportNetlist Operation = "sch_export_netlist"
 )
 
 // KiCadBuild describes one installed kicad-cli binary: what it can

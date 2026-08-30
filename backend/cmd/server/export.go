@@ -56,8 +56,9 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 			Name:        "kicad-9.0-docker",
 			DockerImage: "kicad/kicad:9.0",
 			Supports: map[batch.Operation]bool{
-				batch.OpDRC: true,
-				batch.OpERC: true,
+				batch.OpDRC:              true,
+				batch.OpERC:              true,
+				batch.OpSchExportNetlist: true,
 			},
 			MaxOpenableFormatVersion: 20241229,
 		})

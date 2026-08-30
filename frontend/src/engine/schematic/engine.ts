@@ -346,6 +346,16 @@ export class SchematicViewerEngine {
     );
   }
 
+  /** Pans (without rescaling) so world point (x, y) is centered on screen
+   * -- mirrors ../engine.ts's PCBViewerEngine.centerOn, used by an ERC/DRC-
+   * style violation list to "jump to this location" without selecting
+   * anything (most violation kinds name no single canvas object). */
+  centerOn(x: number, y: number): void {
+    const screen = this.app.screen;
+    const scale = this.world.scale.x;
+    this.world.position.set(screen.width / 2 - x * scale, screen.height / 2 - y * scale);
+  }
+
   // --- Tool mode -------------------------------------------------------
 
   get currentToolMode(): SchToolMode {

@@ -58,10 +58,23 @@ var operationSpecs = map[Operation]OperationSpec{
 		// the report shape differs from DRC's -- violations are nested per
 		// sheet (`sheets[].violations`, each sheet carrying its own
 		// `uuid_path`) rather than one flat top-level `violations` array.
-		// Not consumed by any endpoint yet (Phase 3 scope); registered here
-		// only because it was cheap to verify alongside DRC.
+		// Re-verified 2026-08-31 against backend/testdata/schematics/
+		// Arduino_Uno.kicad_sch for Phase 3 slice 4's own handleERC
+		// endpoint, which now consumes this.
 		Argv:              []string{"sch", "erc", "--format", "json"},
 		OutputIsDirectory: false,
 		singleOutputExt:   ".json",
+	},
+	OpSchExportNetlist: {
+		// Verified 2026-08-31 against Arduino_Uno.kicad_sch: real output
+		// starts "(export (version \"E\") ...)", the same s-expression
+		// grammar this project already parses for every other KiCad file
+		// format -- internal/netlist reuses internal/kicad's lexer/parser
+		// exactly, same discipline as internal/schview. --format defaults
+		// to "kicadsexpr" (kicad-cli's own default), which is what's wanted
+		// here, so no --format flag is passed.
+		Argv:              []string{"sch", "export", "netlist"},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".net",
 	},
 }
