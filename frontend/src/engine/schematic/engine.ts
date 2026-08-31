@@ -102,8 +102,6 @@ export class SchematicViewerEngine {
   private cameraInitialized = false;
 
   private protocol: SchProtocolClient | null = null;
-  private projectId = "";
-  private wsUrl = "";
   private docVersion = 0;
   private writeAccessValue = false;
   private schematic: Schematic | null = null;
@@ -165,9 +163,7 @@ export class SchematicViewerEngine {
    * instead of load() for an editable session; load() remains for a
    * caller that only ever wants read-only rendering (e.g. a future
    * read-only share link) with no WS connection at all. */
-  connect(projectId: string, url: string): void {
-    this.projectId = projectId;
-    this.wsUrl = url;
+  connect(url: string): void {
     this.protocol = new SchProtocolClient({
       onSchematicLoad: (payload) => void this.handleSchematicLoad(payload),
       onControlFrame: (frame) => void this.handleControlFrame(frame),

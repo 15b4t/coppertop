@@ -40,8 +40,10 @@ func TestNetlistEndpointAgainstRealSchematic(t *testing.T) {
 	if err := json.NewDecoder(netResp.Body).Decode(&report); err != nil {
 		t.Fatal(err)
 	}
-	if report.BuildUsed != "kicad-9.0-docker" {
-		t.Errorf("BuildUsed = %q, want kicad-9.0-docker", report.BuildUsed)
+	// Either real netlist-export-capable build is acceptable -- see
+	// drc_test.go's identical comment for why.
+	if report.BuildUsed != "kicad-9.0-docker" && report.BuildUsed != "kicad-10.0.6-local" {
+		t.Errorf("BuildUsed = %q, want kicad-9.0-docker or kicad-10.0.6-local", report.BuildUsed)
 	}
 	if len(report.Components) != 4 {
 		t.Errorf("len(Components) = %d, want 4", len(report.Components))

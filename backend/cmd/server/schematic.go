@@ -229,6 +229,94 @@ func handleUploadSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, authS
 	}
 }
 
+// handleCreateBlankSchematic is handleUploadSchematic's "start from
+// nothing" counterpart (mirroring handleCreateBlankProject's own relation
+// to handleUpload on the PCB side): an existing project with no .kicad_sch
+// yet gets one generated from kicad.NewBlankSchematic instead of an
+// uploaded file, going through the identical reserve->put->update storage
+// sequence handleUploadSchematic already uses. Fails (409) if the project
+// already has a schematic -- this endpoint is only for the empty-state "no
+// schematic yet" case SchematicViewer.tsx shows; overwriting an existing
+// schematic, blank or not, is what re-upload is for, and doing it silently
+// here would be a real data-loss risk this project's own non-negotiables
+// (never overwrite without the user's own explicit act) are built to
+// prevent.
+func handleCreateBlankSchematic(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.Service, limits *Limits, schRegistry *SchematicRegistry) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if !limits.allowUpload(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+			return
+		}
+
+		var existingURI *string
+		if err := pool.QueryRow(r.Context(), `SELECT sch_uri FROM projects WHERE id = $1`, projectID).Scan(&existingURI); err != nil {
+			log.Printf("create blank schematic: reading existing sch_uri: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if existingURI != nil && *existingURI != "" {
+			writeError(w, http.StatusConflict, "SCHEMATIC_ALREADY_EXISTS")
+			return
+		}
+
+		doc, err := kicad.NewBlankSchematic(r.Context())
+		if err != nil {
+			log.Printf("create blank schematic: NewBlankSchematic: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		body := []byte(kicad.Serialize(doc))
+		kicadVersion, generator := sourceMeta(doc)
+
+		if err := limits.Quota.ReserveStorage(r.Context(), accountID, int64(len(body))); err != nil {
+			if errors.Is(err, store.ErrStorageQuotaExceeded) {
+				writeError(w, http.StatusRequestEntityTooLarge, "STORAGE_QUOTA_EXCEEDED")
+				return
+			}
+			log.Printf("create blank schematic: reserve storage: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		releaseNew := func() { _ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(body))) }
+
+		hash, err := blobStore.Put(r.Context(), body)
+		if err != nil {
+			releaseNew()
+			log.Printf("store blank schematic: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		if _, err := pool.Exec(r.Context(),
+			`UPDATE projects SET sch_uri = $1, sch_bytes = $2, sch_kicad_version = $3, sch_generator = $4 WHERE id = $5`,
+			store.BlobKey(hash), len(body), kicadVersion, generator, projectID); err != nil {
+			releaseNew()
+			_ = blobStore.Release(context.Background(), hash)
+			log.Printf("update sch_uri (blank): %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		schRegistry.evict(projectID)
+
+		writeJSON(w, http.StatusCreated, uploadSchematicResponse{
+			KicadVersion: kicadVersion,
+			Generator:    generator,
+			WriteAccess:  kicad.IsSupportedSchematicVersion(kicadVersion),
+		})
+	}
+}
+
 // handleSaveSchematic triggers a non-destructive save of a project's live
 // in-memory schematic authoring session (Phase 3 slice 2), the schematic
 // counterpart of handleSave: reserve quota -> put a new content-addressed

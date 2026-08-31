@@ -78,14 +78,44 @@ func TestExportSVGAgainstRealBoard(t *testing.T) {
 
 // TestExportSVGRejectsTooNewVersion confirms the version-capability model
 // is actually wired to the HTTP path, not just internal/batch's own tests:
-// uploading a real KiCad-9-format board and requesting an export gets a
-// specific, distinguishable error, not a hung or generic-500 kicad-cli
-// invocation.
+// uploading a board whose claimed format version exceeds every configured
+// build's MaxOpenableFormatVersion gets a specific, distinguishable error,
+// not a hung or generic-500 kicad-cli invocation. Uses its own dedicated
+// fixture (not the shared testBoard(t)/uploadTestProject helper) with a
+// deliberately absurd version number -- since this session added a real
+// local KiCad 10 build (export.go's kicad10CLIPath) whose own
+// MaxOpenableFormatVersion (20260306) is genuinely higher than
+// testBoard(t)'s own 20241229, testBoard(t) itself is no longer "too new
+// for any configured build" on a machine that has one; this fixture's
+// version must stay ahead of whatever the newest registered build can
+// open, not just ahead of 7.0.11's.
 func TestExportSVGRejectsTooNewVersion(t *testing.T) {
 	requireKiCadCLI(t)
 	srv, authSvc := newTestServerWithAuth(t)
 	token := signupAndLogin(t, authSvc)
-	upload := uploadTestProject(t, srv, token) // testBoard(t): KiCad-9-format
+
+	tooNewBoard := `(kicad_pcb
+	(version 99999999)
+	(generator "pcbnew")
+	(footprint "R1" (layer "F.Cu")
+		(uuid "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001")
+		(at 10 20)
+	)
+)`
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(tooNewBoard))
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = uploadResp.Body.Close() }()
+	if uploadResp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(uploadResp.Body)
+		t.Fatalf("upload status = %d, body = %s", uploadResp.StatusCode, body)
+	}
+	var upload uploadResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
 
 	exportReq := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/export/svg", nil)
 	exportResp, err := http.DefaultClient.Do(exportReq)

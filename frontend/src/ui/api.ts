@@ -622,6 +622,16 @@ export async function uploadSchematic(projectId: string, file: File): Promise<Up
   return (await resp.json()) as UploadSchematicResponse;
 }
 
+/** Creates a schematic from nothing (kicad.NewBlankSchematic) rather than
+ * an uploaded file -- the schematic-side counterpart to createBlankProject
+ * above. Fails (409, surfaced via throwIfNotOk) if the project already has
+ * a schematic; re-upload is the only way to replace one. */
+export async function createBlankSchematic(projectId: string): Promise<UploadSchematicResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/schematic/blank`, { method: "POST" });
+  await throwIfNotOk(resp, "create blank schematic");
+  return (await resp.json()) as UploadSchematicResponse;
+}
+
 export interface SaveSchematicResponse {
   type: "SAVED";
   uri: string;

@@ -50,10 +50,12 @@ export function SchInspectorPanel({ engine }: SchInspectorPanelProps) {
             uuid={selected.uuid}
             reference={selected.symbol.reference}
             value={selected.symbol.value}
+            footprint={selected.symbol.footprint ?? ""}
             libId={selected.symbol.lib_id}
             writeAccess={writeAccess}
             onCommitReference={(reference) => engine?.editSelectedObject({ reference })}
             onCommitValue={(value) => engine?.editSelectedObject({ value })}
+            onCommitFootprint={(footprint) => engine?.editSelectedObject({ footprint })}
           />
         )}
         {selected.kind === "label" && (
@@ -94,17 +96,29 @@ interface SymbolFieldsProps {
   uuid: string;
   reference: string;
   value: string;
+  footprint: string;
   libId: string;
   writeAccess: boolean;
   onCommitReference: (reference: string) => void;
   onCommitValue: (value: string) => void;
+  onCommitFootprint: (footprint: string) => void;
 }
 
 // Uncontrolled (defaultValue, remounted via key={uuid}) -- same discipline
 // InspectorPanel.tsx's own SegmentFields documents: an external
 // docVersionChanged re-render must never clobber the user's in-progress
 // typing between remounts.
-function SymbolFields({ uuid, reference, value, libId, writeAccess, onCommitReference, onCommitValue }: SymbolFieldsProps) {
+function SymbolFields({
+  uuid,
+  reference,
+  value,
+  footprint,
+  libId,
+  writeAccess,
+  onCommitReference,
+  onCommitValue,
+  onCommitFootprint,
+}: SymbolFieldsProps) {
   return (
     <>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -139,7 +153,23 @@ function SymbolFields({ uuid, reference, value, libId, writeAccess, onCommitRefe
           className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
         />
       </label>
-      <p className="text-[11px] text-neutral-500">R (rotate), X/Y (mirror), drag to move.</p>
+      <label className="flex items-center justify-between text-xs text-neutral-400">
+        Footprint
+        <input
+          type="text"
+          defaultValue={footprint}
+          disabled={!writeAccess}
+          placeholder="e.g. Resistor_SMD:R_0805_2012Metric"
+          onBlur={(e) => {
+            if (e.target.value !== footprint) onCommitFootprint(e.target.value);
+          }}
+          className="w-40 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500">
+        R (rotate), X/Y (mirror), drag to move. Set Footprint here to a hosted-library ID (search it in the PCB
+        editor&rsquo;s own Footprint panel first) so Update PCB from Schematic can place it.
+      </p>
     </>
   );
 }

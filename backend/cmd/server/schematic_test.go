@@ -334,3 +334,134 @@ func TestCreateSymbolThenSaveThenReload(t *testing.T) {
 		t.Fatal("saved+reloaded schematic does not contain the newly placed Device:LED symbol")
 	}
 }
+
+// TestCreateBlankSchematic covers the "New blank schematic" project-flow
+// gap this session's own review flagged: before handleCreateBlankSchematic,
+// a project with no .kicad_sch yet could only ever get one via upload --
+// there was no way to start a schematic from true scratch, unlike the PCB
+// side's "New blank project".
+func TestCreateBlankSchematic(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	resp := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/schematic/blank", nil)
+	blankResp, err := http.DefaultClient.Do(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blankResp.Body.Close() }()
+	if blankResp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(blankResp.Body)
+		t.Fatalf("create blank schematic status = %d, body = %s", blankResp.StatusCode, body)
+	}
+	var created uploadSchematicResponse
+	if err := json.NewDecoder(blankResp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.WriteAccess {
+		t.Error("WriteAccess = false for a freshly created blank schematic")
+	}
+
+	getResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/schematic", token, nil)
+	defer func() { _ = getResp.Body.Close() }()
+	var out schematicResponse
+	if err := json.NewDecoder(getResp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.HasSchematic {
+		t.Fatal("HasSchematic = false after creating a blank schematic")
+	}
+	if out.Schematic == nil {
+		t.Fatal("Schematic payload is nil after creating a blank schematic")
+	}
+	if len(out.Schematic.Symbols) != 0 || len(out.Schematic.Wires) != 0 {
+		t.Errorf("blank schematic has %d symbols, %d wires; want 0, 0", len(out.Schematic.Symbols), len(out.Schematic.Wires))
+	}
+}
+
+// TestCreateBlankSchematicConflictsWithExisting confirms this endpoint
+// refuses to silently overwrite a schematic the project already has
+// (blank or uploaded) -- re-upload is the only sanctioned way to replace
+// one, per handleCreateBlankSchematic's own doc comment.
+func TestCreateBlankSchematicConflictsWithExisting(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	uploadResp := uploadTestSchematic(t, srv, token, upload.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	_ = uploadResp.Body.Close()
+	if uploadResp.StatusCode != http.StatusCreated {
+		t.Fatalf("schematic upload status = %d, want 201", uploadResp.StatusCode)
+	}
+
+	req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/schematic/blank", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("status = %d, want 409 (project already has a schematic)", resp.StatusCode)
+	}
+}
+
+func TestCreateBlankSchematicForbiddenForNonOwner(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	ownerToken := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, ownerToken)
+
+	otherToken := signupAndLogin(t, authSvc)
+	req := authedRequest(t, otherToken, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/schematic/blank", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+// TestCreateBlankSchematicThenAuthorOverWS is the full "start from true
+// scratch" flow: create a blank schematic (no upload at all), connect over
+// WS, and place a real symbol -- the same authoring path
+// TestCreateSymbolThenSaveThenReload already proves against an uploaded
+// file, exercised here against one this codebase generated itself.
+func TestCreateBlankSchematicThenAuthorOverWS(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	blankReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/schematic/blank", nil)
+	blankResp, err := http.DefaultClient.Do(blankReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = blankResp.Body.Close()
+	if blankResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create blank schematic status = %d, want 201", blankResp.StatusCode)
+	}
+
+	conn := dialAndDrainSchematicLoad(t, srv, token, upload.ID)
+	env := map[string]any{
+		"seq": 1, "doc_version": 0, "action": "CREATE_SYMBOL",
+		"parameters": map[string]any{"symbol_id": "Device:R", "x": 50, "y": 50, "unit": 1},
+	}
+	b, _ := json.Marshal(env)
+	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, ackMsg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("ReadMessage (ACK): %v", err)
+	}
+	var ack map[string]any
+	if err := json.Unmarshal(ackMsg, &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack["type"] != "ACK" || ack["action"] != "CREATE_SYMBOL" {
+		t.Fatalf("placing a symbol against a blank schematic did not ACK: %v", ack)
+	}
+}

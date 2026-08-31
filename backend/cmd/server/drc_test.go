@@ -78,8 +78,14 @@ func TestDRCEndpointAgainstRealBoard(t *testing.T) {
 	if err := json.NewDecoder(drcResp.Body).Decode(&report); err != nil {
 		t.Fatal(err)
 	}
-	if report.BuildUsed != "kicad-9.0-docker" {
-		t.Errorf("BuildUsed = %q, want kicad-9.0-docker", report.BuildUsed)
+	// Either real DRC-capable build is acceptable here -- kicad-9.0-docker
+	// when no local KiCad 10 is set up (see export.go's kicad10CLIPath), or
+	// kicad-10.0.6-local when it is, which selectBuild prefers once
+	// available (by design: "once a newer build is registered, it's chosen
+	// over an older one," export.go). This test's own point is that a real
+	// build actually ran and produced a real report, not which one.
+	if report.BuildUsed != "kicad-9.0-docker" && report.BuildUsed != "kicad-10.0.6-local" {
+		t.Errorf("BuildUsed = %q, want kicad-9.0-docker or kicad-10.0.6-local", report.BuildUsed)
 	}
 	if len(report.Violations) == 0 {
 		t.Fatal("expected at least one violation against medium.kicad_pcb (known to have real clearance violations)")

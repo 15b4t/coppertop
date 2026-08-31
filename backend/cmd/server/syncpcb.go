@@ -319,7 +319,19 @@ func handleSyncApply(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectReg
 		if resp.Added == nil {
 			resp.Added = []string{}
 		}
-		resp.Skipped = syncDiffResponse{Present: diff.Present, Unresolved: diff.Unresolved, ToRemove: diff.ToRemove}
+		// ToAdd is deliberately omitted here -- those components were just
+		// applied, not skipped -- but syncDiffResponse's own zero value
+		// leaves it a nil slice, which (unlike Present/Unresolved/ToRemove
+		// below) went unnormalized: a real bug, caught by a real browser
+		// session, not code review -- SyncPcbPanel.tsx unconditionally reads
+		// diff.to_add.length, and a nil slice marshals to JSON null, so
+		// every real Apply crashed the whole sidebar right after a
+		// successful sync ("Cannot read properties of null (reading
+		// 'length')"), same real bug class view.Project's own doc comment
+		// already documents for FootprintMeta.Texts/PadNumbers.
+		resp.Skipped = syncDiffResponse{
+			ToAdd: []syncComponentDiff{}, Present: diff.Present, Unresolved: diff.Unresolved, ToRemove: diff.ToRemove,
+		}
 		if resp.Skipped.Present == nil {
 			resp.Skipped.Present = []syncComponentDiff{}
 		}

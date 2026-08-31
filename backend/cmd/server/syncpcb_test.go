@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,12 +130,24 @@ func TestSyncPreviewAndApply_ForwardInstantiation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = applyResp.Body.Close() }()
+	applyBody, err := io.ReadAll(applyResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if applyResp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(applyResp.Body)
-		t.Fatalf("apply status = %d, body = %s", applyResp.StatusCode, body)
+		t.Fatalf("apply status = %d, body = %s", applyResp.StatusCode, applyBody)
+	}
+	// Real bug this guards, caught by a real browser session rather than
+	// this decode-into-a-struct check below (Go's json.Unmarshal treats a
+	// JSON null the same as an absent field for a slice -- silently nil
+	// either way, no error): the raw wire response must carry skipped.
+	// to_add as an empty array, not JSON null, since SyncPcbPanel.tsx reads
+	// diff.to_add.length unconditionally on whatever "skipped" it's given.
+	if !strings.Contains(string(applyBody), `"skipped":{"to_add":[]`) {
+		t.Errorf("apply response's skipped.to_add is not a JSON array (want \"to_add\":[]) -- raw body: %s", applyBody)
 	}
 	var applied syncApplyResponse
-	if err := json.NewDecoder(applyResp.Body).Decode(&applied); err != nil {
+	if err := json.Unmarshal(applyBody, &applied); err != nil {
 		t.Fatal(err)
 	}
 	if len(applied.Added) != 1 || applied.Added[0] != "R99" {

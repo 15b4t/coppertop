@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SchematicViewerEngine } from "../engine/schematic/engine";
 import { SchematicSidebar } from "./SchematicSidebar";
 import { SchematicToolbar } from "./SchematicToolbar";
-import { getSchematic, schWsURL, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
+import { createBlankSchematic, getSchematic, schWsURL, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
 
 export interface SchematicViewerProps {
   /** The PCB project this schematic belongs to -- a schematic is a second,
@@ -80,7 +80,7 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
             return;
           }
           setEngine(e);
-          e.connect(project.id, schWsURL(project.id));
+          e.connect(schWsURL(project.id));
         }
       } catch (err) {
         if (err instanceof UnauthorizedError) {
@@ -116,6 +116,23 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
     }
   };
 
+  const handleCreateBlank = async () => {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      await createBlankSchematic(project.id);
+      setReloadNonce((n) => n + 1);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen flex-col">
       {hasSchematic ? (
@@ -139,19 +156,30 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
           {hasSchematic === false && (
             <div className="flex h-full flex-col items-center justify-center gap-3">
               <p className="text-sm text-neutral-400">This project has no schematic yet.</p>
-              <label className="flex cursor-pointer items-center gap-2 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600">
-                {uploading ? "Uploading..." : "Upload a .kicad_sch file"}
-                <input
-                  type="file"
-                  accept=".kicad_sch"
+              <div className="flex items-center gap-3">
+                <label className="flex cursor-pointer items-center gap-2 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600">
+                  {uploading ? "Working..." : "Upload a .kicad_sch file"}
+                  <input
+                    type="file"
+                    accept=".kicad_sch"
+                    disabled={uploading}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleUpload(file);
+                    }}
+                  />
+                </label>
+                <span className="text-xs text-neutral-500">or</span>
+                <button
+                  type="button"
                   disabled={uploading}
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleUpload(file);
-                  }}
-                />
-              </label>
+                  onClick={() => void handleCreateBlank()}
+                  className="rounded bg-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-100 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {uploading ? "Working..." : "New blank schematic"}
+                </button>
+              </div>
               {uploadError && <span className="text-xs text-red-400">{uploadError}</span>}
             </div>
           )}
