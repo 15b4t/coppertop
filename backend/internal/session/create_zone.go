@@ -73,7 +73,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 		outline[i] = zonefill.Point{X: pt.X, Y: pt.Y}
 	}
 
-	obstacles := gatherZoneObstacles(s.Doc.Root(), p.Layer, p.Net, p.Clearance, p.ConnectPadsSolid)
+	obstacles := gatherZoneObstacles(s.Doc.Root(), p.Layer, p.Net, p.Clearance, p.ConnectPadsSolid, s.NetTable)
 
 	result, err := zonefill.Fill(zonefill.Input{
 		Layer:     p.Layer,
@@ -100,7 +100,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 	}
 	node := s.Doc.NewZone(p.Net, p.NetName, p.Layer, identity, style, p.HatchEdge, p.Priority,
 		p.ConnectPadsSolid, p.Clearance, p.MinThickness, p.ThermalGap, p.ThermalBridgeWidth,
-		kOutline, filledRings)
+		kOutline, filledRings, s.NetTable.Synthesized())
 
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
@@ -116,7 +116,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 // thermal-relief-excluded per connectPadsSolid, different-net objects as
 // ConnectNone -- see CreateZoneParams's doc comment for why pads aren't
 // included here.
-func gatherZoneObstacles(root kicad.Node, layer string, zoneNet int, clearance float64, connectPadsSolid bool) []zonefill.Obstacle {
+func gatherZoneObstacles(root kicad.Node, layer string, zoneNet int, clearance float64, connectPadsSolid bool, nt *kicad.NetTable) []zonefill.Obstacle {
 	var obstacles []zonefill.Obstacle
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList {
@@ -124,7 +124,7 @@ func gatherZoneObstacles(root kicad.Node, layer string, zoneNet int, clearance f
 		}
 		switch c.Head() {
 		case "via":
-			x, y, size, _, l1, l2, net, err := kicad.ViaFields(c)
+			x, y, size, _, l1, l2, net, err := kicad.ViaFields(c, nt)
 			if err != nil || (l1 != layer && l2 != layer) {
 				continue
 			}
@@ -133,7 +133,7 @@ func gatherZoneObstacles(root kicad.Node, layer string, zoneNet int, clearance f
 				Connection: connectionFor(net, zoneNet, connectPadsSolid), Clearance: clearance,
 			})
 		case "segment":
-			startX, startY, endX, endY, width, segLayer, net, err := kicad.SegmentFields(c)
+			startX, startY, endX, endY, width, segLayer, net, err := kicad.SegmentFields(c, nt)
 			if err != nil || segLayer != layer {
 				continue
 			}

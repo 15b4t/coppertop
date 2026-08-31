@@ -4,7 +4,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -65,10 +67,68 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 	} else {
 		log.Printf("docker / kicad/kicad:9.0 image not available; DRC/ERC endpoints will report unavailable")
 	}
+	if path := kicad10CLIPath(); path != "" {
+		// Verified 2026-08-31: this build's own real drc/erc/export/upgrade
+		// subcommands were exercised directly (not assumed from the version
+		// number) while adding KiCad-10 support to internal/kicad's own
+		// parser -- see internal/kicad/versions.go's "20260206" entry and
+		// internal/session's/internal/schsession's kicad10_write_verify_test.go.
+		// Registered ahead of the Docker 9.0 build in this list only for
+		// readability; selectBuild's own priority (highest
+		// MaxOpenableFormatVersion wins among candidates that support the
+		// op) means this build is preferred over kicad-9.0-docker for every
+		// operation both support, once present, matching this package's own
+		// stated intent ("once a newer build is registered, it's chosen
+		// over an older one"). MaxOpenableFormatVersion uses the
+		// schematic-side version (20260306), the higher of this build's two
+		// real openable ceilings (pcb: 20260206) -- the same single-ceiling
+		// simplification OpSchExportNetlist's own doc comment already
+		// discloses for the 7.0.11 build, not a new gap.
+		builds = append(builds, batch.KiCadBuild{
+			Name:       "kicad-10.0.6-local",
+			BinaryPath: path,
+			Supports: map[batch.Operation]bool{
+				batch.OpPCBExportSVG:     true,
+				batch.OpPCBExportGerbers: true,
+				batch.OpPCBExportDrill:   true,
+				batch.OpDRC:              true,
+				batch.OpERC:              true,
+				batch.OpSchExportNetlist: true,
+			},
+			MaxOpenableFormatVersion: 20260306,
+		})
+	}
 	if len(builds) == 0 {
 		return nil
 	}
 	return batch.NewSandbox(builds, workDir, batchPoolSize, batchTimeout, batchMemoryLimitKB)
+}
+
+// kicad10CLIPath looks for the real KiCad 10 kicad-cli this dev
+// environment's own v10-compatibility work extracted to tmp/kicad10/ (see
+// backend/testdata/boards/SOURCES.md's small_v10.kicad_pcb entry) -- not a
+// system package, so not on exec.LookPath's PATH, and gitignored, so this
+// is an optional local-dev convenience, not a deployment dependency:
+// absent, this build is simply not registered, the same graceful
+// degradation dockerKiCad9Available's absence already gets. Checked
+// relative to this process's CWD at up to two levels up, so it resolves
+// the same way whether the caller's CWD is the repo root, backend/ (how
+// `cd backend && go run ./cmd/server` is actually invoked), or
+// backend/cmd/server/ (`go test`'s own CWD for this package).
+func kicad10CLIPath() string {
+	for _, rel := range []string{
+		"tmp/kicad10/squashfs-root/usr/bin/kicad-cli",
+		"../tmp/kicad10/squashfs-root/usr/bin/kicad-cli",
+		"../../tmp/kicad10/squashfs-root/usr/bin/kicad-cli",
+		"../../../tmp/kicad10/squashfs-root/usr/bin/kicad-cli",
+	} {
+		if abs, err := filepath.Abs(rel); err == nil {
+			if _, statErr := os.Stat(abs); statErr == nil {
+				return abs
+			}
+		}
+	}
+	return ""
 }
 
 // dockerKiCad9Available checks, by real invocation (never assumed), that

@@ -18,11 +18,17 @@ func parseFloatArg(list Node, argIndex int, context string) (float64, error) {
 }
 
 // SegmentFields reads a (segment (start X Y) (end X Y) (width W) (layer L)
-// (net N) (uuid|tstamp ID)) node's current field values -- the read-side
-// counterpart to NewSegment, used to report a re-inserted segment's state
-// the same way its original CREATE_TRACE request would have (architecture
-// Δ1: undo-of-delete/redo-of-create must report as if freshly created).
-func SegmentFields(seg Node) (startX, startY, endX, endY, width float64, layer string, net int, err error) {
+// (net N|"NAME") (uuid|tstamp ID)) node's current field values -- the
+// read-side counterpart to NewSegment, used to report a re-inserted
+// segment's state the same way its original CREATE_TRACE request would
+// have (architecture Δ1: undo-of-delete/redo-of-create must report as if
+// freshly created). nt resolves the net field to this session's stable
+// numeric code (see NetTable) whether the document uses KiCad's pre-v10
+// numeric convention or v10's name-only one; pass nil when the caller
+// doesn't need net (e.g. reporting only width/size back) -- a v10
+// document's name-only net field must never make the surrounding
+// width/size/layer fields unreadable too.
+func SegmentFields(seg Node, nt *NetTable) (startX, startY, endX, endY, width float64, layer string, net int, err error) {
 	start := seg.Child("start")
 	end := seg.Child("end")
 	widthNode := seg.Child("width")
@@ -47,18 +53,14 @@ func SegmentFields(seg Node) (startX, startY, endX, endY, width float64, layer s
 		return
 	}
 	layer = atomValue(layerNode.ChildAt(1))
-	netVal, convErr := strconv.Atoi(atomValue(netNode.ChildAt(1)))
-	if convErr != nil {
-		return 0, 0, 0, 0, 0, "", 0, fmt.Errorf("kicad: segment.net: %w", convErr)
-	}
-	net = netVal
+	net = resolveNet(netNode, nt)
 	return startX, startY, endX, endY, width, layer, net, nil
 }
 
 // ViaFields reads a (via (at X Y) (size S) (drill D) (layers "L1" "L2")
-// (net N) (uuid|tstamp ID)) node's current field values, the read-side
-// counterpart to NewVia.
-func ViaFields(via Node) (x, y, size, drill float64, layer1, layer2 string, net int, err error) {
+// (net N|"NAME") (uuid|tstamp ID)) node's current field values, the
+// read-side counterpart to NewVia. See SegmentFields for nt.
+func ViaFields(via Node, nt *NetTable) (x, y, size, drill float64, layer1, layer2 string, net int, err error) {
 	at := via.Child("at")
 	sizeNode := via.Child("size")
 	drillNode := via.Child("drill")
@@ -81,12 +83,20 @@ func ViaFields(via Node) (x, y, size, drill float64, layer1, layer2 string, net 
 	}
 	layer1 = atomValue(layersNode.ChildAt(1))
 	layer2 = atomValue(layersNode.ChildAt(2))
-	netVal, convErr := strconv.Atoi(atomValue(netNode.ChildAt(1)))
-	if convErr != nil {
-		return 0, 0, 0, 0, "", "", 0, fmt.Errorf("kicad: via.net: %w", convErr)
-	}
-	net = netVal
+	net = resolveNet(netNode, nt)
 	return x, y, size, drill, layer1, layer2, net, nil
+}
+
+// resolveNet resolves a (net ...) node to a stable int via nt when given,
+// falling back to the field's own raw numeric code (0 if it has none --
+// e.g. a name-only v10 field with no table available to resolve it
+// against) when nt is nil.
+func resolveNet(netNode Node, nt *NetTable) int {
+	if nt != nil {
+		return nt.Code(netNode)
+	}
+	f, _ := ReadNetField(netNode)
+	return f.Code
 }
 
 // GraphicFields reads a (gr_line (start X Y) (end X Y) (stroke (width W)

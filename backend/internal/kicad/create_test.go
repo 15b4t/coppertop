@@ -30,7 +30,7 @@ func TestCreateSegmentThenDeleteRoundTripsToOriginal(t *testing.T) {
 	original := Serialize(doc)
 	style := DetectIdentityStyle(doc.Root())
 
-	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, NewUUID(), style)
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, NewUUID(), style)
 	AppendTopLevel(doc.Root(), seg)
 
 	mutated := Serialize(doc)
@@ -70,7 +70,7 @@ func TestCreateSegmentDiffTouchesOnlyTheNewNode(t *testing.T) {
 	originalBeforeRootClose := strings.TrimSuffix(originalUpToRootClose, ")")
 
 	style := DetectIdentityStyle(doc.Root())
-	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "11111111-1111-1111-1111-111111111111", style)
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, "11111111-1111-1111-1111-111111111111", style)
 	AppendTopLevel(doc.Root(), seg)
 	mutated := Serialize(doc)
 
@@ -105,7 +105,7 @@ func TestNewSegmentUsesDocumentsOwnIdentityConvention(t *testing.T) {
 			}
 
 			id := NewUUID()
-			seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
+			seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style)
 			serialized := SerializeNode(seg)
 			if tt.wantQuote && !strings.Contains(serialized, `"`+id+`"`) {
 				t.Errorf("expected quoted identity %q in %s", id, serialized)
@@ -121,7 +121,7 @@ func TestNewSegmentIsIndexedByIdentity(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	style := DetectIdentityStyle(doc.Root())
 	id := NewUUID()
-	seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, id, style)
+	seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style)
 	AppendTopLevel(doc.Root(), seg)
 
 	idx := BuildFullIndex(doc.Root())
@@ -160,7 +160,7 @@ func TestNewViaRoundTripsAfterDelete(t *testing.T) {
 	original := Serialize(doc)
 	style := DetectIdentityStyle(doc.Root())
 
-	via := doc.NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, NewUUID(), style)
+	via := doc.NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, "", false, NewUUID(), style)
 	AppendTopLevel(doc.Root(), via)
 	withVia := Serialize(doc)
 	if withVia == original {

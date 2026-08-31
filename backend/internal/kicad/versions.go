@@ -5,6 +5,18 @@ package kicad
 // §11), every entry here must be confirmed against a real exported file,
 // never recalled from memory:
 //
+//   - "20260206": KiCad 10.0 (generator_version "10.0"). Confirmed
+//     2026-08-31 via real, locally installed kicad-cli 10.0.6's own
+//     `pcb upgrade`, run against backend/testdata/boards/small.kicad_pcb --
+//     see backend/testdata/boards/small_v10.kicad_pcb and that directory's
+//     SOURCES.md for the resulting fixture and full provenance.
+//     Independently corroborated by a real third-party board
+//     (FForzano/xgsail-e1, Apache-2.0) found during this project's own
+//     large-tier corpus search, carrying the identical version integer
+//     (see SOURCES.md's rejected-candidates table). KiCad 10 drops the
+//     numeric net code entirely -- see internal/kicad/net.go's doc comment
+//     for how this is handled without changing behavior for any
+//     already-supported version.
 //   - "20241229": KiCad 9.0 (generator_version "9.0"). Confirmed against
 //     backend/testdata/boards/small.kicad_pcb (real, MIT-licensed board) and
 //     cross-checked against dozens of independent open-source repositories
@@ -20,6 +32,7 @@ package kicad
 // Do not add other version integers here without the same real-file
 // verification.
 var SupportedVersions = map[string]bool{
+	"20260206": true,
 	"20241229": true,
 	"20221018": true,
 }

@@ -1,5 +1,52 @@
 # Corpus sources
 
+## small_v10.kicad_pcb
+
+Added 2026-08-31 while checking this codebase's KiCad-v10 compatibility
+(the user had just installed real KiCad 10.0.6 locally, via
+`kicad-10.0.6-x86_64.AppImage`, extracted to `tmp/kicad10/` — not a system
+package, so not on PATH by default).
+
+- **Derived, not independently sourced**: `small.kicad_pcb` (below), passed
+  through real `kicad-cli 10.0.6 pcb upgrade --force` (the actual installed
+  v10 binary, not a hand-edit) — same MIT license as the original
+  (upgrading the file format doesn't create a new copyrightable work).
+  Chosen over hunting a second third-party v10 board because it gives an
+  apples-to-apples fixture (same footprints/zones/pads as small.kicad_pcb,
+  just re-serialized in v10's own real format), which is what a version-
+  compatibility regression test actually needs.
+- Raw header lines (verbatim from file):
+  ```
+  (kicad_pcb
+    (version 20260206)
+    (generator "pcbnew")
+    (generator_version "10.0")
+  ```
+- **The load-bearing real format change this exists to catch**: KiCad 10
+  drops the numeric net code entirely. Every `(net N)` (segment/via) and
+  `(net N "NAME")` (pad) becomes a bare `(net "NAME")`; zone's separate
+  `(net N)` + `(net_name "NAME")` sibling pair collapses into the same
+  single `(net "NAME")`; and the board root's own `(net N "NAME")`
+  declaration table is removed entirely — confirmed by diffing this file
+  against small.kicad_pcb net-field-by-net-field, not assumed. See
+  `internal/kicad/net.go`'s doc comment for how this codebase handles it.
+- Independent corroboration this integer is really KiCad 10, not a fluke of
+  this one upgrade run: a real third-party board found during this
+  project's own earlier large-tier corpus search, `FForzano/xgsail-e1`
+  (Apache-2.0), was already logged below (see the rejected-candidates
+  table) with the identical `(version 20260206)` / `generator_version
+  "10.0"` — flagged at the time as "KiCad 10 apparently already exists."
+  Not pulled into this corpus itself (small_v10.kicad_pcb already gives
+  the apples-to-apples fixture this compatibility work needs); noted here
+  as a second, independent real-world data point for the same version
+  integer.
+- Added to `internal/kicad.SupportedVersions` (`versions.go`) alongside
+  this file. v10's other new/removed fields (zone's `filled_areas_thickness`
+  disappearing, new `island_removal_mode`; via's new `capping`/`covering`/
+  `plugging`) are inert to this codebase either way, since nothing here
+  reads or writes them — they round-trip untouched like any other field
+  this project doesn't semantically interpret.
+
 ## small.kicad_pcb
 
 - Source repo: https://github.com/michaelruppe/FSAE

@@ -52,7 +52,7 @@ func (s *Session) CreateSegment(identity string, p CreateSegmentParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, identity, style)
+	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
@@ -81,7 +81,7 @@ func (s *Session) CreateVia(identity string, p CreateViaParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, identity, style)
+	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
@@ -201,7 +201,7 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 		s.Index[entry.targetUUID] = st.node
 		s.DocVersion++
 
-		action, params, err = createActionAndParams(st.node)
+		action, params, err = createActionAndParams(st.node, s.NetTable)
 		if err != nil {
 			return undoEntry{}, "", "", nil, err
 		}
@@ -224,17 +224,17 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 // original CREATE_* request would have, so a client's ACK/PATCH for "this
 // node exists again" looks identical whether it arrived via a fresh
 // CREATE_TRACE/CREATE_VIA or via an undo-of-delete/redo-of-create.
-func createActionAndParams(node kicad.Node) (action string, params json.RawMessage, err error) {
+func createActionAndParams(node kicad.Node, nt *kicad.NetTable) (action string, params json.RawMessage, err error) {
 	switch node.Head() {
 	case "segment":
-		startX, startY, endX, endY, width, layer, net, err := kicad.SegmentFields(node)
+		startX, startY, endX, endY, width, layer, net, err := kicad.SegmentFields(node, nt)
 		if err != nil {
 			return "", nil, err
 		}
 		b, err := json.Marshal(CreateSegmentParams{StartX: startX, StartY: startY, EndX: endX, EndY: endY, Width: width, Layer: layer, Net: net})
 		return ActionCreateTrace, b, err
 	case "via":
-		x, y, size, drill, l1, l2, net, err := kicad.ViaFields(node)
+		x, y, size, drill, l1, l2, net, err := kicad.ViaFields(node, nt)
 		if err != nil {
 			return "", nil, err
 		}

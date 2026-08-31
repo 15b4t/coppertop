@@ -128,6 +128,19 @@ func (d *Document) singleValue(head, value string) Node {
 	return d.List(" ", d.Atom("", head), d.Atom(" ", value))
 }
 
+// netField builds the (net ...) child for a newly created segment/via/zone,
+// matching whichever convention this document's own real content already
+// uses: KiCad's pre-v10 numeric (net N), unchanged from before this
+// existed, or v10's name-only (net "NAME") (see NetField's doc comment) --
+// namedNets is NetTable.Synthesized(), decided once per document at
+// session load, never guessed per call.
+func (d *Document) netField(net int, netName string, namedNets bool) Node {
+	if namedNets {
+		return d.singleValue("net", QuoteString(netName))
+	}
+	return d.singleValue("net", strconv.Itoa(net))
+}
+
 // layersPair builds a (layers "L1" "L2") child list, as used by via nodes.
 func (d *Document) layersPair(layer1, layer2 string) Node {
 	return d.List(" ",
@@ -146,29 +159,31 @@ func (d *Document) layersPair(layer1, layer2 string) Node {
 // that new nodes match KiCad's own multi-line pretty-printing convention).
 // identity is the server-assigned UUID (Δ1); style comes from
 // DetectIdentityStyle.
-func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, identity string, style IdentityStyle) Node {
+// netName/namedNets select which (net ...) shape to write -- see netField.
+func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, netName string, namedNets bool, identity string, style IdentityStyle) Node {
 	return d.List("",
 		d.Atom("", "segment"),
 		d.xyPair("start", startX, startY),
 		d.xyPair("end", endX, endY),
 		d.singleValue("width", formatNumber(width)),
 		d.singleValue("layer", `"`+layer+`"`),
-		d.singleValue("net", strconv.Itoa(net)),
+		d.netField(net, netName, namedNets),
 		d.identityChild(style, identity),
 	)
 }
 
 // NewVia constructs a new (via ...) node, matching the real, verified shape
 // (medium.kicad_pcb): "(via (at X Y) (size S) (drill D) (layers "F.Cu"
-// "B.Cu") (net N) (tstamp|uuid ID))".
-func (d *Document) NewVia(x, y, size, drill float64, layer1, layer2 string, net int, identity string, style IdentityStyle) Node {
+// "B.Cu") (net N) (tstamp|uuid ID))". netName/namedNets select which
+// (net ...) shape to write -- see netField.
+func (d *Document) NewVia(x, y, size, drill float64, layer1, layer2 string, net int, netName string, namedNets bool, identity string, style IdentityStyle) Node {
 	return d.List("",
 		d.Atom("", "via"),
 		d.xyPair("at", x, y),
 		d.singleValue("size", formatNumber(size)),
 		d.singleValue("drill", formatNumber(drill)),
 		d.layersPair(layer1, layer2),
-		d.singleValue("net", strconv.Itoa(net)),
+		d.netField(net, netName, namedNets),
 		d.identityChild(style, identity),
 	)
 }
@@ -270,7 +285,12 @@ func (d *Document) ptsNode(points []ZonePoint) Node {
 // project's corpus contains. filledRings is zero or more already-stitched
 // (keyhole, single-ring) fill regions -- see internal/session's zone
 // wiring for how a zonefill.Result's outer+holes regions become these.
-func (d *Document) NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint) Node {
+// namedNets selects the (net ...) shape: pre-v10's separate (net N) +
+// (net_name "NAME") sibling pair (unchanged from before this existed), or
+// v10's single collapsed (net "NAME") (verified 2026-08-31 -- v10 drops
+// zone's separate net_name field too, not just the numeric code; see
+// NetField's doc comment).
+func (d *Document) NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint, namedNets bool) Node {
 	connectMode := d.List("\n    ", d.Atom("", "connect_pads"))
 	if connectPadsSolid {
 		connectMode.AppendChild(d.Atom(" ", "yes"))
@@ -287,10 +307,18 @@ func (d *Document) NewZone(net int, netName, layer string, identity string, styl
 	polygon := d.List("\n    ", d.Atom("", "polygon"), d.ptsNode(outline))
 	polygon.SetTrailing("\n    ")
 
-	zone := d.List("",
+	zoneChildren := []Node{
 		d.Atom("", "zone"),
-		d.singleValue("net", strconv.Itoa(net)),
-		d.singleValue("net_name", `"`+netName+`"`),
+	}
+	if namedNets {
+		zoneChildren = append(zoneChildren, d.netField(net, netName, true))
+	} else {
+		zoneChildren = append(zoneChildren,
+			d.singleValue("net", strconv.Itoa(net)),
+			d.singleValue("net_name", `"`+netName+`"`),
+		)
+	}
+	zoneChildren = append(zoneChildren,
 		d.singleValue("layer", `"`+layer+`"`),
 		d.identityChild(style, identity),
 		d.List(" ",
@@ -304,6 +332,7 @@ func (d *Document) NewZone(net int, netName, layer string, identity string, styl
 		fill,
 		polygon,
 	)
+	zone := d.List("", zoneChildren...)
 
 	for _, ring := range filledRings {
 		fp := d.List("\n    ",

@@ -6,6 +6,17 @@ package kicad
 // every entry here must be confirmed against a real exported file, never
 // recalled from memory or guessed from KiCad's PCB-side version numbering.
 //
+//   - "20260306": KiCad 10.0 (generator "eeschema", generator_version
+//     "10.0"). Confirmed 2026-08-31 via real, locally installed kicad-cli
+//     10.0.6's own `sch upgrade`, run against
+//     backend/testdata/schematics/Arduino_Uno.kicad_sch -- see
+//     Arduino_Uno_v10.kicad_sch and this directory's SOURCES.md. Unlike the
+//     PCB side, no schematic-side field changed shape in a way this
+//     codebase reads/writes; only additive fields it doesn't touch
+//     (body_style, do_not_autoplace, duplicate_pin_numbers_are_jumpers,
+//     show_name, in_pos_files) -- this integer is distinct from and not
+//     inferable from the PCB side's own "20260206" KiCad-10 entry
+//     (versions.go), per this comment's own next paragraph.
 //   - "20221206": KiCad 7 (generator "eeschema", no generator_version field).
 //     Confirmed against backend/testdata/schematics/Arduino_Uno.kicad_sch
 //     (kicad-templates 7.0.9-1).
@@ -20,6 +31,7 @@ package kicad
 // numbering are tracked independently by KiCad and neither should be
 // inferred from the other.
 var SupportedSchematicVersions = map[string]bool{
+	"20260306": true,
 	"20221206": true,
 	"20230121": true,
 }

@@ -206,13 +206,13 @@ func (c restoreFieldsCommand) Apply(node kicad.Node) (Command, error) {
 func editObjectResultParams(node kicad.Node) (json.RawMessage, error) {
 	switch node.Head() {
 	case "segment":
-		_, _, _, _, width, _, _, err := kicad.SegmentFields(node)
+		_, _, _, _, width, _, _, err := kicad.SegmentFields(node, nil)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(EditObjectParams{Width: &width})
 	case "via":
-		_, _, size, drill, _, _, _, err := kicad.ViaFields(node)
+		_, _, size, drill, _, _, _, err := kicad.ViaFields(node, nil)
 		if err != nil {
 			return nil, err
 		}

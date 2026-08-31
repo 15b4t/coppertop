@@ -162,12 +162,12 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 // other's buffer_id.
 func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	r.mu.Lock()
-	meta, geo := view.Project(r.sess.Doc)
-	traces := view.Traces(r.sess.Doc.Root())
-	vias := view.Vias(r.sess.Doc.Root())
-	arcs := view.Arcs(r.sess.Doc.Root())
+	meta, geo := view.Project(r.sess.Doc, r.sess.NetTable)
+	traces := view.Traces(r.sess.Doc.Root(), r.sess.NetTable)
+	vias := view.Vias(r.sess.Doc.Root(), r.sess.NetTable)
+	arcs := view.Arcs(r.sess.Doc.Root(), r.sess.NetTable)
 	graphics := view.Graphics(r.sess.Doc.Root())
-	zonePolys := view.ZoneFills(r.sess.Doc.Root())
+	zonePolys := view.ZoneFills(r.sess.Doc.Root(), r.sess.NetTable)
 	docVersion := r.sess.DocVersion
 	r.mu.Unlock()
 

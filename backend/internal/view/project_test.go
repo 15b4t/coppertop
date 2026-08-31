@@ -27,7 +27,7 @@ func loadCorpusBoard(t *testing.T, name string) *kicad.Document {
 
 func TestProjectSmallBoard(t *testing.T) {
 	doc := loadCorpusBoard(t, "small.kicad_pcb")
-	meta, _ := Project(doc)
+	meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 
 	if meta.Source.KicadVersion != "20241229" {
 		t.Errorf("KicadVersion = %q, want 20241229", meta.Source.KicadVersion)
@@ -67,7 +67,7 @@ func TestProjectSmallBoard(t *testing.T) {
 
 func TestProjectMediumBoardHandlesFpTextAndTstamp(t *testing.T) {
 	doc := loadCorpusBoard(t, "medium.kicad_pcb")
-	meta, _ := Project(doc)
+	meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 
 	if meta.Source.KicadVersion != "20221018" {
 		t.Errorf("KicadVersion = %q, want 20221018", meta.Source.KicadVersion)
@@ -98,7 +98,7 @@ func TestProjectDuplicateRefWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, _ := Project(doc)
+	meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 	if len(meta.Warnings) != 1 {
 		t.Fatalf("len(Warnings) = %d, want 1", len(meta.Warnings))
 	}
@@ -114,7 +114,7 @@ func TestProjectFlippedFootprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, _ := Project(doc)
+	meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 	if !meta.Footprints[0].Flipped {
 		t.Error("Flipped = false, want true for a B.Cu footprint")
 	}
@@ -145,8 +145,9 @@ func TestTracesAndViasAgainstCorpus(t *testing.T) {
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
-			traces := Traces(doc.Root())
-			vias := Vias(doc.Root())
+			nt := kicad.BuildNetTable(doc.Root())
+			traces := Traces(doc.Root(), nt)
+			vias := Vias(doc.Root(), nt)
 			if len(traces) == 0 {
 				t.Error("expected at least one trace")
 			}
@@ -182,7 +183,7 @@ func TestPadsMatchRealCorpusCount(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, tc.name)
-			meta, geo := Project(doc)
+			meta, geo := Project(doc, kicad.BuildNetTable(doc.Root()))
 
 			if len(geo.Pads)%12 != 0 {
 				t.Fatalf("len(Pads) = %d, not a multiple of stride 12", len(geo.Pads))
@@ -217,7 +218,7 @@ func TestSilkAndBBoxAgainstCorpus(t *testing.T) {
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
-			meta, geo := Project(doc)
+			meta, geo := Project(doc, kicad.BuildNetTable(doc.Root()))
 
 			if len(geo.Silk) == 0 {
 				t.Fatal("expected at least one silk segment")
@@ -254,7 +255,7 @@ func TestFootprintTextsExtractReferenceAndValue(t *testing.T) {
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
-			meta, _ := Project(doc)
+			meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 
 			foundRef, foundVal := 0, 0
 			for _, fp := range meta.Footprints {
@@ -283,7 +284,7 @@ func TestFootprintTextsExtractReferenceAndValue(t *testing.T) {
 func TestBoardTextsAgainstCorpus(t *testing.T) {
 	// small.kicad_pcb has 12 top-level (gr_text ...) nodes.
 	doc := loadCorpusBoard(t, "small.kicad_pcb")
-	meta, _ := Project(doc)
+	meta, _ := Project(doc, kicad.BuildNetTable(doc.Root()))
 	if len(meta.BoardTexts) != 12 {
 		t.Errorf("len(BoardTexts) = %d, want 12", len(meta.BoardTexts))
 	}
@@ -300,7 +301,7 @@ func TestArcsAgainstCorpus(t *testing.T) {
 	// without panicking, and must correctly parse a synthetic one.
 	for _, name := range []string{"small.kicad_pcb", "medium.kicad_pcb"} {
 		doc := loadCorpusBoard(t, name)
-		if got := Arcs(doc.Root()); len(got) != 0 {
+		if got := Arcs(doc.Root(), kicad.BuildNetTable(doc.Root())); len(got) != 0 {
 			t.Errorf("%s: Arcs = %v, want empty (no real (arc ...) nodes in this corpus file)", name, got)
 		}
 	}
@@ -311,7 +312,7 @@ func TestArcsAgainstCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arcs := Arcs(doc.Root())
+	arcs := Arcs(doc.Root(), kicad.BuildNetTable(doc.Root()))
 	want := []float32{0, 0, 5, 5, 10, 0, 0.2, 3}
 	if len(arcs) != len(want) {
 		t.Fatalf("Arcs = %v, want %v", arcs, want)
@@ -367,7 +368,7 @@ func TestZoneFillsAgainstCorpus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, tc.name)
-			polys := ZoneFills(doc.Root())
+			polys := ZoneFills(doc.Root(), kicad.BuildNetTable(doc.Root()))
 
 			filled := 0
 			for _, p := range polys {

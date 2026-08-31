@@ -19,7 +19,14 @@ func newTestSession(t *testing.T, src string) *Session {
 const testUUID = "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001"
 
 func testBoard() string {
-	return `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20 90)))`
+	// (net 0 "") matches every real board's own root declaration table
+	// (even NewBlankBoard's, see backend/internal/kicad/testdata/
+	// blank_board.kicad_pcb) -- without it this fixture looked
+	// net-table-less to kicad.BuildNetTable, the same shape as a real v10
+	// board, which made CreateSegment/CreateVia tests against a non-zero
+	// Net synthesize (and fail to resolve) a net name instead of trusting
+	// the numeric code the way a real pre-v10 board always does.
+	return `(kicad_pcb (net 0 "") (footprint "R1" (uuid "` + testUUID + `") (at 10 20 90)))`
 }
 
 func TestApplyMoveThenUndo(t *testing.T) {

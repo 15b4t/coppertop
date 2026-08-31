@@ -31,6 +31,7 @@ type Session struct {
 	ProjectID  string
 	Doc        *kicad.Document
 	Index      kicad.Index
+	NetTable   *kicad.NetTable
 	DocVersion uint64
 
 	mu        sync.RWMutex
@@ -41,13 +42,18 @@ type Session struct {
 // New builds a Session from a freshly parsed document, indexing every
 // footprint, segment, and via by UUID (§5.3; architecture Δ1 extends the
 // index beyond footprints for the object lifecycle protocol's generic
-// DELETE_OBJECT/EDIT_OBJECT).
+// DELETE_OBJECT/EDIT_OBJECT), and building this document's net table once
+// (kicad.BuildNetTable) so every net-bearing read/write for this session's
+// lifetime -- view assembly, CREATE_TRACE/CREATE_VIA/CREATE_ZONE, zone-fill
+// obstacle matching -- shares one consistent numbering, whether the
+// document uses KiCad's pre-v10 numeric net codes or v10's name-only ones.
 func New(id, projectID string, doc *kicad.Document) *Session {
 	return &Session{
 		ID:        id,
 		ProjectID: projectID,
 		Doc:       doc,
 		Index:     kicad.BuildFullIndex(doc.Root()),
+		NetTable:  kicad.BuildNetTable(doc.Root()),
 	}
 }
 

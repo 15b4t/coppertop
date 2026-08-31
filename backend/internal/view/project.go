@@ -27,7 +27,7 @@ type GeometryBuffers struct {
 // (buffers.go), since each filled_polygon becomes its own buffer_id and
 // the caller owns buffer-id assignment for the whole BOARD_LOAD (see
 // ws/router.go).
-func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
+func Project(doc *kicad.Document, nt *kicad.NetTable) (BoardLoadMeta, GeometryBuffers) {
 	root := doc.Root()
 
 	meta := BoardLoadMeta{
@@ -35,7 +35,7 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 		ProtocolVersion: 2,
 		Source:          projectSource(root),
 		Layers:          projectLayers(root),
-		Nets:            projectNets(root),
+		Nets:            nt.Names(),
 	}
 	var geo GeometryBuffers
 
@@ -44,7 +44,7 @@ func Project(doc *kicad.Document) (BoardLoadMeta, GeometryBuffers) {
 		if c.Kind() != kicad.KindList || c.Head() != "footprint" {
 			continue
 		}
-		fm := projectFootprint(c, &geo)
+		fm := projectFootprint(c, &geo, nt)
 		meta.Footprints = append(meta.Footprints, fm)
 		if fm.Ref != "" {
 			refCounts[fm.Ref]++
@@ -125,19 +125,7 @@ func projectLayers(root kicad.Node) []Layer {
 	return out
 }
 
-func projectNets(root kicad.Node) map[string]string {
-	nets := make(map[string]string)
-	for c := range root.Children() {
-		if c.Kind() != kicad.KindList || c.Head() != "net" || c.NumChildren() < 3 {
-			continue
-		}
-		id := c.ChildAt(1).Raw()
-		nets[id] = kicad.AtomValue(c.ChildAt(2))
-	}
-	return nets
-}
-
-func projectFootprint(fp kicad.Node, geo *GeometryBuffers) FootprintMeta {
+func projectFootprint(fp kicad.Node, geo *GeometryBuffers, nt *kicad.NetTable) FootprintMeta {
 	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp), Locked: kicad.FootprintLocked(fp)}
 
 	if l := fp.Child("layer"); !l.IsNil() && l.NumChildren() >= 2 {
@@ -152,7 +140,7 @@ func projectFootprint(fp kicad.Node, geo *GeometryBuffers) FootprintMeta {
 	}
 
 	padStart := len(geo.Pads) / 12
-	fm.PadNumbers = extractPads(fp, &geo.Pads)
+	fm.PadNumbers = extractPads(fp, &geo.Pads, nt)
 	fm.PadRange = [2]int{padStart, padStart + len(fm.PadNumbers)}
 
 	silkStart := len(geo.Silk) / 5
@@ -182,7 +170,7 @@ func projectFootprint(fp kicad.Node, geo *GeometryBuffers) FootprintMeta {
 // relative to the footprint origin, unrotated -- matching Silk and the
 // spec's local_x/local_y contract (§6.3); the client applies the
 // footprint's world transform (§4.2).
-func extractPads(fp kicad.Node, pads *[]float32) []string {
+func extractPads(fp kicad.Node, pads *[]float32, nt *kicad.NetTable) []string {
 	var numbers []string
 	for p := range fp.Children() {
 		if p.Kind() != kicad.KindList || p.Head() != "pad" {
@@ -208,7 +196,7 @@ func extractPads(fp kicad.Node, pads *[]float32) []string {
 			float32(x), float32(y),
 			float32(parseFloat(size.ChildAt(1))), float32(parseFloat(size.ChildAt(2))),
 			float32(shape), float32(angle),
-			float32(netID(p)),
+			float32(nt.Code(p.Child("net"))),
 			float32(drillD), float32(drillOffX), float32(drillOffY),
 			float32(padLayerMask(p)),
 			float32(rr),

@@ -21,7 +21,7 @@ func TestEditObjectSegmentWidth(t *testing.T) {
 	if s.DocVersion != 1 {
 		t.Errorf("DocVersion = %d, want 1", s.DocVersion)
 	}
-	_, _, _, _, width, _, _, err := kicad.SegmentFields(s.Index[segID])
+	_, _, _, _, width, _, _, err := kicad.SegmentFields(s.Index[segID], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestEditObjectViaSizeAndDrill(t *testing.T) {
 	if err := s.EditObject(viaID, EditObjectParams{Size: float64Ptr(0.8), Drill: float64Ptr(0.4)}); err != nil {
 		t.Fatalf("EditObject: %v", err)
 	}
-	_, _, size, drill, _, _, _, err := kicad.ViaFields(s.Index[viaID])
+	_, _, size, drill, _, _, _, err := kicad.ViaFields(s.Index[viaID], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestEditObjectViaSizeAndDrill(t *testing.T) {
 	if _, _, _, err := s.Undo(); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
-	_, _, size, drill, _, _, _, err = kicad.ViaFields(s.Index[viaID])
+	_, _, size, drill, _, _, _, err = kicad.ViaFields(s.Index[viaID], nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,8 +27,11 @@ func EncodeBuffer(bufferID, stride uint32, values []float32) []byte {
 }
 
 // Traces extracts top-level (segment ...) nodes into the "traces" buffer
-// layout (§6.3): [x1,y1,x2,y2,width,net_id] per record.
-func Traces(root kicad.Node) []float32 {
+// layout (§6.3): [x1,y1,x2,y2,width,net_id] per record. nt resolves each
+// segment's (net ...) field to a stable id regardless of whether the
+// document uses KiCad's pre-v10 numeric convention or v10's name-only one
+// (see kicad.NetTable).
+func Traces(root kicad.Node, nt *kicad.NetTable) []float32 {
 	var out []float32
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "segment" {
@@ -43,7 +46,7 @@ func Traces(root kicad.Node) []float32 {
 			float32(parseFloat(start.ChildAt(1))), float32(parseFloat(start.ChildAt(2))),
 			float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
 			float32(parseFloat(width.ChildAt(1))),
-			float32(netID(c)),
+			float32(nt.Code(c.Child("net"))),
 		)
 	}
 	return out
@@ -56,7 +59,7 @@ func Traces(root kicad.Node) []float32 {
 // non-goals (§9) cap inner-layer fidelity at "one aggregate In.Cu toggle",
 // so distinguishing a through via from a blind/buried one isn't needed yet
 // -- but this means every via renders as if it spans all copper layers.
-func Vias(root kicad.Node) []float32 {
+func Vias(root kicad.Node, nt *kicad.NetTable) []float32 {
 	const allCopperMask = 8
 	var out []float32
 	for c := range root.Children() {
@@ -72,7 +75,7 @@ func Vias(root kicad.Node) []float32 {
 			float32(parseFloat(at.ChildAt(1))), float32(parseFloat(at.ChildAt(2))),
 			float32(parseFloat(size.ChildAt(1))),
 			float32(parseFloat(drill.ChildAt(1))),
-			float32(netID(c)),
+			float32(nt.Code(c.Child("net"))),
 			allCopperMask,
 		)
 	}
@@ -91,7 +94,7 @@ func Vias(root kicad.Node) []float32 {
 // (start)/(mid)/(end) triple on the (fp_arc ...) and (gr_arc ...) nodes
 // that both corpus files do contain (see Graphics). Flag if a real
 // copper-arc board surfaces and this needs re-verification.
-func Arcs(root kicad.Node) []float32 {
+func Arcs(root kicad.Node, nt *kicad.NetTable) []float32 {
 	var out []float32
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "arc" {
@@ -107,7 +110,7 @@ func Arcs(root kicad.Node) []float32 {
 			float32(parseFloat(mid.ChildAt(1))), float32(parseFloat(mid.ChildAt(2))),
 			float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
 			float32(parseFloat(width.ChildAt(1))),
-			float32(netID(c)),
+			float32(nt.Code(c.Child("net"))),
 		)
 	}
 	return out
@@ -241,17 +244,14 @@ type ZonePolygon struct {
 // A (filled_polygon ...) tagged (island) -- an electrically isolated
 // fill region -- is still real fill geometry and is included; "island" is
 // not a synonym for "unfilled".
-func ZoneFills(root kicad.Node) []ZonePolygon {
+func ZoneFills(root kicad.Node, nt *kicad.NetTable) []ZonePolygon {
 	var out []ZonePolygon
 	for zone := range root.Children() {
 		if zone.Kind() != kicad.KindList || zone.Head() != "zone" {
 			continue
 		}
 		ruleArea := !zone.Child("keepout").IsNil()
-		net := 0
-		if n := zone.Child("net"); !n.IsNil() && n.NumChildren() >= 2 {
-			net = int(parseFloat(n.ChildAt(1)))
-		}
+		net := nt.Code(zone.Child("net"))
 		filled := false
 		for fp := range zone.Children() {
 			if fp.Kind() != kicad.KindList || fp.Head() != "filled_polygon" {
@@ -290,14 +290,6 @@ func ptsValues(pts kicad.Node) []float32 {
 		out = append(out, float32(parseFloat(c.ChildAt(1))), float32(parseFloat(c.ChildAt(2))))
 	}
 	return out
-}
-
-func netID(parent kicad.Node) float64 {
-	net := parent.Child("net")
-	if net.IsNil() || net.NumChildren() < 2 {
-		return 0
-	}
-	return parseFloat(net.ChildAt(1))
 }
 
 func parseFloat(n kicad.Node) float64 {

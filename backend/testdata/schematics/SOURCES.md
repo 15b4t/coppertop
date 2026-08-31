@@ -32,6 +32,40 @@ choice: Phase 3's own corpus sourcing will need to find or export a KiCad 8/9 sc
 independently, the same way the PCB corpus had to relax its own version constraint for
 `medium.kicad_pcb`.
 
+## Arduino_Uno_v10.kicad_sch
+
+Added 2026-08-31, same v10-compatibility check as `../boards/SOURCES.md`'s
+`small_v10.kicad_pcb` (see that entry for the real-kicad-cli-10.0.6
+provenance discipline and why "derived via real `sch upgrade`" was chosen
+over hunting a third-party v10 schematic).
+
+- **Derived, not independently sourced**: `Arduino_Uno.kicad_sch` (below),
+  passed through real `kicad-cli 10.0.6 sch upgrade --force`. Same
+  CC-BY-SA-4.0-with-exception license as the original.
+- Raw header lines (verbatim from file):
+  ```
+  (kicad_sch
+    (version 20260306)
+    (generator "eeschema")
+    (generator_version "10.0")
+  ```
+- Unlike the PCB side, this codebase found no schematic-side semantic
+  format change blocking enough to need its own fix this session — the
+  net-code removal that motivated `small_v10.kicad_pcb` is a `.kicad_pcb`-
+  only concept (`.kicad_sch` has never carried numeric net codes; nets are
+  electrical, resolved at netlist-export time via kicad-cli, not stored
+  per-wire in the schematic file itself). Structural diffing against the
+  v7 original found only additive fields this codebase doesn't read
+  (`body_style`, `do_not_autoplace`, `duplicate_pin_numbers_are_jumpers`,
+  `show_name`, `in_pos_files`) — inert, same as the PCB side's inert new
+  fields.
+- Added to `internal/kicad.SupportedSchematicVersions` (`sch_versions.go`)
+  alongside this file. Incidentally also resolves this file's own
+  previously-noted gap one section up ("no KiCad 8/9 `.kicad_sch` file was
+  found") for the newer end of that range, though it's KiCad 10, not 8/9
+  specifically — a real KiCad-8/9-authored `.kicad_sch` still hasn't been
+  found or sourced.
+
 ## Arduino_Uno.kicad_sch
 
 - Source: `kicad-templates` 7.0.9-1, path `Arduino_Uno/Arduino_Uno.kicad_sch`.
