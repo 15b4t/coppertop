@@ -586,6 +586,37 @@ func (r *SessionRouter) HandleConnect(c *Conn) {
 
 // HandleMessage implements ws.Handler: decode the raw frame and dispatch.
 func (r *SessionRouter) HandleMessage(c *Conn, msg []byte) {
+	// RELOAD is a lightweight, lease-free client->server request: "resend
+	// the current live board on this same connection" -- mirrors
+	// ws.SchematicRouter's own RELOAD (schematic_router.go's doc comment)
+	// exactly, for the identical reason: engine.ts's reconnectForFreshData
+	// used to disconnect and reconnect to pick up a fresh BOARD_LOAD after
+	// CREATE_FOOTPRINT/CREATE_ZONE (their real rendering depends on
+	// server-computed buffer data an ACK's scalars can't carry), but a full
+	// reconnect hands the client's ProtocolClient a brand-new seq counter
+	// starting at 1, colliding with session_commands' (project_id, seq)
+	// primary key against the seq the very mutation that triggered the
+	// reconnect already logged -- a real bug caught by browser verification,
+	// not reasoning about the design alone: drawing a zone (or placing a
+	// second footprint) right after a first CREATE_FOOTPRINT NACK'd
+	// "invalid_params" with a raw Postgres unique-violation as its detail,
+	// every single time. RELOAD sidesteps this exactly like the schematic
+	// side does: no new connection, no seq reset, no lease re-acquired.
+	// Checked before decoding as an Envelope, which has no "type" field of
+	// its own on the wire (only server->client frames do).
+	var probe struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(msg, &probe); err == nil && probe.Type == "RELOAD" {
+		r.mu.Lock()
+		st, ok := r.conns[c]
+		r.mu.Unlock()
+		if ok {
+			r.sendBoardLoad(c, st.writable)
+		}
+		return
+	}
+
 	var env Envelope
 	if err := json.Unmarshal(msg, &env); err != nil {
 		r.send(c, ErrorFrame{Type: "ERROR", Code: "invalid_params", Detail: "malformed envelope", Fatal: false})

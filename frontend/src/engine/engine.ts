@@ -438,9 +438,6 @@ export class PCBViewerEngine {
    * active -- same "no drag, just a snapped placement point" role as
    * viaPlacementPoint. */
   private textPlacementPoint: Point | null = null;
-  /** Set by connect(); reconnectForFreshData() reuses it to reopen the
-   * same project's socket. */
-  private wsUrl: string | null = null;
 
   private readonly wheelHandler = (ev: WheelEvent) => this.onWheel(ev);
   private readonly keydownHandler = (ev: KeyboardEvent) => this.onKeyDown(ev);
@@ -537,7 +534,6 @@ export class PCBViewerEngine {
   }
 
   connect(url: string): void {
-    this.wsUrl = url;
     void this.ready.then((ok) => {
       if (!ok || this.destroyed) return;
       this.protocol = new ProtocolClient({
@@ -582,23 +578,32 @@ export class PCBViewerEngine {
     }
   }
 
-  /** Reopens the same project's socket, the same round trip a server-
-   * initiated RESYNC would trigger (handleBoardLoadMeta already treats
-   * every session-created object as "already real" once it's reflected in
-   * a fresh BOARD_LOAD -- see its own doc comment). Used after CREATE_ZONE/
-   * CREATE_FOOTPRINT specifically: their real rendering depends on server-
-   * computed binary buffer data (a triangulated zone fill; a footprint's
-   * pad/silk geometry, sliced from the shared pads/silk buffers by index)
-   * that the ACK's own scalar parameters can't provide -- unlike CREATE_
-   * TRACE/CREATE_VIA/CREATE_GRAPHIC/CREATE_TEXT, whose bake inputs are
-   * exactly the scalars the ACK already carries. unlike a real preview,
-   * this is a genuine reload: momentarily shows the connecting state
-   * (StatusBar), then the new object renders with its real, correct
-   * geometry once BOARD_LOAD_END arrives. */
-  private reconnectForFreshData(): void {
-    if (!this.wsUrl || this.destroyed) return;
-    this.protocol?.disconnect();
-    this.connect(this.wsUrl);
+  /** Requests a fresh BOARD_LOAD on the SAME still-open connection
+   * (ProtocolClient.requestReload / ws.SessionRouter's own HandleMessage)
+   * -- handleBoardLoadMeta already treats every session-created object as
+   * "already real" once it's reflected in a fresh BOARD_LOAD (see its own
+   * doc comment). Used after CREATE_ZONE/CREATE_FOOTPRINT specifically:
+   * their real rendering depends on server-computed binary buffer data (a
+   * triangulated zone fill; a footprint's pad/silk geometry, sliced from
+   * the shared pads/silk buffers by index) that the ACK's own scalar
+   * parameters can't provide -- unlike CREATE_TRACE/CREATE_VIA/
+   * CREATE_GRAPHIC/CREATE_TEXT, whose bake inputs are exactly the scalars
+   * the ACK already carries.
+   *
+   * An earlier draft disconnected and reconnected here (a fresh
+   * ProtocolClient, exactly the same real bug the schematic engine's own
+   * refreshFromServer doc comment describes and RELOAD was built to avoid
+   * there first): the new ProtocolClient's seq counter restarts at 1,
+   * colliding with session_commands' (project_id, seq) primary key against
+   * the seq the very CREATE_FOOTPRINT/CREATE_ZONE that triggered this
+   * reconnect had already logged -- caught by real browser verification,
+   * not reasoning about the design alone: placing a footprint then
+   * drawing a zone NACK'd "invalid_params" with a raw Postgres
+   * unique-violation as its detail, every single time. RELOAD sidesteps
+   * this exactly like the schematic side does: no new connection, no seq
+   * reset, no lease touched at all. */
+  private requestFreshBoardLoad(): void {
+    this.protocol?.requestReload();
   }
 
   private handleBoardLoadEnd(docVersion: number): void {
@@ -615,11 +620,11 @@ export class PCBViewerEngine {
         const hadPendingRollback = this.pendingRollback?.seq === frame.seq;
         if (hadPendingRollback) this.pendingRollback = null;
         // CREATE_ZONE/CREATE_FOOTPRINT need a fresh BOARD_LOAD to render
-        // correctly -- see reconnectForFreshData's doc comment. Checked
+        // correctly -- see requestFreshBoardLoad's doc comment. Checked
         // before the generic apply-and-rebake path below since there is
         // nothing useful to apply locally for either.
         if (frame.action === "CREATE_ZONE" || frame.action === "CREATE_FOOTPRINT") {
-          this.reconnectForFreshData();
+          this.requestFreshBoardLoad();
           break;
         }
         // MOVE/ROTATE/FLIP already applied their own result optimistically
@@ -638,7 +643,7 @@ export class PCBViewerEngine {
         this.docVersion = frame.doc_version;
         this.events.emit("docVersionChanged", frame.doc_version);
         if (frame.action === "CREATE_ZONE" || frame.action === "CREATE_FOOTPRINT") {
-          this.reconnectForFreshData();
+          this.requestFreshBoardLoad();
           break;
         }
         this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters);
@@ -797,7 +802,7 @@ export class PCBViewerEngine {
           // (e.g. an UNDO of a CREATE_ZONE, reported as DELETE_OBJECT the
           // same way TestCreateTraceThenUndoThenRedoOverTheWire documents
           // for traces).
-          this.reconnectForFreshData();
+          this.requestFreshBoardLoad();
           return;
         }
         if (this.selectedUuid === targetUuid) {
@@ -931,6 +936,20 @@ export class PCBViewerEngine {
    */
   private addOrRebuildZoneLayer(): void {
     if (!this.meta) return;
+    // An empty Container contributes a degenerate (0, 0, 0, 0) bound to
+    // this.world.getLocalBounds() -- fitToView() unions every child's
+    // bounds, so an always-present empty zoneLayer silently pins the fit to
+    // include world-origin (0, 0) even when nothing on the board is
+    // anywhere near it, badly distorting the zoom on any board with zero
+    // zones (i.e. almost every board, most of the time). Caught from a real
+    // fitToView() call that reported bounds starting at (0, 0) with a
+    // single footprint's own real bbox nowhere near there. Only a board
+    // with at least one real zone needs this layer attached at all.
+    if (this.meta.zones.length === 0) {
+      this.zoneLayer = null;
+      this.zoneBakeSource = this.meta.zones;
+      return;
+    }
     if (this.zoneLayer && this.zoneBakeSource === this.meta.zones) {
       this.world.addChild(this.zoneLayer);
       return;
@@ -1087,9 +1106,6 @@ export class PCBViewerEngine {
     this.world.scale.set(1);
     this.world.position.set(0, 0);
 
-    const bounds = this.world.getLocalBounds();
-    if (bounds.width <= 0 || bounds.height <= 0) return;
-
     const screen = this.app.screen;
     if (screen.width <= 0 || screen.height <= 0) {
       // PixiJS's ResizePlugin (resizeTo) reads canvas.parentElement's
@@ -1110,6 +1126,34 @@ export class PCBViewerEngine {
         this.fitToViewRetries++;
         requestAnimationFrame(() => this.fitToView());
       }
+      return;
+    }
+
+    const bounds = this.world.getLocalBounds();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      // A genuinely empty board (New blank project, before anything is
+      // placed) has no geometry at all, so there is nothing to fit to --
+      // but leaving world.scale at PixiJS's default of 1 (as set above)
+      // means 1 board millimetre = 1 screen pixel, with the origin pinned
+      // to the canvas's own top-left corner. screenToWorld (onPointerDown)
+      // uses this same transform to place whatever the user clicks first
+      // (a footprint, a zone's first vertex): a click near screen-center on
+      // a ~1000px canvas would land at world (500, 400) -- half a metre
+      // from the origin, nowhere near a real board -- and every following
+      // fitToView (each CREATE_FOOTPRINT/CREATE_ZONE reconnects for fresh
+      // data, resetting cameraInitialized) would then zoom out to include
+      // both the origin and that far-off point, rendering the real content
+      // as a barely-visible speck. Caught from a real placed footprint
+      // landing at (722.8, 256.8) -- exactly this canvas's own screen-pixel
+      // click offset -- not assumed. A default ~100mm view centered on the
+      // origin (roughly KiCad's own default sheet scale) gives the first
+      // click a sane world position instead; a real board's own true extent
+      // takes over via the very next fitToView once real content exists.
+      const defaultViewMm = 100;
+      const scale = (Math.min(screen.width, screen.height) * 0.9) / defaultViewMm;
+      this.world.scale.set(scale);
+      this.world.position.set(screen.width / 2, screen.height / 2);
+      this.cameraInitialized = true;
       return;
     }
     this.cameraInitialized = true;

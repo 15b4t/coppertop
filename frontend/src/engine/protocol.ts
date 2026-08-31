@@ -134,4 +134,18 @@ export class ProtocolClient {
     this.ws?.send(encodeEnvelope(env));
     return this.seq;
   }
+
+  /** Requests a fresh BOARD_LOAD on this same connection, without touching
+   * the write lease or resetting the seq counter (ws.SessionRouter's own
+   * HandleMessage doc comment explains why this exists instead of a
+   * reconnect: a reconnect hands out a brand-new ProtocolClient whose seq
+   * counter restarts at 1, colliding with session_commands' (project_id,
+   * seq) primary key against a seq the very mutation that triggered the
+   * reload already logged -- caught by real browser verification: drawing
+   * a zone right after placing a footprint NACK'd "invalid_params" with a
+   * raw Postgres unique-violation as its detail, every time). Mirrors
+   * ./schematic/protocol.ts's own requestReload exactly. */
+  requestReload(): void {
+    this.ws?.send(JSON.stringify({ type: "RELOAD" }));
+  }
 }
