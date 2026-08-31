@@ -153,6 +153,55 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 	r.sendBoardLoad(c, writable)
+	if writable {
+		go r.renewLeaseUntilClosed(c)
+	}
+}
+
+// renewLeaseUntilClosed re-Acquires c's write lease every LeaseTTL/3 for as
+// long as c stays open, so a real editing session -- almost always longer
+// than the 30s TTL (§5.4) -- doesn't silently lose write access out from
+// under itself. Before this existed, Acquire only ever ran once, at
+// Attach: once 30s had passed, the lease store considered the lease
+// expired even though this connection was still the one legitimately using
+// it, so a second connection for the same project (a page reload racing
+// its own not-yet-closed predecessor, a second tab, or Detach's Release
+// simply losing a race with a fresh Attach) could successfully steal write
+// access while THIS connection's own cached st.writable flag never learned
+// it lost anything -- two connections both silently believing they alone
+// held the write lease, each free to mutate the same in-memory session
+// with no cross-check between them (nothing here revalidates st.writable
+// against the lease store per mutation, only against this cached flag).
+// That's a real "two writers, no coordination" risk this project's central
+// concern (never silently corrupt a user's board) can't tolerate, not
+// hypothetical: the write-lease model's whole point is exactly one writer
+// at a time. LeaseStore.Acquire's own doc comment already says a heartbeat
+// renewal is just Acquire called again -- this is that heartbeat. If a
+// renewal ever fails (this connection somehow no longer holds the lease),
+// demote it locally too, so a NACK{no_write_lease} follows immediately
+// instead of this connection carrying on under a stale belief.
+func (r *SessionRouter) renewLeaseUntilClosed(c *Conn) {
+	interval := r.LeaseTTL / 3
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+			_, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+			cancel()
+			if err != nil {
+				r.setWritable(c, false)
+				r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
+				return
+			}
+		}
+	}
 }
 
 // sendBoardLoad sends BOARD_LOAD_META, the binary geometry buffers, and

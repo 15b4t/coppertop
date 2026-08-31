@@ -96,6 +96,36 @@ func (r *SchematicRouter) Attach(ctx context.Context, c *Conn) {
 		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 	r.sendSchematicLoad(c)
+	if writable {
+		go r.renewLeaseUntilClosed(c)
+	}
+}
+
+// renewLeaseUntilClosed is SessionRouter's own renewLeaseUntilClosed,
+// mirrored here against this router's own SchematicLeaseStore -- see that
+// method's doc comment for the real "two silent writers" risk this closes.
+func (r *SchematicRouter) renewLeaseUntilClosed(c *Conn) {
+	interval := r.LeaseTTL / 3
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+			_, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+			cancel()
+			if err != nil {
+				r.setWritable(c, false)
+				r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
+				return
+			}
+		}
+	}
 }
 
 func (r *SchematicRouter) sendSchematicLoad(c *Conn) {
