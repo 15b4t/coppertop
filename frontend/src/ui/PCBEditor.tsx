@@ -14,6 +14,13 @@ export interface PCBEditorProps {
   /** Returns to the project dashboard, e.g. via Toolbar's "Projects"
    * button. */
   onExit: () => void;
+  /** Switches directly to this same project's schematic view (Toolbar's
+   * "Schematic" button) -- without this, the only way to reach a project's
+   * schematic from here was back out to the dashboard and find its
+   * "Schematic" button again, which buried "Update PCB from Schematic"
+   * (SyncPcbPanel, already fully functional) behind a detour a user
+   * wouldn't necessarily know to take. */
+  onOpenSchematic: () => void;
 }
 
 // React owns the DOM shell; the engine owns the canvas. They communicate
@@ -38,7 +45,7 @@ export interface PCBEditorProps {
 // `this.ready` gate. Giving each mount its own canvas element sidesteps
 // the reinit-on-the-same-canvas case entirely, whatever its root cause
 // turns out to be inside PixiJS/the browser's WebGL implementation.
-export function PCBEditor({ project, onExit }: PCBEditorProps) {
+export function PCBEditor({ project, onExit, onOpenSchematic }: PCBEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
 
@@ -63,7 +70,7 @@ export function PCBEditor({ project, onExit }: PCBEditorProps) {
 
   return (
     <div className="flex h-screen w-screen flex-col">
-      <Toolbar engine={engine} project={project} onExit={onExit} />
+      <Toolbar engine={engine} project={project} onExit={onExit} onOpenSchematic={onOpenSchematic} />
       <div className="flex min-h-0 flex-1">
         <Sidebar engine={engine} projectId={project.id} />
         <main ref={containerRef} className="relative flex-1">

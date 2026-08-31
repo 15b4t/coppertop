@@ -7,6 +7,10 @@ export interface SchematicToolbarProps {
   engine: SchematicViewerEngine | null;
   projectId: string;
   onExit: () => void;
+  /** Switches directly to this same project's PCB editor, where
+   * SyncPcbPanel's "Update PCB from Schematic" lives (see
+   * SchematicViewerProps.onOpenPCB's own doc comment). */
+  onOpenPCB: () => void;
 }
 
 interface ToolbarButtonProps {
@@ -39,7 +43,7 @@ function ToolbarDivider() {
  * against the schematic engine's own MOVE_SYMBOL/ROTATE_SYMBOL/
  * MIRROR_SYMBOL/UNDO/REDO and its own save endpoint
  * (POST /schematic/save, not the board's /save). */
-export function SchematicToolbar({ engine, projectId, onExit }: SchematicToolbarProps) {
+export function SchematicToolbar({ engine, projectId, onExit, onOpenPCB }: SchematicToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -77,6 +81,14 @@ export function SchematicToolbar({ engine, projectId, onExit }: SchematicToolbar
         className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
       >
         ← Projects
+      </button>
+      <button
+        type="button"
+        title="Open this project's PCB (Update PCB from Schematic lives there)"
+        onClick={onOpenPCB}
+        className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+      >
+        PCB
       </button>
 
       <ToolbarDivider />

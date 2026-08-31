@@ -10,6 +10,14 @@ export interface SchematicViewerProps {
    * not a separate project of its own. */
   project: UploadResponse;
   onExit: () => void;
+  /** Switches directly to this same project's PCB editor -- SyncPcbPanel's
+   * "Update PCB from Schematic" panel already fully implements S3-1's
+   * "syncs it to a new PCB" exit criterion (docs/plan/phase_03.md), but it
+   * lives in the PCB editor's own sidebar with no link to it from here, so
+   * a schematic-first user had no discoverable way to reach it (they'd
+   * have to already know to go back to the dashboard and open the PCB side
+   * separately). */
+  onOpenPCB: () => void;
   onUnauthorized: () => void;
 }
 
@@ -38,7 +46,7 @@ export interface SchematicViewerProps {
  * schematic). Keeping one stable layout with conditionally-rendered
  * *content* inside it, not conditionally-rendered *layouts*, is the fix.
  */
-export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicViewerProps) {
+export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: SchematicViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<SchematicViewerEngine | null>(null);
   const [hasSchematic, setHasSchematic] = useState<boolean | null>(null);
@@ -136,13 +144,18 @@ export function SchematicViewer({ project, onExit, onUnauthorized }: SchematicVi
   return (
     <div className="flex h-screen w-screen flex-col">
       {hasSchematic ? (
-        <SchematicToolbar engine={engine} projectId={project.id} onExit={onExit} />
+        <SchematicToolbar engine={engine} projectId={project.id} onExit={onExit} onOpenPCB={onOpenPCB} />
       ) : (
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-neutral-950 px-4 text-neutral-100">
           <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Schematic</h1>
-          <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
-            Back to projects
-          </button>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={onOpenPCB} className="text-xs text-neutral-500 hover:text-neutral-300">
+              Open PCB
+            </button>
+            <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
+              Back to projects
+            </button>
+          </div>
         </header>
       )}
 

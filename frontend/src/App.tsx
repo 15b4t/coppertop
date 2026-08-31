@@ -29,7 +29,11 @@ function App() {
 
   if (view.name === "editor") {
     return (
-      <PCBEditor project={view.project} onExit={() => setView({ name: "dashboard" })} />
+      <PCBEditor
+        project={view.project}
+        onExit={() => setView({ name: "dashboard" })}
+        onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
+      />
     );
   }
 
@@ -38,6 +42,7 @@ function App() {
       <SchematicViewer
         project={view.project}
         onExit={() => setView({ name: "dashboard" })}
+        onOpenPCB={() => setView({ name: "editor", project: view.project })}
         onUnauthorized={() => setView({ name: "auth" })}
       />
     );

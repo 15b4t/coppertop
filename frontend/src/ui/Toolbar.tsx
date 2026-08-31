@@ -9,6 +9,8 @@ export interface ToolbarProps {
   /** Returns to the project dashboard (R-ACC-2's project list is now the
    * landing page, not this editor). */
   onExit: () => void;
+  /** Switches directly to this same project's schematic view. */
+  onOpenSchematic: () => void;
 }
 
 interface ToolbarButtonProps {
@@ -43,7 +45,7 @@ function ToolbarDivider() {
  * out of the sidebar so the sidebar is free for contextual panels (layers,
  * selection, nets -- see Sidebar.tsx) instead of doubling as an action bar.
  */
-export function Toolbar({ engine, project, onExit }: ToolbarProps) {
+export function Toolbar({ engine, project, onExit, onOpenSchematic }: ToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(project.write_access);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -93,6 +95,14 @@ export function Toolbar({ engine, project, onExit }: ToolbarProps) {
         className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
       >
         ← Projects
+      </button>
+      <button
+        type="button"
+        title="Open this project's schematic"
+        onClick={onOpenSchematic}
+        className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+      >
+        Schematic
       </button>
 
       <ToolbarDivider />
