@@ -9,3 +9,4 @@ export type { DividerProps } from "./Divider";
 export { Blueprint } from "./Blueprint";
 export { SidebarTabs } from "./SidebarTabs";
 export type { SidebarTab, SidebarTabsProps } from "./SidebarTabs";
+export { ToastHost } from "./ToastHost";
