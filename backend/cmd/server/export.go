@@ -162,9 +162,10 @@ func dockerKiCad9Available() bool {
 // state and returns the resulting SVG directly. The first real,
 // end-to-end-wired batch-tooling endpoint (Δ3) -- proves the sandbox is
 // actually reachable from the API, not just unit-tested in isolation.
-// Gerbers/drill follow the identical shape and are deferred to whichever
-// phase actually needs them wired to an endpoint (Phase 5's manufacturing
-// export, R-MFG-1) rather than added speculatively now.
+// Gerbers/drill follow the identical shape and are now wired too
+// (manufacturing_export.go's handleExportGerbers/handleExportDrill, Phase
+// 5's R-MFG-1) -- both zipped rather than returned as a single file, since
+// both are OutputIsDirectory operations producing many real files.
 func handleExportSVG(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
