@@ -124,6 +124,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("GET /api/projects/{id}/schematic", handleGetSchematic(pool, blobStore, authSvc))
 	mux.HandleFunc("POST /api/projects/{id}/schematic", handleUploadSchematic(pool, blobStore, authSvc, limits, schRegistry))
 	mux.HandleFunc("POST /api/projects/{id}/schematic/blank", handleCreateBlankSchematic(pool, blobStore, authSvc, limits, schRegistry))
+	mux.HandleFunc("POST /api/projects/{id}/schematic/generate-from-pcb", handleGenerateSchematicFromPCB(pool, blobStore, registry, authSvc, limits, schRegistry))
 	mux.HandleFunc("POST /api/projects/{id}/schematic/save", handleSaveSchematic(pool, blobStore, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/netlist", handleNetlist(sandbox, pool, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/erc", handleERC(sandbox, pool, schRegistry, authSvc, limits))

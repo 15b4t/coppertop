@@ -700,6 +700,43 @@ export async function createBlankSchematic(projectId: string): Promise<UploadSch
   return (await resp.json()) as UploadSchematicResponse;
 }
 
+/** One footprint's schematic-symbol resolution, as generateSchematicFromPCB
+ * reports it (backend/internal/schgen.Resolution) -- symbol_lib_id is only
+ * present when resolved is true. */
+export interface SchGenResolution {
+  ref: string;
+  library_id: string;
+  symbol_lib_id?: string;
+  resolved: boolean;
+}
+
+/** What generateSchematicFromPCB actually did, per footprint -- the same
+ * "state exactly what was resolved vs. generic, never leave it implicit"
+ * discipline as the cross-platform importer's FidelityReport. */
+export interface SchGenReport {
+  total_footprints: number;
+  resolved_count: number;
+  generic_count: number;
+  nets_wired: number;
+  resolutions: SchGenResolution[];
+}
+
+export interface GenerateSchematicResponse extends UploadSchematicResponse {
+  report: SchGenReport;
+}
+
+/** Generates an initial schematic from the project's current PCB
+ * footprints/nets (internal/schgen) -- a one-time reverse-netlist
+ * bootstrap for a project that has real board data but no schematic yet,
+ * not back-annotation (there's no existing schematic to reconcile
+ * against). Fails (409, surfaced via throwIfNotOk) if the project already
+ * has a schematic, same as createBlankSchematic. */
+export async function generateSchematicFromPCB(projectId: string): Promise<GenerateSchematicResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/schematic/generate-from-pcb`, { method: "POST" });
+  await throwIfNotOk(resp, "generate schematic from PCB");
+  return (await resp.json()) as GenerateSchematicResponse;
+}
+
 export interface SaveSchematicResponse {
   type: "SAVED";
   uri: string;

@@ -1,6 +1,9 @@
 package kicad
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // This file's constructors are schematic-side counterparts of create.go's
 // board-side ones (NewSegment, NewVia, ...): "this platform's own
@@ -248,4 +251,114 @@ func (d *Document) symbolProperty(name, value string, x, y float64, hide bool) N
 		d.schAtNode(x, y, 0),
 		d.fontEffects(hide),
 	)
+}
+
+// NewGenericSymbolDefinition constructs a synthetic lib_symbols entry for
+// a PCB footprint that couldn't be confidently resolved to a real
+// schematic symbol (internal/schgen's conservative footprint-library-name
+// pattern match, with an honest fallback rather than a wrong guess).
+// Pins are numbered/named to match the footprint's own real pad
+// numbers/names one-for-one, so net-label connectivity is still exactly
+// correct even though the symbol's shape is generic -- stacked evenly down
+// the left side of a plain rectangle, a "?" mark on the body making it
+// visually unmistakable from a real resolved part. symbolName should make
+// this equally unambiguous in the lib_id itself (schgen's own naming
+// convention prefixes it, e.g. "Generated:UNRESOLVED_3").
+//
+// Shape mirrors the real, two-level convention verified against
+// internal/symbollib/seed/Device.kicad_sym's own "R" entry (graphics in a
+// "<Name>_0_1" sub-block, pins in a "<Name>_1_1" sub-block) and against
+// Connector_Generic:Conn_01x06 (backend/testdata/schematics/
+// Arduino_Uno.kicad_sch) for the top-level embedded key being the full
+// "Library:Name" string. Pin `(at x y angle)` direction convention
+// (angle 0 = pin extends in +X from its connection point toward the body)
+// is verified against Device:R's own real pins (angle 270/90 pins whose
+// connection point is exactly `length` away from the rectangle edge in the
+// -Y/+Y direction respectively).
+//
+// Also returns each pin's real local (unrotated) position -- a caller
+// placing the resulting instance unrotated (schgen.Generate's own
+// disclosed simplification) needs this to compute a real world pin
+// position for net-label placement, the same way it would read
+// schview.SymbolDef.Pins' X/Y for a real resolved symbol; this return
+// value exists so a synthetic definition offers the identical shape of
+// fact, not a second, inconsistent way to get at pin geometry.
+func (d *Document) NewGenericSymbolDefinition(symbolName string, pinNumbers []string) (Node, []GeneratedPin) {
+	const pinSpacing = 2.54
+	const pinLength = 2.54
+	const rectWidth = 10.16
+
+	// Sub-block names use only the bare name part, never the "Library:"
+	// prefix -- a real, verified file-format requirement, not a style
+	// choice: a sub-block named with the colon included (e.g.
+	// "Generated:UNRESOLVED_1_1_1") makes real kicad-cli refuse to load
+	// the file at all ("Failed to load schematic", exit 3, no further
+	// detail given), confirmed by bisecting a real load failure down to
+	// exactly this one node down to a real KiCad 10.0.6 install
+	// (tmp/kicad10, matching this template's own generator_version) --
+	// every real corpus sub-block name (Device.kicad_sym's "R_0_1"/
+	// "R_1_1", Arduino_Uno.kicad_sch's embedded "Conn_01x06_1_1") already
+	// uses the bare name, this just wasn't checked before generating one
+	// with a colon in it.
+	bareName := symbolName
+	if i := strings.LastIndex(symbolName, ":"); i >= 0 {
+		bareName = symbolName[i+1:]
+	}
+
+	n := len(pinNumbers)
+	halfHeight := float64(n-1) * pinSpacing / 2
+	if halfHeight < pinSpacing {
+		halfHeight = pinSpacing
+	}
+	top := halfHeight + pinSpacing/2
+
+	def := d.List("", d.Atom("", "symbol"), d.Atom(" ", QuoteString(symbolName)))
+	def.AppendChild(d.List(" ", d.Atom("", "pin_names"), d.List(" ", d.Atom("", "offset"), d.Atom(" ", formatNumber(0)))))
+	def.AppendChild(d.List(" ", d.Atom("", "in_bom"), d.Atom(" ", "yes")))
+	def.AppendChild(d.List(" ", d.Atom("", "on_board"), d.Atom(" ", "yes")))
+	def.AppendChild(d.symbolProperty("Reference", "U", 0, top+schFontSize, false))
+	def.AppendChild(d.symbolProperty("Value", symbolName, 0, -(top + schFontSize), false))
+
+	graphics := d.List(" ", d.Atom("", "symbol"), d.Atom(" ", QuoteString(bareName+"_0_1")))
+	graphics.AppendChild(d.List(" ",
+		d.Atom("", "rectangle"),
+		d.List(" ", d.Atom("", "start"), d.Atom(" ", formatNumber(0)), d.Atom(" ", formatNumber(top))),
+		d.List(" ", d.Atom("", "end"), d.Atom(" ", formatNumber(rectWidth)), d.Atom(" ", formatNumber(-top))),
+		d.List(" ", d.Atom("", "stroke"),
+			d.List(" ", d.Atom("", "width"), d.Atom(" ", formatNumber(0.254))),
+			d.List(" ", d.Atom("", "type"), d.Atom(" ", "default")),
+		),
+		d.List(" ", d.Atom("", "fill"), d.List(" ", d.Atom("", "type"), d.Atom(" ", "none"))),
+	))
+	graphics.AppendChild(d.List(" ",
+		d.Atom("", "text"),
+		d.Atom(" ", QuoteString("?")),
+		d.schAtNode(rectWidth/2, 0, 0),
+		d.fontEffects(false),
+	))
+	def.AppendChild(graphics)
+
+	pins := d.List(" ", d.Atom("", "symbol"), d.Atom(" ", QuoteString(bareName+"_1_1")))
+	positions := make([]GeneratedPin, 0, n)
+	for i, number := range pinNumbers {
+		y := top - pinSpacing/2 - float64(i)*pinSpacing
+		pins.AppendChild(d.List(" ",
+			d.Atom("", "pin"), d.Atom(" ", "passive"), d.Atom(" ", "line"),
+			d.schAtNode(-pinLength, y, 0),
+			d.List(" ", d.Atom("", "length"), d.Atom(" ", formatNumber(pinLength))),
+			d.List(" ", d.Atom("", "name"), d.Atom(" ", QuoteString("~")), d.fontEffects(false)),
+			d.List(" ", d.Atom("", "number"), d.Atom(" ", QuoteString(number)), d.fontEffects(false)),
+		))
+		positions = append(positions, GeneratedPin{Number: number, X: -pinLength, Y: y})
+	}
+	def.AppendChild(pins)
+
+	return def, positions
+}
+
+// GeneratedPin is one pin's number and real local (unrotated) position, as
+// returned by NewGenericSymbolDefinition.
+type GeneratedPin struct {
+	Number string
+	X, Y   float64
 }

@@ -3,7 +3,16 @@ import { SchematicViewerEngine } from "../engine/schematic/engine";
 import { SchematicRightSidebar } from "./SchematicRightSidebar";
 import { SchematicSidebar } from "./SchematicSidebar";
 import { SchematicToolbar } from "./SchematicToolbar";
-import { createBlankSchematic, getSchematic, schWsURL, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
+import {
+  createBlankSchematic,
+  generateSchematicFromPCB,
+  getSchematic,
+  schWsURL,
+  uploadSchematic,
+  UnauthorizedError,
+  type SchGenReport,
+  type UploadResponse,
+} from "./api";
 import { Button } from "./kit";
 
 export interface SchematicViewerProps {
@@ -70,6 +79,12 @@ export function SchematicViewer({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Survives the reloadNonce bump into the live editor below (unlike
+  // uploadError, which only makes sense in the pre-load empty state) --
+  // the resolved/generic split is exactly the kind of thing a user should
+  // see prominently once landing in the result, not something buried in a
+  // response they never look at.
+  const [generationReport, setGenerationReport] = useState<SchGenReport | null>(null);
   // Bumped after a successful upload to re-run the fetch effect below.
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -162,6 +177,24 @@ export function SchematicViewer({
     }
   };
 
+  const handleGenerateFromPCB = async () => {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const result = await generateSchematicFromPCB(project.id);
+      setGenerationReport(result.report);
+      setReloadNonce((n) => n + 1);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
       {hasSchematic ? (
@@ -195,6 +228,22 @@ export function SchematicViewer({
             dark navy) -- a safety fill for any sliver uncovered before the
             PixiJS canvas element is sized. */}
         <main ref={containerRef} className="relative flex-1 bg-[#f5f4ef] text-app-text">
+          {hasSchematic && generationReport && (
+            <div className="absolute top-0 right-0 left-0 z-10 flex items-center justify-between gap-3 border-b border-app-line bg-app-panel px-3 py-1.5 text-xs">
+              <span>
+                Generated from PCB: <strong>{generationReport.resolved_count}</strong> resolved to a real symbol,{" "}
+                <strong>{generationReport.generic_count}</strong> as a generic placeholder (marked &quot;?&quot; -- review these), across{" "}
+                {generationReport.nets_wired} nets. Not a hand-authored schematic -- rearrange and correct as needed.
+              </span>
+              <button
+                type="button"
+                onClick={() => setGenerationReport(null)}
+                className="cursor-pointer text-app-faint hover:text-app-dim"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {hasSchematic && !engine && <p className="p-4 text-sm text-app-dim">Connecting...</p>}
 
           {loadError && <p className="p-4 text-sm text-err">{loadError}</p>}
@@ -216,6 +265,15 @@ export function SchematicViewer({
                     }}
                   />
                 </label>
+                <span className="text-xs text-app-faint">or</span>
+                <Button
+                  size="lg"
+                  disabled={uploading}
+                  onClick={() => void handleGenerateFromPCB()}
+                  title="Places a symbol for every real footprint already on this project's PCB, wired by net -- a draft to review, not a hand-authored schematic"
+                >
+                  {uploading ? "Working..." : "Generate from PCB"}
+                </Button>
                 <span className="text-xs text-app-faint">or</span>
                 <Button size="lg" disabled={uploading} onClick={() => void handleCreateBlank()}>
                   {uploading ? "Working..." : "New blank schematic"}
