@@ -19,27 +19,27 @@ export function PanelSection({ title, badge, defaultOpen = true, children }: Pan
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="border-b border-neutral-800">
+    <section className="border-b border-app-line">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold tracking-wide text-neutral-400 uppercase hover:text-neutral-200"
+        className="flex w-full items-center justify-between px-2.5 py-2 text-left font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase hover:text-app-text"
       >
         <span className="flex items-center gap-2">
           {title}
           {badge && (
-            <span className="rounded-full bg-neutral-800 px-1.5 py-0.5 text-[10px] font-normal text-neutral-400 normal-case">
+            <span className="border border-app-line bg-app-sunk px-1.5 py-0.5 font-mono text-[9.5px] font-normal tracking-normal text-app-faint normal-case">
               {badge}
             </span>
           )}
         </span>
         <ChevronDownIcon
-          width={14}
-          height={14}
+          width={13}
+          height={13}
           className={`shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
         />
       </button>
-      {open && <div className="px-3 pb-3">{children}</div>}
+      {open && <div className="px-2.5 pb-3">{children}</div>}
     </section>
   );
 }

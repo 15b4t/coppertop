@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { isAuthed, type UploadResponse } from "./ui/api";
 import { AuthScreen } from "./ui/auth/AuthScreen";
+import { IconButton } from "./ui/kit";
 import { PCBEditor } from "./ui/PCBEditor";
 import { ProjectDashboard } from "./ui/ProjectDashboard";
 import { SchematicViewer } from "./ui/SchematicViewer";
+import { useTheme } from "./ui/theme";
 
 type View =
   | { name: "auth" }
@@ -22,38 +24,66 @@ type View =
  */
 function App() {
   const [view, setView] = useState<View>(() => (isAuthed() ? { name: "dashboard" } : { name: "auth" }));
+  const [theme, setTheme] = useTheme();
+
+  // Lives here (not inside the project-mode bar built in a later overhaul
+  // step) so both themes are checkable on every screen, including auth,
+  // starting from this foundation commit.
+  const themeToggle = (
+    <IconButton
+      className="fixed top-2 right-2 z-50"
+      title={theme === "light" ? "Switch to dark chrome" : "Switch to light chrome"}
+      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+    >
+      {theme === "light" ? "☾" : "☀"}
+    </IconButton>
+  );
 
   if (view.name === "auth") {
-    return <AuthScreen onAuthenticated={() => setView({ name: "dashboard" })} />;
+    return (
+      <>
+        {themeToggle}
+        <AuthScreen onAuthenticated={() => setView({ name: "dashboard" })} />
+      </>
+    );
   }
 
   if (view.name === "editor") {
     return (
-      <PCBEditor
-        project={view.project}
-        onExit={() => setView({ name: "dashboard" })}
-        onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
-      />
+      <>
+        {themeToggle}
+        <PCBEditor
+          project={view.project}
+          onExit={() => setView({ name: "dashboard" })}
+          onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
+        />
+      </>
     );
   }
 
   if (view.name === "schematic") {
     return (
-      <SchematicViewer
-        project={view.project}
-        onExit={() => setView({ name: "dashboard" })}
-        onOpenPCB={() => setView({ name: "editor", project: view.project })}
-        onUnauthorized={() => setView({ name: "auth" })}
-      />
+      <>
+        {themeToggle}
+        <SchematicViewer
+          project={view.project}
+          onExit={() => setView({ name: "dashboard" })}
+          onOpenPCB={() => setView({ name: "editor", project: view.project })}
+          onUnauthorized={() => setView({ name: "auth" })}
+        />
+      </>
     );
   }
 
   return (
-    <ProjectDashboard
-      onOpenProject={(project) => setView({ name: "editor", project })}
-      onOpenSchematic={(project) => setView({ name: "schematic", project })}
-      onUnauthorized={() => setView({ name: "auth" })}
-    />
+    <>
+      {themeToggle}
+      <ProjectDashboard
+        onOpenProject={(project) => setView({ name: "editor", project })}
+        onOpenSchematic={(project) => setView({ name: "schematic", project })}
+        onUnauthorized={() => setView({ name: "auth" })}
+      />
+    </>
   );
 }
 
