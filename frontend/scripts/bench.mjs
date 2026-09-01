@@ -6,6 +6,14 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const boardsDir = resolve(here, "../../backend/testdata/boards");
 
+// Skipped explicitly in CI: the corpus is gitignored (docs/ROADMAP.md RK-8),
+// so a fresh CI checkout has no boards at all. Deliberate, not the same as
+// the "corpus not sourced yet" skip below.
+if (process.env.CI) {
+  console.log("SKIPPED in CI: corpus is gitignored, not present -- see docs/ROADMAP.md RK-8.");
+  process.exit(0);
+}
+
 const boards = existsSync(boardsDir)
   ? readdirSync(boardsDir).filter((f) => f.endsWith(".kicad_pcb"))
   : [];

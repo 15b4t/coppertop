@@ -12,7 +12,19 @@ import (
 // real file in the benchmark corpus. It runs against whatever
 // backend/testdata/boards/*.kicad_pcb files exist -- see that directory's
 // README.md/SOURCES.md for which tiers are currently sourced.
+//
+// Skipped explicitly in CI: the corpus is gitignored (not committed --
+// large.kicad_pcb alone was tripping GitHub's per-file size warning, see
+// docs/ROADMAP.md RK-8), so a fresh CI checkout has an empty
+// testdata/boards/. This is a deliberate, documented decision (skip when
+// CI=true, GitHub Actions' own standard env var), not the same as the
+// zero-files skip below -- that one is a real gap (an empty corpus on a
+// dev machine that hasn't run the sourcing step yet); this one is expected
+// and permanent until a corpus fetch mechanism exists.
 func TestT1ByteExactRoundTrip(t *testing.T) {
+	if os.Getenv("CI") != "" {
+		t.Skip("corpus is gitignored, not present in CI -- see docs/ROADMAP.md RK-8")
+	}
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
 	if err != nil {

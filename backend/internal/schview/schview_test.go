@@ -43,7 +43,18 @@ func readCorpus(t *testing.T, name string) string {
 // checked because nobody remembered to add its name to a list. Closes the
 // gap docs/architecture.md Part I §1.4 and docs/architecture/phase_03.md's
 // Δ1 disclosed as real, outstanding work.
+//
+// Skipped explicitly in CI: the corpus is gitignored (see
+// internal/kicad/roundtrip_test.go's identical CI-skip note and
+// docs/ROADMAP.md RK-8), so a fresh CI checkout has an empty
+// testdata/schematics/. This is a deliberate, documented decision (skip
+// when CI=true), not the same as the zero-files t.Fatal below -- that one
+// is a real bug (a corpus directory that lost its files some other way);
+// this one is expected and permanent until a corpus fetch mechanism exists.
 func TestParseSourceRoundTrip(t *testing.T) {
+	if os.Getenv("CI") != "" {
+		t.Skip("corpus is gitignored, not present in CI -- see docs/ROADMAP.md RK-8")
+	}
 	entries, err := os.ReadDir(testdataDir(t))
 	if err != nil {
 		t.Fatalf("reading %s: %v", testdataDir(t), err)
