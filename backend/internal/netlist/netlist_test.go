@@ -2,8 +2,10 @@ package netlist
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +60,35 @@ func TestParseAndExtract_ArduinoUno(t *testing.T) {
 	}
 	if len(threeV3.Nodes) != 1 || threeV3.Nodes[0].Ref != "J1" || threeV3.Nodes[0].Pin != "4" {
 		t.Errorf("+3V3 nodes = %+v, want one node {J1, pin 4}", threeV3.Nodes)
+	}
+}
+
+// TestExtractEmptyNetlistNormalizesSlices guards the real bug this class of
+// mistake already caused once (cmd/server/syncpcb.go's ToAdd field): Go's
+// json.Marshal renders a nil slice as `null`, not `[]`, and every consumer
+// of this endpoint reads .components.length/.nets.length unconditionally.
+// Asserts the raw JSON body, not a decoded Go struct -- decoding back into
+// []Component/[]Net would silently accept either `null` or `[]` and never
+// catch this the way a real frontend fetch does.
+func TestExtractEmptyNetlistNormalizesSlices(t *testing.T) {
+	doc, err := ParseSource(context.Background(), `(export (version "E") (design) (components) (nets))`)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	nl, err := Extract(doc)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	b, err := json.Marshal(nl)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	body := string(b)
+	if !strings.Contains(body, `"components":[]`) {
+		t.Errorf("body = %s, want \"components\":[] (not null)", body)
+	}
+	if !strings.Contains(body, `"nets":[]`) {
+		t.Errorf("body = %s, want \"nets\":[] (not null)", body)
 	}
 }
 

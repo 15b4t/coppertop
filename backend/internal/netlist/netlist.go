@@ -97,6 +97,19 @@ func Extract(doc *kicad.Document) (*Netlist, error) {
 			}
 		}
 	}
+	// A schematic with zero components/nets (e.g. a freshly created blank
+	// one) never appends above, leaving these nil -- which encoding/json
+	// marshals as `null`, not `[]`. Every caller (SchNetlistErcPanel.tsx,
+	// App.tsx's Command Palette) reads .length unconditionally, matching
+	// this project's own established convention (cmd/server/syncpcb.go's
+	// identical ToAdd normalization) rather than pushing a nil-check onto
+	// every consumer.
+	if nl.Components == nil {
+		nl.Components = []Component{}
+	}
+	if nl.Nets == nil {
+		nl.Nets = []Net{}
+	}
 	return nl, nil
 }
 
