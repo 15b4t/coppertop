@@ -324,11 +324,13 @@ export async function downloadRevision(projectId: string, revision: number): Pro
   }
 }
 
-/** Downloads a .zip of every file a real kicad-cli Gerber/drill export
- * produces (backend/cmd/server/manufacturing_export.go), same
- * blob-URL-via-fetch pattern as downloadRevision -- these endpoints only
- * accept a bearer Authorization header too. */
-async function downloadZip(url: string, filename: string): Promise<void> {
+/** Downloads any manufacturing-export endpoint's response
+ * (backend/cmd/server/manufacturing_export.go) and triggers a browser save,
+ * same blob-URL-via-fetch pattern as downloadRevision -- these endpoints
+ * only accept a bearer Authorization header too. Named generically (not
+ * downloadZip, its original name from when Gerbers/drill were the only two
+ * exports) since position/fab-drawing/BOM are single files, not zips. */
+async function downloadFile(url: string, filename: string): Promise<void> {
   const resp = await authedFetch(url);
   await throwIfNotOk(resp, "export");
   const blob = await resp.blob();
@@ -346,11 +348,23 @@ async function downloadZip(url: string, filename: string): Promise<void> {
 }
 
 export async function downloadGerbers(projectId: string): Promise<void> {
-  await downloadZip(`/api/projects/${projectId}/export/gerbers`, "gerbers.zip");
+  await downloadFile(`/api/projects/${projectId}/export/gerbers`, "gerbers.zip");
 }
 
 export async function downloadDrill(projectId: string): Promise<void> {
-  await downloadZip(`/api/projects/${projectId}/export/drill`, "drill.zip");
+  await downloadFile(`/api/projects/${projectId}/export/drill`, "drill.zip");
+}
+
+export async function downloadPosition(projectId: string): Promise<void> {
+  await downloadFile(`/api/projects/${projectId}/export/position`, "position.csv");
+}
+
+export async function downloadFabDrawing(projectId: string): Promise<void> {
+  await downloadFile(`/api/projects/${projectId}/export/fab-drawing`, "fab-drawing.pdf");
+}
+
+export async function downloadBOM(projectId: string): Promise<void> {
+  await downloadFile(`/api/projects/${projectId}/export/bom`, "bom.csv");
 }
 
 // --- Footprint library (backend/cmd/server/footprints.go) ------------

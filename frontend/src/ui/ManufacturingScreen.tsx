@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { downloadDrill, downloadGerbers, type UploadResponse } from "./api";
+import { downloadBOM, downloadDrill, downloadFabDrawing, downloadGerbers, downloadPosition, type UploadResponse } from "./api";
 import { Button, IconButton } from "./kit";
 import type { Theme } from "./theme";
 import { notImplemented, showToast } from "./toast";
@@ -28,20 +28,22 @@ interface Output {
 const OUTPUTS: Output[] = [
   { label: "Gerber files", format: ".zip", download: downloadGerbers },
   { label: "Drill files (Excellon)", format: ".zip", download: downloadDrill },
-  { label: "Pick and place", format: ".csv" },
-  { label: "Bill of materials", format: ".csv" },
-  { label: "Fabrication drawing", format: ".pdf" },
+  { label: "Pick and place", format: ".csv", download: downloadPosition },
+  { label: "Bill of materials", format: ".csv", download: downloadBOM },
+  { label: "Fabrication drawing", format: ".pdf", download: downloadFabDrawing },
 ];
 
 /**
- * A preview of where manufacturing export will live (Phase 5). Gerber and
- * drill export are real now (the kicad-cli argv shapes were already built
- * and tested in internal/batch -- only the endpoint was missing); every
- * other output and every pre-flight gate stays inert by design: §ui "show
- * only, say not implemented" rather than fabricating pass/fail status this
- * app can't actually check yet (pick-and-place/BOM have no batch operation
- * at all, and the gates would need real aggregated DRC/ERC/sync state this
- * screen doesn't fetch).
+ * A preview of where manufacturing export will live (Phase 5). All five
+ * outputs are real now (Track 2.1-2.3, tmp/planning/
+ * architecture_and_ai_feature_build_checklist.md): each kicad-cli argv
+ * shape was verified against a real board/schematic in internal/batch
+ * before its endpoint was wired here. Bill of materials reads from the
+ * project's schematic (not the board) and surfaces an honest error if none
+ * exists yet, same as the netlist/ERC panels. The pre-flight gates on the
+ * left stay inert by design: §ui "show only, say not implemented" rather
+ * than fabricating pass/fail status -- they need a real aggregated
+ * DRC/ERC/sync endpoint (Track 2.4) this screen doesn't call yet.
  */
 export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: ManufacturingScreenProps) {
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -79,8 +81,8 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
         <div className="mx-auto max-w-[940px] px-10 pt-9 pb-15">
           <h1 className="mb-1 text-[34px] leading-none">Manufacturing</h1>
           <p className="mb-6 text-[13px] text-app-dim">
-            Not built yet (Phase 5, planned) — this previews where export gates and output generation will live.
-            Gates must pass before a package can be generated; each will link back to the editor.
+            Every output on the right is a real kicad-cli export (Phase 5). Pre-flight gates and a combined
+            &ldquo;Generate package&rdquo; download aren&rsquo;t built yet — see docs/ROADMAP.md.
           </p>
 
           <div className="grid grid-cols-2 gap-7">
@@ -127,8 +129,8 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                 Generate package
               </Button>
               <div className="mt-2 font-mono text-[10.5px] text-app-faint">
-                Gerber/drill export are real (via kicad-cli). Pick-and-place, BOM, a fabrication drawing, and the
-                pre-flight gates on the left aren&rsquo;t built yet — see docs/ROADMAP.md.
+                All five outputs are real (via kicad-cli). &ldquo;Generate package&rdquo; and the pre-flight gates on
+                the left aren&rsquo;t built yet — see docs/ROADMAP.md.
               </div>
             </div>
           </div>
