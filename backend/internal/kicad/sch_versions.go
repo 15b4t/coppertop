@@ -44,18 +44,44 @@ package kicad
 //   - "20230121": KiCad 7 (generator "eeschema", no generator_version field).
 //     Confirmed against backend/testdata/schematics/complex_hierarchy.kicad_sch
 //     and ampli_ht.kicad_sch (kicad-demos 7.0.11+dfsg-1build4).
+//   - "20231120": KiCad 8.0 (generator "eeschema", generator_version "8.0").
+//     Added 2026-09-01 during Track 0 corpus expansion (docs/ROADMAP.md),
+//     confirmed against 7 independent real, permissively-licensed corpus
+//     schematics -- OpenMD.kicad_sch, OpenMD_Drivers.kicad_sch,
+//     OpenMD_VSupply.kicad_sch, openmower.kicad_sch, roba_pmw3610.kicad_sch,
+//     xrp_controller.kicad_sch, xrp_core.kicad_sch (see
+//     backend/testdata/schematics/SOURCES.md). Notably **distinct from**
+//     the PCB side's own "20240108" KiCad-8.0 entry (versions.go) despite
+//     both being generator_version "8.0" -- real, direct confirmation of
+//     this file's own standing warning that schematic and board version
+//     numbering are tracked independently and must never be inferred from
+//     each other. All 7 pass TestParseSourceRoundTrip unmodified
+//     (byte-exact parse->serialize); no KiCad 8.x kicad-cli binary was run
+//     against them (none was available in this environment), so this entry
+//     leans on cross-corroborated real files plus this codebase's own
+//     round-trip guarantee, the same evidentiary shape as the PCB side's
+//     "20241229"/"20240108" entries.
+//   - "20211123": KiCad 6.0, inferred rather than directly confirmed --
+//     no generator_version field (that field postdates this release, same
+//     absence pattern as the KiCad 7 entries above), but the file's own
+//     (lib_symbols ...) cache and (symbol ...) placement structure are
+//     already the modern post-KiCad-6 S-expression schematic format, not
+//     the pre-6 plain-text EESchema format, so it parses and round-trips
+//     cleanly under this codebase's unmodified parser. Confirmed against
+//     one real, permissively-licensed file, m5stack_extport.kicad_sch (see
+//     SOURCES.md) -- single-file evidence, disclosed as such, no second
+//     independent KiCad-6 schematic was found during this pass. Passes
+//     TestParseSourceRoundTrip unmodified. The oldest schematic-format
+//     version this codebase accepts for write access as of this entry.
 //
-// See backend/testdata/schematics/SOURCES.md for full provenance. No KiCad
-// 8 .kicad_sch file has been found on this machine (checked, see
-// SOURCES.md) -- do not add a version integer here on the assumption it
-// matches the PCB-side KiCad 9 allowlist entry; schematic and board version
-// numbering are tracked independently by KiCad and neither should be
-// inferred from the other.
+// See backend/testdata/schematics/SOURCES.md for full provenance.
 var SupportedSchematicVersions = map[string]bool{
 	"20260306": true,
 	"20250114": true,
 	"20221206": true,
 	"20230121": true,
+	"20231120": true,
+	"20211123": true,
 }
 
 // IsSupportedSchematicVersion reports whether the given (version ...) value

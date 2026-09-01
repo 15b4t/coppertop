@@ -34,8 +34,29 @@ func readCorpus(t *testing.T, name string) string {
 // itself) sidesteps kicad.Parse's hardcoded "kicad_pcb" check. This is the
 // central grammar-reuse claim of architecture/phase_03.md Δ1, verified
 // against real bytes rather than assumed.
+//
+// Auto-discovers every *.kicad_sch in testdata/schematics/ (mirroring
+// internal/kicad/roundtrip_test.go's os.ReadDir approach for the PCB side)
+// rather than a hardcoded file list, so this is a real blocking gate for
+// S3-3 (docs/plan/phase_03.md) -- a new corpus file that fails to round-trip
+// now fails this test automatically, instead of silently never being
+// checked because nobody remembered to add its name to a list. Closes the
+// gap docs/architecture.md Part I §1.4 and docs/architecture/phase_03.md's
+// Δ1 disclosed as real, outstanding work.
 func TestParseSourceRoundTrip(t *testing.T) {
-	files := []string{"Arduino_Uno.kicad_sch", "complex_hierarchy.kicad_sch", "ampli_ht.kicad_sch"}
+	entries, err := os.ReadDir(testdataDir(t))
+	if err != nil {
+		t.Fatalf("reading %s: %v", testdataDir(t), err)
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".kicad_sch") {
+			files = append(files, e.Name())
+		}
+	}
+	if len(files) == 0 {
+		t.Fatal("no *.kicad_sch files found in testdata/schematics/")
+	}
 	for _, name := range files {
 		name := name
 		t.Run(name, func(t *testing.T) {

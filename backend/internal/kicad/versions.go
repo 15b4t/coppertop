@@ -28,6 +28,25 @@ package kicad
 //     widening because no real, populated, permissively-licensed KiCad-9
 //     board near the medium tier's target complexity could be found (see
 //     SOURCES.md) -- not a guess, a verified fact about a real file.
+//   - "20240108": KiCad 8.0 (generator_version "8.0"). Added 2026-09-01
+//     during Track 0 corpus expansion (docs/ROADMAP.md), confirmed against
+//     5 independent real, permissively-licensed corpus boards --
+//     OpenMD.kicad_pcb, ds4typec.kicad_pcb, megadesk.kicad_pcb,
+//     openmower.kicad_pcb, xrp_controller.kicad_pcb (see
+//     backend/testdata/boards/SOURCES.md for full provenance/licenses) --
+//     not a single-file guess. Every one of these 5 boards, plus the
+//     "20241007" entry below, passes TestT1ByteExactRoundTrip unmodified
+//     (byte-exact parse->serialize), which is the actual write-safety
+//     evidence this allowlist entry rests on; no KiCad 8.x kicad-cli binary
+//     was run against them (none was available in this environment), so
+//     this entry -- like "20241229" above -- leans on cross-corroborated
+//     real files plus this codebase's own round-trip guarantee rather than
+//     a live reference-implementation check.
+//   - "20241007": KiCad 8.99 (generator_version "8.99" -- a pre-9.0
+//     development/RC build). Confirmed against byrantech_switch.kicad_pcb
+//     (real, permissively-licensed corpus board, see SOURCES.md), passes
+//     TestT1ByteExactRoundTrip. Single-file evidence, disclosed as such --
+//     no second independent 8.99 board was found during this pass.
 //
 // Do not add other version integers here without the same real-file
 // verification.
@@ -35,6 +54,8 @@ var SupportedVersions = map[string]bool{
 	"20260206": true,
 	"20241229": true,
 	"20221018": true,
+	"20240108": true,
+	"20241007": true,
 }
 
 // IsSupportedVersion reports whether the given (version ...) value from a
