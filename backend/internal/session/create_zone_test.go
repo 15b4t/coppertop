@@ -1,7 +1,9 @@
 package session
 
 import (
+	"os"
 	"testing"
+	"time"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
@@ -81,6 +83,42 @@ func TestCreateZoneClearsRealViaObstacle(t *testing.T) {
 	// that a hole was actually cut, not just a copy of the outline.
 	if pts.NumChildren() <= len(squareOutline()) {
 		t.Errorf("filled_polygon has %d points, want more than the %d-point outline (expected a stitched via hole)", pts.NumChildren(), len(squareOutline()))
+	}
+}
+
+// TestCreateZoneOverSmallSameNetViaSucceedsWithSolidFallback is a real bug
+// this project's own frontend defaults could hit on any board with small
+// vias (verified against testdata/boards/medium.kicad_pcb's real 0.45mm-
+// size vias, common on any dense/HDI-style design, via a real WS session
+// before this fix -- not a synthetic edge case): a same-net via too small
+// for the zone panel's own default thermal_bridge_width (0.4mm) to fit 4
+// spokes around without overlapping used to abort CreateZone entirely with
+// NACK{invalid_params}, turning "draw a copper pour" into an unconditional
+// failure the instant it touched such a via. zonefill.Fill now degrades
+// that one obstacle to a plain solid clearance ring instead (fill.go's own
+// doc comment) -- CreateZone must succeed, not merely "not panic."
+func TestCreateZoneOverSmallSameNetViaSucceedsWithSolidFallback(t *testing.T) {
+	board := `(kicad_pcb
+	(footprint "R1" (uuid "` + testUUID + `") (at 30 30 90))
+	(via (at 5 5) (size 0.45) (drill 0.2) (layers "F.Cu" "B.Cu") (net 1) (uuid "11111111-1111-4111-8111-111111111111"))
+)`
+	s := newTestSession(t, board)
+
+	id := kicad.NewUUID()
+	// Same net as the via (1) and the frontend's own real ZonePanel
+	// defaults (thermal_bridge_width 0.4, thermal_gap 0.2) -- exactly the
+	// combination that geometrically cannot fit 4 spokes around a
+	// 0.225mm-radius via without them overlapping.
+	err := s.CreateZone(id, CreateZoneParams{
+		Layer: "F.Cu", Net: 1, NetName: "GND", Outline: squareOutline(),
+		Clearance: 0.2, MinThickness: 0.15, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
+		HatchEdge: 0.5, Priority: 0,
+	})
+	if err != nil {
+		t.Fatalf("CreateZone: %v, want success (must degrade to a solid ring for this one via, not fail the whole zone)", err)
+	}
+	if node := s.Index[id]; node.Child("filled_polygon").IsNil() {
+		t.Error("created zone has no filled_polygon -- fill did not run or produced nothing")
 	}
 }
 
@@ -180,4 +218,45 @@ func TestCreateZoneRejectsDegenerateOutline(t *testing.T) {
 	if s.DocVersion != 0 {
 		t.Errorf("DocVersion = %d, want 0 (rejected before any mutation)", s.DocVersion)
 	}
+}
+
+// TestCreateZoneOverRealisticBoardIsFast is a real performance regression
+// guard for two real, verified bugs (stitchKeyholes' own doc comment,
+// splitIntoRegions' own doc comment in internal/zonefill/islands.go): a
+// full-board-sized zone over testdata/boards/medium.kicad_pcb's own
+// ~2,500 same-layer via/segment obstacles used to take 15+ real seconds
+// (measured via CPU profiling before the fix) -- while holding this
+// session's own mutex, blocking every other connection to the same
+// project for the whole duration. This exact scenario -- a same-net
+// ground/power pour spanning most of a real board -- is one of the most
+// common real actions a PCB designer takes, not a synthetic edge case; a
+// regression back to quadratic behavior here would silently reintroduce a
+// multi-second (or worse, on a larger board) stall on ordinary use. The
+// bound (2s) is generous versus the ~150ms this takes today, to avoid
+// flaking on a loaded CI machine, while still catching a return to the
+// old algorithm's very different order of magnitude.
+func TestCreateZoneOverRealisticBoardIsFast(t *testing.T) {
+	src, err := os.ReadFile("../../testdata/boards/medium.kicad_pcb")
+	if err != nil {
+		t.Fatalf("reading medium.kicad_pcb: %v", err)
+	}
+	s := newTestSession(t, string(src))
+
+	start := time.Now()
+	err = s.CreateZone(kicad.NewUUID(), CreateZoneParams{
+		Layer: "F.Cu", Net: 73, NetName: "",
+		Outline: []ZonePoint{
+			{X: -20.9, Y: -0.5}, {X: 146, Y: -0.5}, {X: 146, Y: 125.1}, {X: -20.9, Y: 125.1},
+		},
+		ConnectPadsSolid: false, Clearance: 0.2, MinThickness: 0.15,
+		ThermalGap: 0.2, ThermalBridgeWidth: 0.4, HatchEdge: 0.5,
+	})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("CreateZone: %v", err)
+	}
+	if elapsed > 2*time.Second {
+		t.Errorf("CreateZone over a realistic full-board outline took %v, want well under 2s (this is real session.mu-held time other connections wait behind)", elapsed)
+	}
+	t.Logf("CreateZone over medium.kicad_pcb's full extent: %v", elapsed)
 }

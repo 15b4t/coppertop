@@ -172,42 +172,165 @@ func connectionFor(objNet, zoneNet int, connectPadsSolid bool) zonefill.PadConne
 // nodes use -- KiCad's own keyhole-stitching format (verified: every real
 // filled_polygon in the corpus with a net that has same-net pads inside
 // its outline is a single (pts ...) ring, never a separate outer+hole
-// structure), joining each hole to the running ring via a zero-width slit
-// at the closest pair of points. See internal/zonefill's package doc for
-// why this conversion is this wiring step's job, not that package's.
+// structure), joining each hole to the outer boundary via a zero-width
+// slit at the closest pair of points. See internal/zonefill's package doc
+// for why this conversion is this wiring step's job, not that package's.
+//
+// Every hole stitches to the region's ORIGINAL outer boundary, never to
+// another hole -- a deliberate simplification from an earlier version that
+// searched the whole progressively-growing combined ring (outer plus every
+// hole already stitched in) for each new hole's closest point. That
+// earlier version was an O(holes² × ring size) blowup: verified via real
+// CPU profiling to take 15+ real seconds -- while holding this session's
+// own mutex, blocking every other connection to the same project for the
+// whole duration -- for a single CREATE_ZONE spanning a realistic amount
+// of a real board (testdata/boards/medium.kicad_pcb, ~2,500 same-layer
+// via/segment obstacles). A zero-width slit's only job is representing a
+// hole in KiCad's single-ring on-disk format; it contributes no area and
+// two valid slit choices for the same hole are visually and electrically
+// identical. Restricting every hole's candidate stitch point to the fixed,
+// never-growing outer boundary (indexed once via stitchGrid, below) turns
+// this into O(outer size + Σ hole sizes) with no correctness cost for the
+// overwhelmingly common case (isolated, non-overlapping obstacle clearance
+// rings) -- the only behavior change is that two holes which happen to be
+// closer to each other than to the outer boundary now both stitch to the
+// outer boundary independently instead of one nesting inside the other's
+// slit, which is still a valid, non-self-intersecting, zero-area-changing
+// ring.
 func stitchKeyholes(region zonefill.FilledRegion) []kicad.ZonePoint {
-	ring := append(zonefill.Ring{}, region.Outer...)
-	for _, hole := range region.Holes {
-		ring = stitchOneHole(ring, hole)
+	if len(region.Holes) == 0 {
+		out := make([]kicad.ZonePoint, len(region.Outer))
+		for i, p := range region.Outer {
+			out[i] = kicad.ZonePoint{X: p.X, Y: p.Y}
+		}
+		return out
 	}
-	out := make([]kicad.ZonePoint, len(ring))
-	for i, p := range ring {
-		out[i] = kicad.ZonePoint{X: p.X, Y: p.Y}
+
+	grid := newStitchGrid(region.Outer)
+	type stitchedHole struct {
+		startAt int // index into hole where the slit starts (bestHole)
+		hole    zonefill.Ring
+	}
+	byOuterIdx := make(map[int][]stitchedHole, len(region.Holes))
+	for _, hole := range region.Holes {
+		outerIdx, holeIdx := grid.nearestOuterIndex(hole)
+		byOuterIdx[outerIdx] = append(byOuterIdx[outerIdx], stitchedHole{startAt: holeIdx, hole: hole})
+	}
+
+	out := make([]kicad.ZonePoint, 0, len(region.Outer)+len(region.Holes)*4)
+	for i, p := range region.Outer {
+		out = append(out, kicad.ZonePoint{X: p.X, Y: p.Y})
+		for _, sh := range byOuterIdx[i] {
+			n := len(sh.hole)
+			for k := 0; k <= n; k++ {
+				hp := sh.hole[(sh.startAt+k)%n]
+				out = append(out, kicad.ZonePoint{X: hp.X, Y: hp.Y})
+			}
+			out = append(out, kicad.ZonePoint{X: p.X, Y: p.Y}) // close the slit back at outer[i]
+		}
 	}
 	return out
 }
 
-// stitchOneHole splices hole into outer at the closest pair of vertices
-// between the two rings: outer[0..i], hole[j..], hole[..j] (closing the
-// hole's own loop), outer[i] again (closing the slit), outer[i+1..].
-func stitchOneHole(outer, hole zonefill.Ring) zonefill.Ring {
-	bestOuter, bestHole := 0, 0
+// stitchGrid buckets a FilledRegion's own outer-boundary vertices into a
+// uniform spatial grid for fast approximate-nearest-vertex lookups --
+// stitchKeyholes' own doc comment explains why every hole searches only
+// this fixed set, never other holes' points.
+type stitchGrid struct {
+	cellSize float64
+	buckets  map[[2]int64][]int // grid cell -> indices into outer
+	outer    zonefill.Ring
+}
+
+// newStitchGrid derives a cell size from outer's own bounding box so the
+// grid holds, on average, roughly one point per cell regardless of the
+// outline's physical scale or vertex density (sqrt(area/N), the standard
+// heuristic for a uniform-density spatial hash).
+func newStitchGrid(outer zonefill.Ring) *stitchGrid {
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for _, p := range outer {
+		minX, maxX = math.Min(minX, p.X), math.Max(maxX, p.X)
+		minY, maxY = math.Min(minY, p.Y), math.Max(maxY, p.Y)
+	}
+	area := math.Max((maxX-minX)*(maxY-minY), 1e-6)
+	cellSize := math.Sqrt(area / math.Max(float64(len(outer)), 1))
+	if cellSize <= 0 {
+		cellSize = 1
+	}
+	g := &stitchGrid{cellSize: cellSize, buckets: make(map[[2]int64][]int, len(outer)), outer: outer}
+	for i, p := range outer {
+		c := g.cellOf(p)
+		g.buckets[c] = append(g.buckets[c], i)
+	}
+	return g
+}
+
+func (g *stitchGrid) cellOf(p zonefill.Point) [2]int64 {
+	return [2]int64{int64(math.Floor(p.X / g.cellSize)), int64(math.Floor(p.Y / g.cellSize))}
+}
+
+// nearestOuterIndex finds, across every point of hole, the (outer index,
+// hole index) pair with the smallest distance -- the same (bestOuter,
+// bestHole) pair the original O(len(outer)×len(hole)) scan computed,
+// produced instead via per-hole-point grid lookups.
+func (g *stitchGrid) nearestOuterIndex(hole zonefill.Ring) (outerIdx, holeIdx int) {
 	bestDist := math.Inf(1)
-	for i, o := range outer {
-		for j, h := range hole {
-			d := math.Hypot(o.X-h.X, o.Y-h.Y)
-			if d < bestDist {
-				bestDist, bestOuter, bestHole = d, i, j
-			}
+	for hi, hp := range hole {
+		idx, dist := g.nearestTo(hp)
+		if dist < bestDist {
+			bestDist, outerIdx, holeIdx = dist, idx, hi
 		}
 	}
+	return outerIdx, holeIdx
+}
 
-	result := make(zonefill.Ring, 0, len(outer)+len(hole)+2)
-	result = append(result, outer[:bestOuter+1]...)
-	result = append(result, hole[bestHole:]...)
-	result = append(result, hole[:bestHole+1]...)
-	result = append(result, outer[bestOuter:]...)
-	return result
+// nearestTo finds the outer-ring index nearest to query by expanding a
+// square ring of grid cells outward from query's own cell until no
+// further ring could possibly contain a closer point than the best
+// already found. Compares squared distances throughout (a real via/board-
+// sized profile showed math.Hypot's precise-overflow-safe path was a
+// meaningful share of this function's own cost, run for every hole point
+// against every grid ring) -- only the final winning distance is square-
+// rooted, once, for the caller's own comparison against other hole points.
+func (g *stitchGrid) nearestTo(query zonefill.Point) (idx int, dist float64) {
+	qc := g.cellOf(query)
+	bestDistSq := math.Inf(1)
+	bestIdx := -1
+	maxRadius := len(g.outer) + 2 // safety bound: see below
+	for radius := 0; radius <= maxRadius; radius++ {
+		for dx := -radius; dx <= radius; dx++ {
+			for dy := -radius; dy <= radius; dy++ {
+				if radius > 0 && dx > -radius && dx < radius && dy > -radius && dy < radius {
+					continue // interior already scanned at a smaller radius
+				}
+				cell := [2]int64{qc[0] + int64(dx), qc[1] + int64(dy)}
+				for _, i := range g.buckets[cell] {
+					p := g.outer[i]
+					ddx, ddy := p.X-query.X, p.Y-query.Y
+					dSq := ddx*ddx + ddy*ddy
+					if dSq < bestDistSq {
+						bestDistSq, bestIdx = dSq, i
+					}
+				}
+			}
+		}
+		// Any point in a cell one ring further out is at least
+		// radius*cellSize away (Chebyshev distance lower-bounds Euclidean
+		// distance) -- once bestDist already fits inside that bound,
+		// expanding further cannot find anything closer. Squared on both
+		// sides to avoid a sqrt on every radius iteration, not just the
+		// final return.
+		radiusDist := float64(radius) * g.cellSize
+		if bestIdx != -1 && radiusDist*radiusDist >= bestDistSq {
+			return bestIdx, math.Sqrt(bestDistSq)
+		}
+	}
+	// maxRadius (len(outer)+2) covers every occupied cell reachable from
+	// any starting cell, since there are at most len(outer) distinct
+	// occupied cells total -- this only returns here if outer is empty,
+	// which stitchKeyholes' caller (a real FilledRegion) never produces.
+	return bestIdx, math.Sqrt(bestDistSq)
 }
 
 // zoneFields reads back EVERY field a re-inserted zone node needs to

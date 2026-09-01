@@ -232,7 +232,29 @@ func obstacleHoles(obs Obstacle, thermal ThermalStyle, arcSeg int) ([]Ring, stri
 	}
 	holes, err := ThermalReliefHoles(obs.Center, radius, obs.Clearance, thermal.SpokeWidth, thermal.SpokeCount, thermal.SpokeAngleDeg+obs.RotationDeg, arcSeg)
 	if err != nil {
-		return nil, "", err
+		// A real, frequently-hit case, not a hypothetical: a via/pad small
+		// enough that the zone's own configured spoke count/width simply
+		// cannot fit around its radius without the spokes overlapping each
+		// other (ThermalReliefHoles' own doc comment) -- verified against a
+		// real board (testdata/boards/medium.kicad_pcb's own 0.45mm-size
+		// vias, common on any dense/HDI-style design) with this package's
+		// default UI settings (thermal_bridge_width 0.4mm): every same-net
+		// zone drawn over one of those vias hit this error and, before this
+		// fallback existed, aborted the ENTIRE zone -- not just that one
+		// via's own exclusion -- turning "draw a copper pour" into an
+		// unconditional failure on any board using small vias, regardless
+		// of outline size or which other obstacles were involved. Matching
+		// this function's own established convention for the other
+		// disclosed thermal-relief gap two paragraphs up (non-circular
+		// shape requesting thermal relief): degrade to a plain solid
+		// clearance ring for just this one obstacle and warn, rather than
+		// letting one obstacle's geometry veto the whole pour.
+		name := obs.Name
+		if name == "" {
+			name = "<unnamed>"
+		}
+		warn := fmt.Sprintf("obstacle %q: %v; falling back to a plain clearance ring (no spokes)", name, err)
+		return []Ring{Expand(base, obs.Clearance, arcSeg)}, warn, nil
 	}
 	return holes, "", nil
 }

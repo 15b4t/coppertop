@@ -162,6 +162,46 @@ func TestFillThermalOnRectFallsBackWithWarning(t *testing.T) {
 	}
 }
 
+// TestFillThermalTooSmallForSpokesFallsBackWithWarning is the real,
+// frequently-hit case this project's own corpus (testdata/boards/
+// medium.kicad_pcb's 0.45mm-size vias, common on any dense/HDI-style real
+// board) actually exercises with the frontend's own default zone settings
+// (thermal_bridge_width 0.4mm): a circular via too small for the
+// configured spoke count/width to fit around without overlapping. Before
+// this fallback existed, Fill (and therefore CreateZone, one layer up)
+// failed outright for the WHOLE zone the instant it touched one such via --
+// not just excluded that one via less precisely -- verified directly with
+// a real session.CreateZone call against medium.kicad_pcb before this fix.
+// Must degrade exactly like the non-circular-shape case above: a plain
+// clearance ring, a named warning, never an error.
+func TestFillThermalTooSmallForSpokesFallsBackWithWarning(t *testing.T) {
+	res, err := Fill(Input{
+		Outline: rectOutline(0, 0, 20, 20),
+		Obstacles: []Obstacle{{
+			// A real via radius (0.45mm size / 2 = 0.225) from
+			// medium.kicad_pcb, too small for 4 spokes of the frontend's
+			// own default 0.4mm thermal_bridge_width to fit around without
+			// overlapping (verified: this exact combination NACK'd
+			// invalid_params via a real WS session before this fix).
+			Name: "small via", Shape: ShapeCircle, Center: Point{10, 10}, Radius: 0.225,
+			Connection: ConnectThermal, Clearance: 0.2,
+		}},
+		Thermal: ThermalStyle{SpokeCount: 4, SpokeWidth: 0.4, SpokeAngleDeg: 45},
+	})
+	if err != nil {
+		t.Fatalf("Fill: %v, want no error (must degrade, not fail the whole zone)", err)
+	}
+	if len(res.Regions) != 1 {
+		t.Fatalf("Regions = %d, want 1", len(res.Regions))
+	}
+	if len(res.Regions[0].Holes) != 1 {
+		t.Fatalf("Holes = %d, want 1 (spoke-less fallback, same shape as the non-circular fallback)", len(res.Regions[0].Holes))
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "small via") {
+		t.Fatalf("expected a fallback warning naming the obstacle, got %v", res.Warnings)
+	}
+}
+
 func TestFillRejectsDegenerateOutline(t *testing.T) {
 	_, err := Fill(Input{Outline: Ring{{0, 0}, {1, 1}}})
 	if err == nil {

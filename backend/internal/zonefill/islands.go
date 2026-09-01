@@ -55,24 +55,48 @@ func splitIntoRegions(outer Ring, holes []Ring, minArea, resolution float64) ([]
 		rows = int(math.Ceil(h/resolution)) + 1
 	}
 
+	// Two passes rather than one combined "for each cell, for each hole"
+	// loop: an earlier version tested every hole against every cell in the
+	// WHOLE grid, which is correct but was verified (via real CPU
+	// profiling against testdata/boards/medium.kicad_pcb's own ~2,500
+	// same-layer via/segment obstacles) to cost several real seconds --
+	// cols*rows*holes point-in-polygon tests, when the overwhelming
+	// majority of (cell, hole) pairs are nowhere near each other (a via's
+	// clearance-circle hole only ever affects a handful of cells around
+	// its own small bounding box, not the whole board). Restricting each
+	// hole's exclusion pass to its own local bounding box in raster-cell
+	// coordinates turns this into cols*rows (outer containment, cheap: a
+	// handful of vertices) plus Σ(hole's own cell count × hole's own
+	// vertex count) (exclusion) -- proportional to how much area holes
+	// actually occupy, not to the whole grid times every hole.
 	filled := make([]bool, cols*rows)
 	for row := 0; row < rows; row++ {
 		y := minB.Y + (float64(row)+0.5)*resolution
 		for col := 0; col < cols; col++ {
 			x := minB.X + (float64(col)+0.5)*resolution
 			pt := Point{X: x, Y: y}
-			if !outer.strictlyInside(pt) && !outer.onBoundary(pt) {
-				continue
-			}
-			excluded := false
-			for _, hole := range holes {
-				if hole.strictlyInside(pt) {
-					excluded = true
-					break
-				}
-			}
-			if !excluded {
+			if outer.strictlyInside(pt) || outer.onBoundary(pt) {
 				filled[row*cols+col] = true
+			}
+		}
+	}
+	for _, hole := range holes {
+		hMinB, hMaxB := hole.Bounds()
+		colStart := clampInt(int(math.Floor((hMinB.X-minB.X)/resolution)), 0, cols-1)
+		colEnd := clampInt(int(math.Ceil((hMaxB.X-minB.X)/resolution)), 0, cols-1)
+		rowStart := clampInt(int(math.Floor((hMinB.Y-minB.Y)/resolution)), 0, rows-1)
+		rowEnd := clampInt(int(math.Ceil((hMaxB.Y-minB.Y)/resolution)), 0, rows-1)
+		for row := rowStart; row <= rowEnd; row++ {
+			y := minB.Y + (float64(row)+0.5)*resolution
+			base := row * cols
+			for col := colStart; col <= colEnd; col++ {
+				if !filled[base+col] {
+					continue // already outside outer or excluded by an earlier hole
+				}
+				x := minB.X + (float64(col)+0.5)*resolution
+				if hole.strictlyInside(Point{X: x, Y: y}) {
+					filled[base+col] = false
+				}
 			}
 		}
 	}
@@ -110,6 +134,20 @@ func splitIntoRegions(outer Ring, holes []Ring, minArea, resolution float64) ([]
 		})
 	}
 	return regions, dropped
+}
+
+// clampInt restricts v to [lo, hi] -- used to keep a hole's own raster-cell
+// bounding box (splitIntoRegions) inside the grid it's a local restriction
+// of, since a hole can legitimately extend beyond the outer boundary's own
+// bounding box (e.g. a via straddling the outline's edge).
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // defaultRasterResolution picks a grid cell size fine enough to resolve
