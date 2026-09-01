@@ -18,6 +18,23 @@ frontend/.env.local
 frontend/.env.*.local
 !frontend/.env.example
 
+# backend test corpus: kept on disk, not committed. large.kicad_pcb (54MB)
+# was already tripping GitHub's per-file size warning, and this corpus is
+# growing (Track 0, docs/architecture.md Part VIII step 1) past what a git
+# repo should carry. Provenance/licensing manifests (SOURCES.md, README.md,
+# SHA256SUMS) stay tracked -- only the actual sample files are ignored. See
+# each directory's own SOURCES.md for where to re-download a given file.
+backend/testdata/boards/*.kicad_pcb
+backend/testdata/schematics/*.kicad_sch
+backend/testdata/imports/easyeda/pcb/*
+backend/testdata/imports/easyeda/schematic/*
+backend/testdata/imports/altium/pcb/*
+backend/testdata/imports/altium/schematic/*
+!backend/testdata/imports/easyeda/pcb/SOURCES.md
+!backend/testdata/imports/easyeda/schematic/SOURCES.md
+!backend/testdata/imports/altium/pcb/SOURCES.md
+!backend/testdata/imports/altium/schematic/SOURCES.md
+
 # scratch / temporary files (see CLAUDE.md's Layout section)
 /tmp/
 
