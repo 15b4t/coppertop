@@ -14,6 +14,7 @@ import (
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
 	"github.com/15b4t/pcb_design_ai/backend/internal/batch"
+	"github.com/15b4t/pcb_design_ai/backend/internal/convert"
 )
 
 const (
@@ -102,6 +103,21 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 		return nil
 	}
 	return batch.NewSandbox(builds, workDir, batchPoolSize, batchTimeout, batchMemoryLimitKB)
+}
+
+// newConvertSandbox mirrors newBatchSandbox's own graceful-degradation
+// stance: cross-platform import (MVP v2 Pillar 2) needs pcbnew's Python
+// PCB_IO_MGR, verified present only in the kicad/kicad:9.0 Docker image,
+// not the locally installed bare kicad-cli 7.0.11 (internal/convert's own
+// doc comment) -- so this is Docker-only, and returns nil (import endpoint
+// reports unavailable, same shape as batch tooling's own nil-sandbox path)
+// when Docker or the image isn't present, rather than failing startup.
+func newConvertSandbox(workDir string) *convert.Sandbox {
+	if !dockerKiCad9Available() {
+		log.Printf("docker / kicad/kicad:9.0 image not available; cross-platform import will report unavailable")
+		return nil
+	}
+	return convert.NewSandbox("kicad/kicad:9.0", workDir, batchPoolSize, batchTimeout, batchMemoryLimitKB)
 }
 
 // kicad10CLIPath looks for the real KiCad 10 kicad-cli this dev
