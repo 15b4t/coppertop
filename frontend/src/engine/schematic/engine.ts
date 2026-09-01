@@ -182,6 +182,20 @@ export class SchematicViewerEngine {
   }
 
   private async handleSchematicLoad(payload: SchematicLoadPayload): Promise<void> {
+    // Same gate load() applies above -- missing here until this fix, and a
+    // real, reachable race: the live WS session's first SCHEMATIC_LOAD
+    // message can arrive before PixiJS's async app.init() resolves,
+    // especially when the schematic was created moments earlier server-side
+    // (no symbol-lib/DB round trip left to do) so the message beats a
+    // browser canvas/WebGL init that always takes some real time. Without
+    // this, rebakeInternal()'s first-load fitToView() throws on
+    // this.app.screen being undefined -- found via real browser
+    // verification of the new "create blank project + blank schematic,
+    // then open the live schematic directly" dashboard flow, which made
+    // this previously-rare timing race fire on every single click instead
+    // of only occasionally.
+    const ok = await this.ready;
+    if (!ok || this.destroyed) return;
     this.docVersion = payload.doc_version;
     this.schematic = payload.schematic;
     this.events.emit("docVersionChanged", this.docVersion);

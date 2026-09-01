@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   createBlankProject,
+  createBlankSchematic,
   deleteProject,
   duplicateProject,
   listProjects,
@@ -132,6 +133,38 @@ export function ProjectDashboard({
     }
   };
 
+  /**
+   * Schematic-first project creation. Every project still has a real
+   * (blank) PCB from the moment it's created (createBlankProject's own doc
+   * comment) -- PCBEditor.tsx has no empty-board state and nothing here
+   * changes that invariant. What changes is the starting *view*: this
+   * creates the blank PCB and a blank schematic together, then lands the
+   * user on the schematic, so starting a design the way
+   * docs/plan/phase_03.md's S3-1 actually describes ("draws a schematic...
+   * syncs it to a new PCB") doesn't require the PCB-first detour the
+   * dashboard previously forced (create a blank project, then separately
+   * discover the blank-schematic button inside the schematic viewer).
+   */
+  const handleCreateBlankSchematicFirst = async () => {
+    setBlankError(null);
+    setCreatingBlank(true);
+    try {
+      const result = await createBlankProject(blankName);
+      await createBlankSchematic(result.id);
+      setShowBlankForm(false);
+      setBlankName("");
+      onOpenSchematic(result);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setBlankError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingBlank(false);
+    }
+  };
+
   const withBusy = async (id: string, action: () => Promise<void>) => {
     setBusyId(id);
     setError(null);
@@ -243,7 +276,7 @@ export function ProjectDashboard({
                 Import existing design
               </Button>
               <Button variant="solid" size="lg" onClick={() => setShowBlankForm((v) => !v)}>
-                New blank project
+                New project
               </Button>
             </div>
           </div>
@@ -265,7 +298,16 @@ export function ProjectDashboard({
                 className="w-56 border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
               />
               <Button type="submit" variant="solid" size="md" disabled={creatingBlank}>
-                {creatingBlank ? "Creating..." : "Create"}
+                {creatingBlank ? "Creating..." : "Start with PCB"}
+              </Button>
+              <Button
+                type="button"
+                size="md"
+                disabled={creatingBlank}
+                onClick={() => void handleCreateBlankSchematicFirst()}
+                title="Also creates a blank PCB (every project has one) -- opens the schematic view first"
+              >
+                {creatingBlank ? "Creating..." : "Start with schematic"}
               </Button>
               <button
                 type="button"
