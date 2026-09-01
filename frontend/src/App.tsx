@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { isAuthed, type UploadResponse } from "./ui/api";
+import { isAuthed, runDRC, runERC, runNetlist, saveProject, saveSchematic, UnauthorizedError, type UploadResponse } from "./ui/api";
 import { AuthScreen } from "./ui/auth/AuthScreen";
 import { CommandPalette, type Command } from "./ui/CommandPalette";
+import type { PCBViewerEngine } from "./engine/engine";
+import type { SchematicViewerEngine } from "./engine/schematic/engine";
 import { ImportScreen } from "./ui/ImportScreen";
 import { IconButton, ToastHost } from "./ui/kit";
 import { ManufacturingScreen } from "./ui/ManufacturingScreen";
@@ -10,6 +12,7 @@ import { ProjectDashboard } from "./ui/ProjectDashboard";
 import { SchematicViewer } from "./ui/SchematicViewer";
 import { SettingsScreen } from "./ui/SettingsScreen";
 import { useTheme } from "./ui/theme";
+import { showToast } from "./ui/toast";
 
 type EditorOrigin = "editor" | "schematic";
 
@@ -50,6 +53,22 @@ function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  // Only for the Command Palette's Undo/Redo -- Save/DRC/ERC/netlist below
+  // call the existing stateless api.ts functions directly (they only need
+  // a project id), so lifting the engine wasn't needed for those. Set via
+  // PCBEditor/SchematicViewer's onEngineReady, mirroring how Toolbar.tsx
+  // already receives the same engine as a plain prop.
+  const [pcbEngine, setPcbEngine] = useState<PCBViewerEngine | null>(null);
+  const [schEngine, setSchEngine] = useState<SchematicViewerEngine | null>(null);
+
+  const handleApiError = (err: unknown) => {
+    if (err instanceof UnauthorizedError) {
+      setView({ name: "auth" });
+      return;
+    }
+    showToast(err instanceof Error ? err.message : String(err));
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -86,24 +105,105 @@ function App() {
   if (view.name === "editor" || view.name === "schematic") {
     const project = view.project;
     if (view.name === "editor") {
-      commands.push({
-        id: "go-schematic",
-        label: "Open schematic",
-        group: "Navigate",
-        implemented: true,
-        run: () => setView({ name: "schematic", project }),
-      });
+      commands.push(
+        {
+          id: "go-schematic",
+          label: "Open schematic",
+          group: "Navigate",
+          implemented: true,
+          run: () => setView({ name: "schematic", project }),
+        },
+        {
+          id: "save",
+          label: "Save",
+          group: "Editor",
+          implemented: true,
+          run: () =>
+            void (async () => {
+              try {
+                const result = await saveProject(project.id);
+                showToast(`Saved as revision ${result.revision}`);
+              } catch (err) {
+                handleApiError(err);
+              }
+            })(),
+        },
+        { id: "undo", label: "Undo", group: "Editor", implemented: true, run: () => pcbEngine?.undo() },
+        { id: "redo", label: "Redo", group: "Editor", implemented: true, run: () => pcbEngine?.redo() },
+        {
+          id: "run-drc",
+          label: "Run DRC",
+          group: "Editor",
+          implemented: true,
+          run: () =>
+            void (async () => {
+              try {
+                const result = await runDRC(project.id);
+                showToast(`DRC: ${result.violations.length} violation(s), ${result.unconnected_items.length} unconnected`);
+              } catch (err) {
+                handleApiError(err);
+              }
+            })(),
+        },
+      );
     } else {
-      commands.push({
-        id: "go-pcb",
-        label: "Open PCB",
-        group: "Navigate",
-        implemented: true,
-        run: () => setView({ name: "editor", project }),
-      });
-    }
-    for (const label of ["Save", "Undo", "Redo", "Run DRC", "Generate netlist"]) {
-      commands.push({ id: `stub-${label}`, label, group: "Editor", implemented: false, run: () => {} });
+      commands.push(
+        {
+          id: "go-pcb",
+          label: "Open PCB",
+          group: "Navigate",
+          implemented: true,
+          run: () => setView({ name: "editor", project }),
+        },
+        {
+          id: "save",
+          label: "Save",
+          group: "Editor",
+          implemented: true,
+          run: () =>
+            void (async () => {
+              try {
+                await saveSchematic(project.id);
+                showToast("Schematic saved");
+              } catch (err) {
+                handleApiError(err);
+              }
+            })(),
+        },
+        { id: "undo", label: "Undo", group: "Editor", implemented: true, run: () => schEngine?.undo() },
+        { id: "redo", label: "Redo", group: "Editor", implemented: true, run: () => schEngine?.redo() },
+        {
+          id: "run-erc",
+          label: "Run ERC",
+          group: "Editor",
+          implemented: true,
+          run: () =>
+            void (async () => {
+              try {
+                const result = await runERC(project.id);
+                const total = result.sheets.reduce((n, s) => n + s.violations.length, 0);
+                showToast(`ERC: ${total} violation(s)`);
+              } catch (err) {
+                handleApiError(err);
+              }
+            })(),
+        },
+        {
+          id: "generate-netlist",
+          label: "Generate netlist",
+          group: "Editor",
+          implemented: true,
+          run: () =>
+            void (async () => {
+              try {
+                const result = await runNetlist(project.id);
+                showToast(`Netlist: ${result.components.length} component(s), ${result.nets.length} net(s)`);
+              } catch (err) {
+                handleApiError(err);
+              }
+            })(),
+        },
+      );
     }
   }
 
@@ -136,6 +236,7 @@ function App() {
           onOpenManufacturing={() => setView({ name: "manufacturing", project: view.project, from: "editor" })}
           onOpenSettings={() => setView({ name: "settings", project: view.project, from: "editor" })}
           onOpenPalette={() => setPaletteOpen(true)}
+          onEngineReady={setPcbEngine}
         />
         {palette}
         <ToastHost />
@@ -154,6 +255,7 @@ function App() {
           onOpenSettings={() => setView({ name: "settings", project: view.project, from: "schematic" })}
           onOpenPalette={() => setPaletteOpen(true)}
           onUnauthorized={() => setView({ name: "auth" })}
+          onEngineReady={setSchEngine}
         />
         {palette}
         <ToastHost />

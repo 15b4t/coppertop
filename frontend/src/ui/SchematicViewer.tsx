@@ -24,6 +24,9 @@ export interface SchematicViewerProps {
   onOpenSettings: () => void;
   onOpenPalette: () => void;
   onUnauthorized: () => void;
+  /** Lets App.tsx's Command Palette drive Undo/Redo without lifting the
+   * whole engine lifecycle up -- mirrors PCBEditorProps.onEngineReady. */
+  onEngineReady?: (engine: SchematicViewerEngine | null) => void;
 }
 
 /**
@@ -59,6 +62,7 @@ export function SchematicViewer({
   onOpenSettings,
   onOpenPalette,
   onUnauthorized,
+  onEngineReady,
 }: SchematicViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<SchematicViewerEngine | null>(null);
@@ -101,6 +105,7 @@ export function SchematicViewer({
             return;
           }
           setEngine(e);
+          onEngineReady?.(e);
           e.connect(schWsURL(project.id));
         }
       } catch (err) {
@@ -114,10 +119,13 @@ export function SchematicViewer({
 
     return () => {
       cancelled = true;
-      if (engineRef) engineRef.destroy();
+      if (engineRef) {
+        engineRef.destroy();
+        onEngineReady?.(null);
+      }
       if (canvasEl && container) container.removeChild(canvasEl);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onUnauthorized is a stable callback from App.tsx
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onUnauthorized/onEngineReady are stable callbacks from App.tsx
   }, [project.id, reloadNonce]);
 
   const handleUpload = async (file: File) => {

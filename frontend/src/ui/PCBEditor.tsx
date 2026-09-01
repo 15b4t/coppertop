@@ -25,6 +25,11 @@ export interface PCBEditorProps {
   onOpenManufacturing: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
+  /** Lets App.tsx's Command Palette drive Undo/Redo without lifting the
+   * whole engine lifecycle up -- App only ever calls engine?.undo()/redo()
+   * on the value handed back here, mirroring what Toolbar already does
+   * with its own local `engine` prop. */
+  onEngineReady?: (engine: PCBViewerEngine | null) => void;
 }
 
 // React owns the DOM shell; the engine owns the canvas. They communicate
@@ -56,6 +61,7 @@ export function PCBEditor({
   onOpenManufacturing,
   onOpenSettings,
   onOpenPalette,
+  onEngineReady,
 }: PCBEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
@@ -71,13 +77,16 @@ export function PCBEditor({
     const e = new PCBViewerEngine(canvas);
     e.connect(wsURL(project.id));
     setEngine(e);
+    onEngineReady?.(e);
 
     return () => {
       e.destroy();
       setEngine(null);
+      onEngineReady?.(null);
       container.removeChild(canvas);
     };
-  }, [project.id]);
+    // onEngineReady is App.tsx's setPcbEngine, a stable useState setter.
+  }, [project.id, onEngineReady]);
 
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
