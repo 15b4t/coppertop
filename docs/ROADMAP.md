@@ -86,10 +86,34 @@ KiCad's own implementation, see `docs/plan/phase_04.md`'s D-2), 3D/mechanical fi
 multi-EDA import **(see "Work built outside the documented phase sequence" above — PCB import from
 EasyEDA now contradicts this line)**, real-time collaborative editing, team accounts.
 
-**Beyond this arc**, unchanged from Phase 1's original single-file roadmap appendix and not
-re-planned here: a canonical, database-backed engineering graph (was "Phase 3" in the original
-single-document roadmap, now pushed later since Phases 2-5 above consumed that numbering), and an
-AI control-plane/orchestration layer on top of it. Revisit numbering once Phases 2-5 are underway.
+## Beyond this arc: the overlay/AI-substrate design (`docs/architecture.md`)
+
+This section used to say only: "a canonical, database-backed engineering graph... and an AI
+control-plane/orchestration layer on top of it. Revisit numbering once Phases 2-5 are underway." That
+was a placeholder from Phase 1's original single-file roadmap, vague enough that it's not clear it
+even describes the same thing as what's below — **flagged here rather than silently treated as the
+same design**: `docs/architecture.md` Parts II-X is a real, detailed design (a base+overlay data
+model replacing `session_commands`' total order, AI agents as branch writers over that overlay, and
+an evidence-gated CRDT swap for real-time collaboration), written and reviewed since that placeholder
+was drafted. **Owner: Product/Architecture — confirm whether this replaces the old "engineering
+graph" framing outright, or whether that was actually a separate, still-intended piece of scope**;
+this document does not resolve that unilaterally.
+
+What is settled, per `docs/architecture.md` Part VIII, is the build order for the design as drafted:
+
+| Step | What | Depends on | Status |
+| --- | --- | --- | --- |
+| 1 | **Corpus expansion** — a few hundred real KiCad boards and EasyEDA projects, in CI | — | Not started. The single highest-leverage item outstanding across the whole project (`docs/architecture.md` Part I §1.5, Part XI) — every "verified against real data" claim in this codebase rests on 3 boards. |
+| 2 | **Formatting-determinism spike** (`docs/architecture.md` Part IX) — validates or kills the design's one load-bearing assumption (generated whitespace is a pure function of converged state) in about a day | 1 | Not started. |
+| 3 | **Overlay refactor** — `session_commands`'s total order generalized to base+overlay, no user-visible change | 2 (pass) | Not started. |
+| 4 | **AI as branch writer** — agent proposals as a second overlay, verified by real DRC, reviewed as a diff | 3 | Not started. |
+| 5 | **CRDT swap** for real-time collaboration | 4, **and evidence that single-writer is blocking real adoption — not a date** | Not started. Gated on evidence, same discipline as this document's own risk-retirement sequencing for Phases 2-5. |
+
+**Not yet given a phase number**, deliberately — assigning one is a real product/sequencing decision
+this document shouldn't make unilaterally, the same reasoning `docs/plan/phase_03.md`'s OQ-2 flagged
+for a different, smaller-scope decision that got made without going through this process. **What is
+observable without a decision either way**: steps 1 and 2 above have no dependency on Phase 4 or
+Phase 5 and could start in parallel with either — see "Sequencing rationale" below.
 
 ## Arc-wide risks and open questions
 
@@ -100,6 +124,7 @@ Not specific to one phase — cross-cutting, and easy to lose track of inside a 
 | RK-6 | **Scope creep from "as close to KiCad as we can."** Unfalsifiable by construction; it will absorb whatever time exists. | Every phase document's own success criteria are the definition of done for that phase. KiCad parity is a tiebreaker between two designs, never a requirement on its own — if a requirement can only be justified by "KiCad has it," that's a reason to question the requirement, not a reason to build it. | Ongoing discipline, not a one-time decision. |
 | RK-7 | **Positioning conflict with a future data flywheel.** "Your file is yours" (`docs/ROADMAP.md`'s Positioning) is the moat; training on user designs pulls against it. | A data-usage policy decided quietly, after the ownership promise is already public, is the kind of reversal that damages trust disproportionately to its actual scope. | **Open. Decide the data policy before the ownership promise is made publicly**, not after. Owner: Product. |
 | OQ-8 | Does the pricing/business model assume conversion of existing KiCad users, who are self-selected for having chosen a free tool? If so, what is actually being sold beyond convenience? | Business viability, not engineering — but it should inform which phase's usability gates (S3-5, S4-2) get the most scrutiny, since "convenience" is exactly what those gates measure. | **Open.** Owner: Product. |
+| RK-8 | **The real-file corpus is three boards** (`small`/`medium`/`large`), and nearly every "verified against real data" claim across every phase document rests on them. Real user boards will not resemble these three, and several disclosed gaps are justified only by "absent from both corpus boards." | The overlay/AI-substrate design (`docs/architecture.md` Part VIII step 1) is explicitly gated on fixing this first, but the exposure isn't limited to that design — any phase's "verified" claim is only as strong as this corpus. | **Open, and the cheapest top risk in the system to fix** (`docs/architecture.md` Part I §1.5, Part XI). Not started. |
 
 ## Sequencing rationale (why 2 → 3 → 4 → 5, not some other order)
 
@@ -117,3 +142,10 @@ Not specific to one phase — cross-cutting, and easy to lose track of inside a 
   an isolated, polished routing feature bolted onto an incomplete workflow. This was a close call —
   see `docs/plan/phase_04.md`'s risk notes for the alternative ordering and what would flip it.
 - **Phase 5 last**: manufacturing output is only meaningful once a board can actually be finished.
+- **The overlay/AI-substrate design's early steps don't wait for Phase 4/5.** Corpus expansion and
+  the formatting-determinism spike (`docs/architecture.md` Part VIII, steps 1-2) touch
+  `internal/kicad`'s serializer and the existing `session_commands` log, not tier-2 routing or
+  manufacturing export — there is no dependency forcing them to wait behind Phases 4-5, unlike the
+  strict 2→3→4→5 chain above. Whether to actually run them in parallel is a resourcing decision, not
+  an architectural constraint; recorded here so "wait until Phase 5 is done" isn't assumed by default
+  when it doesn't have to be.
