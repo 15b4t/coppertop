@@ -274,7 +274,7 @@ function App() {
       );
     return (
       <>
-        <ManufacturingScreen onExit={back} theme={theme} onToggleTheme={toggleTheme} />
+        <ManufacturingScreen project={view.project} onExit={back} theme={theme} onToggleTheme={toggleTheme} />
         {palette}
         <ToastHost />
       </>

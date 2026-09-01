@@ -324,6 +324,35 @@ export async function downloadRevision(projectId: string, revision: number): Pro
   }
 }
 
+/** Downloads a .zip of every file a real kicad-cli Gerber/drill export
+ * produces (backend/cmd/server/manufacturing_export.go), same
+ * blob-URL-via-fetch pattern as downloadRevision -- these endpoints only
+ * accept a bearer Authorization header too. */
+async function downloadZip(url: string, filename: string): Promise<void> {
+  const resp = await authedFetch(url);
+  await throwIfNotOk(resp, "export");
+  const blob = await resp.blob();
+  const objectURL = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = objectURL;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(objectURL);
+  }
+}
+
+export async function downloadGerbers(projectId: string): Promise<void> {
+  await downloadZip(`/api/projects/${projectId}/export/gerbers`, "gerbers.zip");
+}
+
+export async function downloadDrill(projectId: string): Promise<void> {
+  await downloadZip(`/api/projects/${projectId}/export/drill`, "drill.zip");
+}
+
 // --- Footprint library (backend/cmd/server/footprints.go) ------------
 
 export interface FootprintSearchResult {
