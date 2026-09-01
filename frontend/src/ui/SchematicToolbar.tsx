@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SchematicViewerEngine } from "../engine/schematic/engine";
 import { saveSchematic } from "./api";
 import { FlipIcon, RedoIcon, RotateCcwIcon, RotateCwIcon, SaveIcon, UndoIcon, ZoomFitIcon } from "./icons";
+import { Button, Divider, IconButton, Tag } from "./kit";
 
 export interface SchematicToolbarProps {
   engine: SchematicViewerEngine | null;
@@ -11,32 +12,6 @@ export interface SchematicToolbarProps {
    * SyncPcbPanel's "Update PCB from Schematic" lives (see
    * SchematicViewerProps.onOpenPCB's own doc comment). */
   onOpenPCB: () => void;
-}
-
-interface ToolbarButtonProps {
-  title: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}
-
-function ToolbarButton({ title, disabled, onClick, children }: ToolbarButtonProps) {
-  return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:pointer-events-none disabled:opacity-30"
-    >
-      {children}
-    </button>
-  );
-}
-
-function ToolbarDivider() {
-  return <div className="mx-1 h-5 w-px bg-neutral-800" />;
 }
 
 /** Mirrors ../ui/Toolbar.tsx exactly (undo/redo/rotate/mirror/zoom/save),
@@ -73,64 +48,49 @@ export function SchematicToolbar({ engine, projectId, onExit, onOpenPCB }: Schem
   const hasSelection = selection.length > 0;
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-1 border-b border-neutral-800 bg-neutral-900 px-2">
-      <button
-        type="button"
-        title="Back to projects"
-        onClick={onExit}
-        className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-      >
+    <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-app-line bg-app-toolbar px-2">
+      <Button size="sm" title="Back to projects" onClick={onExit}>
         ← Projects
-      </button>
-      <button
-        type="button"
-        title="Open this project's PCB (Update PCB from Schematic lives there)"
-        onClick={onOpenPCB}
-        className="rounded px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-      >
+      </Button>
+      <Button size="sm" title="Open this project's PCB (Update PCB from Schematic lives there)" onClick={onOpenPCB}>
         PCB
-      </button>
+      </Button>
 
-      <ToolbarDivider />
+      <Divider />
 
-      <ToolbarButton title="Undo (Ctrl+Z)" disabled={!engine || !writeAccess} onClick={() => engine?.undo()}>
-        <UndoIcon />
-      </ToolbarButton>
-      <ToolbarButton title="Redo (Ctrl+Shift+Z)" disabled={!engine || !writeAccess} onClick={() => engine?.redo()}>
-        <RedoIcon />
-      </ToolbarButton>
+      <IconButton title="Undo (Ctrl+Z)" disabled={!engine || !writeAccess} onClick={() => engine?.undo()}>
+        <UndoIcon width={13} height={13} />
+      </IconButton>
+      <IconButton title="Redo (Ctrl+Shift+Z)" disabled={!engine || !writeAccess} onClick={() => engine?.redo()}>
+        <RedoIcon width={13} height={13} />
+      </IconButton>
 
-      <ToolbarDivider />
+      <Divider />
 
-      <ToolbarButton title="Rotate (R)" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.rotateSelected(90)}>
-        <RotateCcwIcon />
-      </ToolbarButton>
-      <ToolbarButton title="Rotate opposite way" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.rotateSelected(-90)}>
-        <RotateCwIcon />
-      </ToolbarButton>
-      <ToolbarButton title="Mirror horizontal (Y)" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.mirrorSelected("y")}>
-        <FlipIcon />
-      </ToolbarButton>
+      <IconButton title="Rotate (R)" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.rotateSelected(90)}>
+        <RotateCcwIcon width={13} height={13} />
+      </IconButton>
+      <IconButton title="Rotate opposite way" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.rotateSelected(-90)}>
+        <RotateCwIcon width={13} height={13} />
+      </IconButton>
+      <IconButton title="Mirror horizontal (Y)" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.mirrorSelected("y")}>
+        <FlipIcon width={13} height={13} />
+      </IconButton>
 
-      <ToolbarDivider />
+      <Divider />
 
-      <ToolbarButton title="Zoom to fit" disabled={!engine} onClick={() => engine?.fitToView()}>
-        <ZoomFitIcon />
-      </ToolbarButton>
+      <IconButton title="Zoom to fit" disabled={!engine} onClick={() => engine?.fitToView()}>
+        <ZoomFitIcon width={13} height={13} />
+      </IconButton>
 
       <div className="flex-1" />
 
-      {!writeAccess && <span className="rounded bg-yellow-900/40 px-2 py-0.5 text-xs text-yellow-300">Read-only</span>}
-      {saveStatus && <span className="text-xs text-neutral-500">{saveStatus}</span>}
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={saving || !writeAccess}
-        className="flex items-center gap-1.5 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
-      >
-        <SaveIcon width={14} height={14} />
+      {!writeAccess && <Tag tone="warn">Read-only</Tag>}
+      {saveStatus && <span className="font-mono text-[10.5px] text-app-faint">{saveStatus}</span>}
+      <Button variant="solid" size="sm" onClick={() => void handleSave()} disabled={saving || !writeAccess}>
+        <SaveIcon width={13} height={13} />
         Save
-      </button>
+      </Button>
     </header>
   );
 }

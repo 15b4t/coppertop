@@ -1,5 +1,5 @@
 import type { SchematicViewerEngine } from "../engine/schematic/engine";
-import { SchInspectorPanel } from "./panels/SchInspectorPanel";
+import { SidebarTabs } from "./kit";
 import { SchNetlistErcPanel } from "./panels/SchNetlistErcPanel";
 import { SchWirePanel } from "./panels/SchWirePanel";
 import { SymbolPanel } from "./panels/SymbolPanel";
@@ -9,17 +9,29 @@ export interface SchematicSidebarProps {
   projectId: string;
 }
 
-/** Schematic-side counterpart of Sidebar.tsx: selection inspector, then the
- * object-lifecycle tools (draw wire/junction/no-connect/label, place
- * symbol), then netlist/ERC (a plain-HTTP resource like NetClassPanel/
- * DrcPanel on the PCB side, not WS-session state -- hence projectId). */
+/** Schematic-side counterpart of Sidebar.tsx (tmp/design/
+ * ui_overhaul_plan.md §3): "Tools" groups the object-creation panels (draw
+ * wire/junction/no-connect/label, place symbol) the same way the PCB
+ * side's Tools tab groups routing/zone/footprint/graphic; "Netlist / ERC"
+ * gets its own tab, mirroring the PCB side's Rules/Sync split for
+ * cross-cutting, non-drawing actions. */
 export function SchematicSidebar({ engine, projectId }: SchematicSidebarProps) {
   return (
-    <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-900 text-neutral-100">
-      <SchInspectorPanel engine={engine} />
-      <SchWirePanel engine={engine} />
-      <SymbolPanel engine={engine} />
-      <SchNetlistErcPanel engine={engine} projectId={projectId} />
-    </aside>
+    <SidebarTabs
+      side="left"
+      tabs={[
+        {
+          id: "tools",
+          label: "Tools",
+          content: (
+            <>
+              <SchWirePanel engine={engine} />
+              <SymbolPanel engine={engine} />
+            </>
+          ),
+        },
+        { id: "netlist", label: "Netlist / ERC", content: <SchNetlistErcPanel engine={engine} projectId={projectId} /> },
+      ]}
+    />
   );
 }

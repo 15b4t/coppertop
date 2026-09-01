@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { SchematicViewerEngine } from "../engine/schematic/engine";
+import { SchematicRightSidebar } from "./SchematicRightSidebar";
 import { SchematicSidebar } from "./SchematicSidebar";
 import { SchematicToolbar } from "./SchematicToolbar";
 import { createBlankSchematic, getSchematic, schWsURL, uploadSchematic, UnauthorizedError, type UploadResponse } from "./api";
+import { Button } from "./kit";
 
 export interface SchematicViewerProps {
   /** The PCB project this schematic belongs to -- a schematic is a second,
@@ -142,17 +144,17 @@ export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: 
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col">
+    <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
       {hasSchematic ? (
         <SchematicToolbar engine={engine} projectId={project.id} onExit={onExit} onOpenPCB={onOpenPCB} />
       ) : (
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-neutral-950 px-4 text-neutral-100">
-          <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Schematic</h1>
+        <header className="flex h-9 shrink-0 items-center justify-between border-b border-app-line bg-app-toolbar px-3">
+          <span className="font-heading text-[10.5px] font-semibold tracking-[.16em] text-app-dim uppercase">Schematic</span>
           <div className="flex items-center gap-3">
-            <button type="button" onClick={onOpenPCB} className="text-xs text-neutral-500 hover:text-neutral-300">
+            <button type="button" onClick={onOpenPCB} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
               Open PCB
             </button>
-            <button type="button" onClick={onExit} className="text-xs text-neutral-500 hover:text-neutral-300">
+            <button type="button" onClick={onExit} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
               Back to projects
             </button>
           </div>
@@ -161,16 +163,16 @@ export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: 
 
       <div className="flex min-h-0 flex-1">
         {hasSchematic && <SchematicSidebar engine={engine} projectId={project.id} />}
-        <main ref={containerRef} className="relative flex-1 bg-neutral-950 text-neutral-100">
-          {hasSchematic && !engine && <p className="p-4 text-sm text-neutral-500">Connecting...</p>}
+        <main ref={containerRef} className="relative flex-1 bg-[#001023] text-app-text">
+          {hasSchematic && !engine && <p className="p-4 text-sm text-app-dim">Connecting...</p>}
 
-          {loadError && <p className="p-4 text-sm text-red-400">{loadError}</p>}
+          {loadError && <p className="p-4 text-sm text-err">{loadError}</p>}
 
           {hasSchematic === false && (
             <div className="flex h-full flex-col items-center justify-center gap-3">
-              <p className="text-sm text-neutral-400">This project has no schematic yet.</p>
+              <p className="text-sm text-app-dim">This project has no schematic yet.</p>
               <div className="flex items-center gap-3">
-                <label className="flex cursor-pointer items-center gap-2 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600">
+                <label className="inline-flex h-[31px] cursor-pointer items-center border border-app-accent bg-app-accent px-3.5 font-heading text-[13.5px] font-semibold text-app-panel">
                   {uploading ? "Working..." : "Upload a .kicad_sch file"}
                   <input
                     type="file"
@@ -183,22 +185,18 @@ export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: 
                     }}
                   />
                 </label>
-                <span className="text-xs text-neutral-500">or</span>
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => void handleCreateBlank()}
-                  className="rounded bg-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-100 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-50"
-                >
+                <span className="text-xs text-app-faint">or</span>
+                <Button size="lg" disabled={uploading} onClick={() => void handleCreateBlank()}>
                   {uploading ? "Working..." : "New blank schematic"}
-                </button>
+                </Button>
               </div>
-              {uploadError && <span className="text-xs text-red-400">{uploadError}</span>}
+              {uploadError && <span className="text-xs text-err">{uploadError}</span>}
             </div>
           )}
 
-          {hasSchematic === null && !loadError && <p className="p-4 text-sm text-neutral-500">Loading...</p>}
+          {hasSchematic === null && !loadError && <p className="p-4 text-sm text-app-dim">Loading...</p>}
         </main>
+        {hasSchematic && <SchematicRightSidebar engine={engine} />}
       </div>
     </div>
   );
