@@ -133,6 +133,8 @@ Violating any of these should fail review regardless of how well the code works.
   src/shared/            protocol types shared by both
 /docs
   ROADMAP.md                 multi-phase index; start here
+  architecture.md            whole-system synthesis (cross-phase; proposed overlay/AI design);
+                              phase docs below win on any disagreement about what's actually built
   architecture/phase_0N.md   mechanism per phase (delta docs from phase_02 onward)
   plan/phase_0N.md           goals/requirements/open-questions per phase (self-contained)
 /tmp/                        scratch/temporary files (gitignored). Use this for anything

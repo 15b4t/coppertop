@@ -36,6 +36,12 @@ Each phase has two documents:
 To understand phase N's full current architecture, read phase_01 through phase_N in order; each
 later document assumes everything before it.
 
+**`docs/architecture.md`** is a third document, at a different scope: a whole-system synthesis
+across phases, including the proposed overlay/AI-substrate design that doesn't belong to any single
+phase. It does not replace the per-phase documents above — where it disagrees with a phase document
+about what's actually built, the phase document is correct. Read it for the cross-cutting picture;
+read the phase pair above for the cited, per-mechanism detail.
+
 ## Phases
 
 | Phase | Name | Status | Plan | Architecture |
