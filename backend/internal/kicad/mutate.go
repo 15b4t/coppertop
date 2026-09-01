@@ -20,6 +20,13 @@ func formatNumber(f float64) string {
 	return s
 }
 
+// FormatNumber is formatNumber's exported form, for internal/kicad/overlayspike
+// (Track 1's formatting-determinism spike, tmp/planning/
+// architecture_and_ai_feature_build_checklist.md) to reuse this codebase's
+// one patched-number rule rather than inventing a second one from a
+// different package.
+func FormatNumber(f float64) string { return formatNumber(f) }
+
 // SetSingleValue sets the one-value child list named head (e.g. (width W),
 // (size S), (drill D)) on node to f, formatted KiCad's own way, returning
 // the previous raw text so an inverse can restore it exactly rather than

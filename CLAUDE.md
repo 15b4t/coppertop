@@ -45,8 +45,14 @@ reconstruction) was found and fixed 2026-09-01. **Disclosed gaps, not blocking**
 multi-file `project_revisions` manifest, R-LIB-3 (per-project local footprint library), layer stack
 configuration, curved board-level graphics (`gr_arc`/`gr_rect`/`gr_circle`), zone canvas
 hit-test/selection, and `CREATE_ZONE`'s fill not yet treating footprint pads as obstacles (mitigated
-by the DRC panel). See `docs/plan/phase_02.md`'s and `docs/architecture/phase_02.md`'s status lines
-for the fully cited version of all of the above.
+by the DRC panel). Also disclosed, found 2026-09-02 during the Track 1 overlay-formatting spike
+(`docs/spikes/track1_overlay_formatting_spike.md`): `NewVia`/`NewSegment`/`NewGraphic`/`NewText`/
+`NewZone` (`internal/kicad/create.go`) always emit the pre-8.0 single-line node shape, which reads as
+machine-authored on any real KiCad 8.0+-format board (the majority of the corpus) since those emit
+one field per line — a real, independently fixable content-generation gap, not a hard constraint (see
+the spike report for why `NewSegment`'s own R-DAT-3 rationale doesn't actually block a fix). See
+`docs/plan/phase_02.md`'s and `docs/architecture/phase_02.md`'s status lines for the fully cited
+version of all of the above.
 
 **Phase 3** (built 2026-08-30 through 2026-09-01 — a real schematic editor exists and is wired end
 to end; do not repeat the earlier mistake of assuming it's unstarted): a second, independent WS
