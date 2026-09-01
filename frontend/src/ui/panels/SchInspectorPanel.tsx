@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SchematicViewerEngine } from "../../engine/schematic/engine";
-import { PanelSection } from "./PanelSection";
+import { Button } from "../kit";
 
 export interface SchInspectorPanelProps {
   engine: SchematicViewerEngine | null;
@@ -8,12 +8,22 @@ export interface SchInspectorPanelProps {
 
 type Selected = NonNullable<ReturnType<SchematicViewerEngine["getSelectedInfo"]>>;
 
+const SELECTION_LABELS: Record<Selected["kind"], string> = {
+  symbol: "Symbol",
+  label: "Label",
+  wire: "Wire",
+  junction: "Junction",
+  no_connect: "No-connect",
+};
+
 /**
  * The selected schematic object's own properties -- mirrors
  * ../panels/InspectorPanel.tsx's exact pattern (uncontrolled inputs keyed
  * by uuid, onBlur commits via EDIT_OBJECT, a common Delete button) for the
  * schematic side's own object kinds (symbol/wire/junction/label/
- * no_connect).
+ * no_connect). Lives directly in the right sidebar's "Properties" tab
+ * (SchematicRightSidebar.tsx) -- no PanelSection wrapper, since the tab
+ * itself is the section label.
  */
 export function SchInspectorPanel({ engine }: SchInspectorPanelProps) {
   const [selected, setSelected] = useState<Selected | null>(null);
@@ -35,65 +45,66 @@ export function SchInspectorPanel({ engine }: SchInspectorPanelProps) {
 
   if (!selected) {
     return (
-      <PanelSection title="Selection">
-        <p className="text-xs text-neutral-500">Click an object to inspect it.</p>
-      </PanelSection>
+      <div className="p-3 text-[12.5px] leading-relaxed text-app-dim">
+        Nothing selected. Click an object on the canvas to inspect it.
+      </div>
     );
   }
 
   return (
-    <PanelSection title="Selection">
-      <div className="flex flex-col gap-2">
-        {selected.kind === "symbol" && (
-          <SymbolFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            reference={selected.symbol.reference}
-            value={selected.symbol.value}
-            footprint={selected.symbol.footprint ?? ""}
-            libId={selected.symbol.lib_id}
-            writeAccess={writeAccess}
-            onCommitReference={(reference) => engine?.editSelectedObject({ reference })}
-            onCommitValue={(value) => engine?.editSelectedObject({ value })}
-            onCommitFootprint={(footprint) => engine?.editSelectedObject({ footprint })}
-          />
-        )}
-        {selected.kind === "label" && (
-          <LabelFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            text={selected.text}
-            writeAccess={writeAccess}
-            onCommitText={(text) => engine?.editSelectedObject({ text })}
-          />
-        )}
-        {(selected.kind === "wire" || selected.kind === "junction" || selected.kind === "no_connect") && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-neutral-500">Type</dt>
-            <dd className="text-neutral-200">
-              {selected.kind === "wire" ? "Wire" : selected.kind === "junction" ? "Junction" : "No-connect"}
-            </dd>
-            <dt className="text-neutral-500">UUID</dt>
-            <dd className="truncate text-neutral-500" title={selected.uuid}>
-              {selected.uuid}
-            </dd>
-          </dl>
-        )}
-        <button
-          type="button"
-          disabled={!writeAccess}
-          onClick={() => engine?.deleteSelected()}
-          className="mt-1 self-start rounded bg-red-900/50 px-2 py-1 text-xs text-red-200 hover:bg-red-900/80 disabled:pointer-events-none disabled:opacity-30"
-        >
-          Delete (Del)
-        </button>
+    <div>
+      <div className="border-b border-app-line px-2.5 py-2.5">
+        <span className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-app-accent uppercase">
+          {SELECTION_LABELS[selected.kind]}
+        </span>
+        <div className="mt-0.5 truncate font-mono text-[10px] text-app-faint" title={selected.uuid}>
+          {selected.uuid}
+        </div>
       </div>
-    </PanelSection>
+      <div className="p-2.5">
+        <div className="flex flex-col gap-1">
+          {selected.kind === "symbol" && (
+            <SymbolFields
+              key={selected.uuid}
+              reference={selected.symbol.reference}
+              value={selected.symbol.value}
+              footprint={selected.symbol.footprint ?? ""}
+              libId={selected.symbol.lib_id}
+              writeAccess={writeAccess}
+              onCommitReference={(reference) => engine?.editSelectedObject({ reference })}
+              onCommitValue={(value) => engine?.editSelectedObject({ value })}
+              onCommitFootprint={(footprint) => engine?.editSelectedObject({ footprint })}
+            />
+          )}
+          {selected.kind === "label" && (
+            <LabelFields
+              key={selected.uuid}
+              text={selected.text}
+              writeAccess={writeAccess}
+              onCommitText={(text) => engine?.editSelectedObject({ text })}
+            />
+          )}
+        </div>
+        <Button variant="danger" size="sm" disabled={!writeAccess} onClick={() => engine?.deleteSelected()} className="mt-3">
+          Delete (Del)
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex h-6 items-center justify-between gap-2 border-b border-app-line-soft text-[11.5px]">
+      <span className="text-app-dim">{label}</span>
+      <span className="truncate font-mono text-app-text" title={value}>
+        {value}
+      </span>
+    </div>
   );
 }
 
 interface SymbolFieldsProps {
-  uuid: string;
   reference: string;
   value: string;
   footprint: string;
@@ -104,12 +115,11 @@ interface SymbolFieldsProps {
   onCommitFootprint: (footprint: string) => void;
 }
 
-// Uncontrolled (defaultValue, remounted via key={uuid}) -- same discipline
-// InspectorPanel.tsx's own SegmentFields documents: an external
-// docVersionChanged re-render must never clobber the user's in-progress
-// typing between remounts.
+// Uncontrolled (defaultValue, remounted via key={uuid} on the parent) --
+// same discipline InspectorPanel.tsx's own NumberFieldRow documents: an
+// external docVersionChanged re-render must never clobber the user's
+// in-progress typing between remounts.
 function SymbolFields({
-  uuid,
   reference,
   value,
   footprint,
@@ -121,15 +131,8 @@ function SymbolFields({
 }: SymbolFieldsProps) {
   return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Symbol</dt>
-        <dd className="text-neutral-200">{libId}</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
+      <Row label="Symbol" value={libId} />
+      <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
         Reference
         <input
           type="text"
@@ -138,10 +141,10 @@ function SymbolFields({
           onBlur={(e) => {
             if (e.target.value && e.target.value !== reference) onCommitReference(e.target.value);
           }}
-          className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
         />
       </label>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
+      <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
         Value
         <input
           type="text"
@@ -150,10 +153,10 @@ function SymbolFields({
           onBlur={(e) => {
             if (e.target.value !== value) onCommitValue(e.target.value);
           }}
-          className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
         />
       </label>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
+      <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
         Footprint
         <input
           type="text"
@@ -163,10 +166,10 @@ function SymbolFields({
           onBlur={(e) => {
             if (e.target.value !== footprint) onCommitFootprint(e.target.value);
           }}
-          className="w-40 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          className="w-40 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
         />
       </label>
-      <p className="text-[11px] text-neutral-500">
+      <p className="mt-2 text-[11px] text-app-faint">
         R (rotate), X/Y (mirror), drag to move. Set Footprint here to a hosted-library ID (search it in the PCB
         editor&rsquo;s own Footprint panel first) so Update PCB from Schematic can place it.
       </p>
@@ -175,35 +178,24 @@ function SymbolFields({
 }
 
 interface LabelFieldsProps {
-  uuid: string;
   text: string;
   writeAccess: boolean;
   onCommitText: (text: string) => void;
 }
 
-function LabelFields({ uuid, text, writeAccess, onCommitText }: LabelFieldsProps) {
+function LabelFields({ text, writeAccess, onCommitText }: LabelFieldsProps) {
   return (
-    <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Type</dt>
-        <dd className="text-neutral-200">Label</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Text
-        <input
-          type="text"
-          defaultValue={text}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            if (e.target.value && e.target.value !== text) onCommitText(e.target.value);
-          }}
-          className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
-    </>
+    <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
+      Text
+      <input
+        type="text"
+        defaultValue={text}
+        disabled={!writeAccess}
+        onBlur={(e) => {
+          if (e.target.value && e.target.value !== text) onCommitText(e.target.value);
+        }}
+        className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
+      />
+    </label>
   );
 }

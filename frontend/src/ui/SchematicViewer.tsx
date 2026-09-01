@@ -163,7 +163,11 @@ export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: 
 
       <div className="flex min-h-0 flex-1">
         {hasSchematic && <SchematicSidebar engine={engine} projectId={project.id} />}
-        <main ref={containerRef} className="relative flex-1 bg-[#001023] text-app-text">
+        {/* bg matches engine/schematic/theme.ts's fixed canvas background
+            (0xf5f4ef -- eeschema's light paper look, unlike the PCB side's
+            dark navy) -- a safety fill for any sliver uncovered before the
+            PixiJS canvas element is sized. */}
+        <main ref={containerRef} className="relative flex-1 bg-[#f5f4ef] text-app-text">
           {hasSchematic && !engine && <p className="p-4 text-sm text-app-dim">Connecting...</p>}
 
           {loadError && <p className="p-4 text-sm text-err">{loadError}</p>}

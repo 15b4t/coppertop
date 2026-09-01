@@ -48,14 +48,14 @@ export function SchWirePanel({ engine }: SchWirePanelProps) {
             disabled={disabled}
             title={t.hint}
             onClick={() => engine?.setToolMode(t.mode)}
-            className={`rounded px-2 py-1 text-left text-xs disabled:pointer-events-none disabled:opacity-30 ${
-              mode === t.mode ? "bg-blue-700 text-white" : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+            className={`cursor-pointer px-2 py-1 text-left text-xs disabled:pointer-events-none disabled:opacity-30 ${
+              mode === t.mode ? "bg-app-accent text-app-panel" : "border border-app-line bg-transparent text-app-text hover:bg-app-hover"
             }`}
           >
             {t.label}
           </button>
         ))}
-        {mode !== "select" && <p className="text-[11px] text-neutral-500">{TOOLS.find((t) => t.mode === mode)?.hint} — Esc to stop.</p>}
+        {mode !== "select" && <p className="text-[11px] text-app-faint">{TOOLS.find((t) => t.mode === mode)?.hint} — Esc to stop.</p>}
       </div>
     </PanelSection>
   );
