@@ -8,7 +8,7 @@ import {
   getNetClasses,
   type NetClassesResponse,
 } from "../api";
-import { PanelSection } from "./PanelSection";
+import { Button } from "../kit";
 
 export interface NetClassPanelProps {
   projectId: string;
@@ -23,7 +23,9 @@ export interface NetClassPanelProps {
  * of its own (see api.ts's own doc comment on this module). Every edit here
  * is immediately persisted; there is no local optimistic-then-rollback
  * state to manage, so this panel is a plain fetch-on-mount, refetch-after-
- * mutation component, independent of the engine entirely.
+ * mutation component, independent of the engine entirely. Lives directly
+ * in the sidebar's "Rules" tab (Sidebar.tsx) -- no PanelSection wrapper,
+ * since the tab itself is the section label.
  */
 export function NetClassPanel({ projectId }: NetClassPanelProps) {
   const [data, setData] = useState<NetClassesResponse | null>(null);
@@ -50,25 +52,28 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
   }
 
   return (
-    <PanelSection title="Net Classes & Design Rules" badge="Phase 2" defaultOpen={false}>
+    <div className="p-2.5">
+      <div className="mb-2 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+        Net classes & design rules
+      </div>
       <div className="flex flex-col gap-3">
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
-        {!data && !error && <p className="text-xs text-neutral-500">Loading…</p>}
+        {error && <p className="text-[11px] text-err">{error}</p>}
+        {!data && !error && <p className="text-xs text-app-faint">Loading…</p>}
 
         {data && !data.has_project_file && (
-          <p className="text-[11px] text-neutral-500">
+          <p className="text-[11px] text-app-faint">
             This project has no associated .kicad_pro yet -- add a net class below to create one.
           </p>
         )}
 
         {data?.classes.map((c) => (
-          <div key={c.name} className="flex flex-col gap-1 rounded bg-neutral-800/60 p-2">
+          <div key={c.name} className="flex flex-col gap-1 border border-app-line p-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-200">{c.name}</span>
+              <span className="text-xs font-semibold text-app-text">{c.name}</span>
               <button
                 type="button"
                 onClick={() => run(() => deleteNetClass(projectId, c.name))}
-                className="text-[11px] text-red-400 hover:text-red-300"
+                className="cursor-pointer text-[11px] text-err hover:opacity-80"
               >
                 Delete
               </button>
@@ -86,10 +91,10 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
             placeholder="New class name"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            className="flex-1 rounded bg-neutral-800 px-1.5 py-1 text-xs text-neutral-100"
+            className="flex-1 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
           />
-          <button
-            type="button"
+          <Button
+            size="sm"
             disabled={!newName.trim()}
             onClick={() => {
               run(() =>
@@ -102,24 +107,25 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
               );
               setNewName("");
             }}
-            className="rounded bg-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-30"
           >
             Add class
-          </button>
+          </Button>
         </div>
 
-        <hr className="border-neutral-800" />
+        <div className="h-px bg-app-line" />
 
-        <span className="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">Net assignment patterns</span>
+        <span className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+          Net assignment patterns
+        </span>
         {data?.patterns.map((p, i) => (
-          <div key={`${p.netclass}-${p.pattern}-${i}`} className="flex items-center justify-between text-xs text-neutral-300">
+          <div key={`${p.netclass}-${p.pattern}-${i}`} className="flex items-center justify-between font-mono text-[11.5px] text-app-text">
             <span className="truncate">
               {p.pattern} → {p.netclass}
             </span>
             <button
               type="button"
               onClick={() => run(() => deleteNetClassPattern(projectId, i))}
-              className="text-[11px] text-red-400 hover:text-red-300"
+              className="cursor-pointer text-[11px] text-err hover:opacity-80"
             >
               Remove
             </button>
@@ -131,41 +137,40 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
             placeholder="Net name pattern"
             value={patternText}
             onChange={(e) => setPatternText(e.target.value)}
-            className="flex-1 rounded bg-neutral-800 px-1.5 py-1 text-xs text-neutral-100"
+            className="flex-1 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
           />
           <input
             type="text"
             placeholder="Class"
             value={patternClass}
             onChange={(e) => setPatternClass(e.target.value)}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-1 text-xs text-neutral-100"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
           />
-          <button
-            type="button"
+          <Button
+            size="sm"
             disabled={!patternText.trim() || !patternClass.trim()}
             onClick={() => {
               run(() => createNetClassPattern(projectId, patternClass.trim(), patternText.trim()));
               setPatternText("");
             }}
-            className="rounded bg-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-30"
           >
             Add
-          </button>
+          </Button>
         </div>
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           This is the rules <em>model</em> only -- live enforcement against a moving trace head (matching a drawn
           trace&rsquo;s width to its net&rsquo;s class) is Phase 4, not built yet. Edits here are saved immediately;
           there is no undo for this panel.
         </p>
       </div>
-    </PanelSection>
+    </div>
   );
 }
 
 function NumberField({ label, value, onCommit }: { label: string; value: number; onCommit: (v: number) => void }) {
   return (
-    <label className="flex items-center justify-between text-xs text-neutral-400">
+    <label className="flex items-center justify-between text-xs text-app-dim">
       {label}
       <input
         type="number"
@@ -176,7 +181,7 @@ function NumberField({ label, value, onCommit }: { label: string; value: number;
           const v = Number(e.target.value);
           if (Number.isFinite(v) && v >= 0 && v !== value) onCommit(v);
         }}
-        className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100"
+        className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text"
       />
     </label>
   );

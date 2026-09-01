@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { PCBViewerEngine } from "../../engine/engine";
 import type { FootprintMeta } from "../../shared/protocol";
-import { PanelSection } from "./PanelSection";
+import { Button } from "../kit";
 
 export interface InspectorPanelProps {
   engine: PCBViewerEngine | null;
 }
 
 type Selected = NonNullable<ReturnType<PCBViewerEngine["getSelectedObject"]>>;
+
+const SELECTION_LABELS: Record<Selected["kind"], string> = {
+  footprint: "Footprint",
+  segment: "Trace segment",
+  via: "Via",
+  graphic: "Board outline",
+  text: "Board text",
+};
 
 /**
  * The selected object's own properties. Originally footprint-only
@@ -18,7 +26,9 @@ type Selected = NonNullable<ReturnType<PCBViewerEngine["getSelectedObject"]>>;
  * (DELETE_OBJECT) common to every kind. See engine.ts's SessionSegment doc
  * comment for why only objects created THIS session can appear here at
  * all -- a segment/via that was already in the uploaded file has no UUID
- * available to this client.
+ * available to this client. Lives directly in the right sidebar's
+ * "Properties" tab (RightSidebar.tsx) -- no PanelSection wrapper, since
+ * the tab itself is the section label.
  */
 export function InspectorPanel({ engine }: InspectorPanelProps) {
   const [selected, setSelected] = useState<Selected | null>(null);
@@ -50,240 +60,196 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
 
   if (!selected) {
     return (
-      <PanelSection title="Selection">
-        <p className="text-xs text-neutral-500">Click an object to inspect it.</p>
-      </PanelSection>
+      <div className="p-3 text-[12.5px] leading-relaxed text-app-dim">
+        Nothing selected. Click an object on the canvas, or a row in the components / nets panel.
+      </div>
     );
   }
 
   return (
-    <PanelSection title="Selection">
-      <div className="flex flex-col gap-2">
-        {selected.kind === "footprint" && <FootprintFields fp={selected.footprint} />}
-        {selected.kind === "segment" && (
-          <SegmentFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            width={selected.segment.width}
-            layer={selected.segment.layer}
-            writeAccess={writeAccess}
-            onCommitWidth={(width) => engine?.editSelectedObject({ width })}
-          />
-        )}
-        {selected.kind === "via" && (
-          <ViaFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            size={selected.via.diameter}
-            drill={selected.via.drill}
-            writeAccess={writeAccess}
-            onCommitSize={(size) => engine?.editSelectedObject({ size })}
-            onCommitDrill={(drill) => engine?.editSelectedObject({ drill })}
-          />
-        )}
-        {selected.kind === "graphic" && (
-          <GraphicFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            width={selected.graphic.width}
-            writeAccess={writeAccess}
-            onCommitWidth={(width) => engine?.editSelectedObject({ width })}
-          />
-        )}
-        {selected.kind === "text" && (
-          <TextFields
-            key={selected.uuid}
-            uuid={selected.uuid}
-            text={selected.text.text}
-            layer={selected.text.layer}
-            height={selected.text.height}
-            thickness={selected.text.thickness}
-            writeAccess={writeAccess}
-            onCommitText={(text) => engine?.editSelectedObject({ text })}
-            onCommitHeight={(height) => engine?.editSelectedObject({ height })}
-            onCommitThickness={(thickness) => engine?.editSelectedObject({ thickness })}
-          />
-        )}
-        <button
-          type="button"
-          disabled={!writeAccess}
-          onClick={() => engine?.deleteSelected()}
-          className="mt-1 self-start rounded bg-red-900/50 px-2 py-1 text-xs text-red-200 hover:bg-red-900/80 disabled:pointer-events-none disabled:opacity-30"
-        >
-          Delete (Del)
-        </button>
+    <div>
+      <div className="border-b border-app-line px-2.5 py-2.5">
+        <span className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-app-accent uppercase">
+          {SELECTION_LABELS[selected.kind]}
+        </span>
+        <div className="mt-0.5 truncate font-mono text-[10px] text-app-faint" title={selected.uuid}>
+          {selected.uuid}
+        </div>
       </div>
-    </PanelSection>
+      <div className="p-2.5">
+        <div className="flex flex-col gap-1">
+          {selected.kind === "footprint" && <FootprintFields fp={selected.footprint} />}
+          {selected.kind === "segment" && (
+            <SegmentFields
+              key={selected.uuid}
+              width={selected.segment.width}
+              layer={selected.segment.layer}
+              writeAccess={writeAccess}
+              onCommitWidth={(width) => engine?.editSelectedObject({ width })}
+            />
+          )}
+          {selected.kind === "via" && (
+            <ViaFields
+              key={selected.uuid}
+              size={selected.via.diameter}
+              drill={selected.via.drill}
+              writeAccess={writeAccess}
+              onCommitSize={(size) => engine?.editSelectedObject({ size })}
+              onCommitDrill={(drill) => engine?.editSelectedObject({ drill })}
+            />
+          )}
+          {selected.kind === "graphic" && (
+            <GraphicFields
+              key={selected.uuid}
+              width={selected.graphic.width}
+              writeAccess={writeAccess}
+              onCommitWidth={(width) => engine?.editSelectedObject({ width })}
+            />
+          )}
+          {selected.kind === "text" && (
+            <TextFields
+              key={selected.uuid}
+              text={selected.text.text}
+              layer={selected.text.layer}
+              height={selected.text.height}
+              thickness={selected.text.thickness}
+              writeAccess={writeAccess}
+              onCommitText={(text) => engine?.editSelectedObject({ text })}
+              onCommitHeight={(height) => engine?.editSelectedObject({ height })}
+              onCommitThickness={(thickness) => engine?.editSelectedObject({ thickness })}
+            />
+          )}
+        </div>
+        <Button variant="danger" size="sm" disabled={!writeAccess} onClick={() => engine?.deleteSelected()} className="mt-3">
+          Delete (Del)
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex h-6 items-center justify-between gap-2 border-b border-app-line-soft text-[11.5px]">
+      <span className="text-app-dim">{label}</span>
+      <span className="truncate font-mono text-app-text" title={value}>
+        {value}
+      </span>
+    </div>
   );
 }
 
 function FootprintFields({ fp }: { fp: FootprintMeta }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-      <dt className="text-neutral-500">Ref</dt>
-      <dd className="text-neutral-200">{fp.ref}</dd>
-      <dt className="text-neutral-500">Value</dt>
-      <dd className="text-neutral-200">{fp.value || "—"}</dd>
-      <dt className="text-neutral-500">Layer</dt>
-      <dd className="text-neutral-200">{fp.layer}</dd>
-      <dt className="text-neutral-500">Side</dt>
-      <dd className="text-neutral-200">{fp.flipped ? "Back" : "Front"}</dd>
-      <dt className="text-neutral-500">Position</dt>
-      <dd className="text-neutral-200">
-        {fp.pos[0].toFixed(3)}, {fp.pos[1].toFixed(3)} mm
-      </dd>
-      <dt className="text-neutral-500">Rotation</dt>
-      <dd className="text-neutral-200">{fp.pos[2].toFixed(1)}°</dd>
-      <dt className="text-neutral-500">UUID</dt>
-      <dd className="truncate text-neutral-500" title={fp.uuid}>
-        {fp.uuid}
-      </dd>
-    </dl>
-  );
-}
-
-interface SegmentFieldsProps {
-  uuid: string;
-  width: number;
-  layer: string;
-  writeAccess: boolean;
-  onCommitWidth: (width: number) => void;
-}
-
-// Uncontrolled (defaultValue, not value): the field is remounted via the
-// `key={uuid}` prop above whenever the selection changes, which is when an
-// external value change actually needs to be reflected. Between remounts,
-// the user's own in-progress typing must never be clobbered by a
-// docVersionChanged-triggered re-render (e.g. from an unrelated undo
-// elsewhere), which a controlled input tied straight to server state
-// would do.
-function SegmentFields({ uuid, width, layer, writeAccess, onCommitWidth }: SegmentFieldsProps) {
-  return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Type</dt>
-        <dd className="text-neutral-200">Trace segment</dd>
-        <dt className="text-neutral-500">Layer</dt>
-        <dd className="text-neutral-200">{layer}</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Width (mm)
-        <input
-          type="number"
-          step={0.05}
-          min={0.05}
-          defaultValue={width}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== width) onCommitWidth(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
+      <Row label="Ref" value={fp.ref} />
+      <Row label="Value" value={fp.value || "—"} />
+      <Row label="Layer" value={fp.layer} />
+      <Row label="Side" value={fp.flipped ? "Back" : "Front"} />
+      <Row label="Position" value={`${fp.pos[0].toFixed(3)}, ${fp.pos[1].toFixed(3)} mm`} />
+      <Row label="Rotation" value={`${fp.pos[2].toFixed(1)}°`} />
     </>
   );
 }
 
-interface ViaFieldsProps {
-  uuid: string;
+interface NumberFieldRowProps {
+  label: string;
+  value: number;
+  min: number;
+  step: number;
+  writeAccess: boolean;
+  onCommit: (v: number) => void;
+}
+
+// Uncontrolled (defaultValue, not value): the field is remounted via the
+// `key={uuid}` prop on the parent whenever the selection changes, which is
+// when an external value change actually needs to be reflected. Between
+// remounts, the user's own in-progress typing must never be clobbered by a
+// docVersionChanged-triggered re-render (e.g. from an unrelated undo
+// elsewhere), which a controlled input tied straight to server state would
+// do.
+function NumberFieldRow({ label, value, min, step, writeAccess, onCommit }: NumberFieldRowProps) {
+  return (
+    <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
+      {label}
+      <input
+        type="number"
+        step={step}
+        min={min}
+        defaultValue={value}
+        disabled={!writeAccess}
+        onBlur={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v) && v > 0 && v !== value) onCommit(v);
+        }}
+        className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
+      />
+    </label>
+  );
+}
+
+function SegmentFields({
+  width,
+  layer,
+  writeAccess,
+  onCommitWidth,
+}: {
+  width: number;
+  layer: string;
+  writeAccess: boolean;
+  onCommitWidth: (width: number) => void;
+}) {
+  return (
+    <>
+      <Row label="Layer" value={layer} />
+      <NumberFieldRow label="Width (mm)" value={width} min={0.05} step={0.05} writeAccess={writeAccess} onCommit={onCommitWidth} />
+    </>
+  );
+}
+
+function ViaFields({
+  size,
+  drill,
+  writeAccess,
+  onCommitSize,
+  onCommitDrill,
+}: {
   size: number;
   drill: number;
   writeAccess: boolean;
   onCommitSize: (size: number) => void;
   onCommitDrill: (drill: number) => void;
-}
-
-function ViaFields({ uuid, size, drill, writeAccess, onCommitSize, onCommitDrill }: ViaFieldsProps) {
+}) {
   return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Type</dt>
-        <dd className="text-neutral-200">Via</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Size (mm)
-        <input
-          type="number"
-          step={0.05}
-          min={0.1}
-          defaultValue={size}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== size) onCommitSize(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Drill (mm)
-        <input
-          type="number"
-          step={0.05}
-          min={0.05}
-          defaultValue={drill}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== drill) onCommitDrill(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
+      <NumberFieldRow label="Size (mm)" value={size} min={0.1} step={0.05} writeAccess={writeAccess} onCommit={onCommitSize} />
+      <NumberFieldRow label="Drill (mm)" value={drill} min={0.05} step={0.05} writeAccess={writeAccess} onCommit={onCommitDrill} />
     </>
   );
 }
 
-interface GraphicFieldsProps {
-  uuid: string;
+function GraphicFields({
+  width,
+  writeAccess,
+  onCommitWidth,
+}: {
   width: number;
   writeAccess: boolean;
   onCommitWidth: (width: number) => void;
+}) {
+  return <NumberFieldRow label="Width (mm)" value={width} min={0.05} step={0.05} writeAccess={writeAccess} onCommit={onCommitWidth} />;
 }
 
-// Same uncontrolled/key={uuid} discipline as SegmentFields -- see its own
-// doc comment.
-function GraphicFields({ uuid, width, writeAccess, onCommitWidth }: GraphicFieldsProps) {
-  return (
-    <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Type</dt>
-        <dd className="text-neutral-200">Board outline (Edge.Cuts)</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Width (mm)
-        <input
-          type="number"
-          step={0.05}
-          min={0.05}
-          defaultValue={width}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== width) onCommitWidth(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
-    </>
-  );
-}
-
-interface TextFieldsProps {
-  uuid: string;
+function TextFields({
+  text,
+  layer,
+  height,
+  thickness,
+  writeAccess,
+  onCommitText,
+  onCommitHeight,
+  onCommitThickness,
+}: {
   text: string;
   layer: string;
   height: number;
@@ -292,24 +258,11 @@ interface TextFieldsProps {
   onCommitText: (text: string) => void;
   onCommitHeight: (height: number) => void;
   onCommitThickness: (thickness: number) => void;
-}
-
-// Same uncontrolled/key={uuid} discipline as SegmentFields -- see its own
-// doc comment.
-function TextFields({ uuid, text, layer, height, thickness, writeAccess, onCommitText, onCommitHeight, onCommitThickness }: TextFieldsProps) {
+}) {
   return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-neutral-500">Type</dt>
-        <dd className="text-neutral-200">Board text</dd>
-        <dt className="text-neutral-500">Layer</dt>
-        <dd className="text-neutral-200">{layer}</dd>
-        <dt className="text-neutral-500">UUID</dt>
-        <dd className="truncate text-neutral-500" title={uuid}>
-          {uuid}
-        </dd>
-      </dl>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
+      <Row label="Layer" value={layer} />
+      <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
         Text
         <input
           type="text"
@@ -318,39 +271,11 @@ function TextFields({ uuid, text, layer, height, thickness, writeAccess, onCommi
           onBlur={(e) => {
             if (e.target.value !== text) onCommitText(e.target.value);
           }}
-          className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+          className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
         />
       </label>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Height (mm)
-        <input
-          type="number"
-          step={0.1}
-          min={0.1}
-          defaultValue={height}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== height) onCommitHeight(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
-      <label className="flex items-center justify-between text-xs text-neutral-400">
-        Thickness (mm)
-        <input
-          type="number"
-          step={0.05}
-          min={0.05}
-          defaultValue={thickness}
-          disabled={!writeAccess}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v > 0 && v !== thickness) onCommitThickness(v);
-          }}
-          className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
-        />
-      </label>
+      <NumberFieldRow label="Height (mm)" value={height} min={0.1} step={0.1} writeAccess={writeAccess} onCommit={onCommitHeight} />
+      <NumberFieldRow label="Thickness (mm)" value={thickness} min={0.05} step={0.05} writeAccess={writeAccess} onCommit={onCommitThickness} />
     </>
   );
 }

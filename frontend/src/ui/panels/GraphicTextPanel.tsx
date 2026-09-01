@@ -60,8 +60,8 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
               type="button"
               disabled={disabled}
               onClick={() => engine?.setToolMode(mode === t.mode ? "select" : t.mode)}
-              className={`flex-1 rounded px-1.5 py-1 text-xs ${
-                mode === t.mode ? "bg-blue-700 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+              className={`flex-1 cursor-pointer px-1.5 py-1 text-xs ${
+                mode === t.mode ? "bg-app-accent text-app-panel" : "border border-app-line bg-transparent text-app-text hover:bg-app-hover"
               } disabled:pointer-events-none disabled:opacity-30`}
             >
               {t.label}
@@ -70,7 +70,7 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
         </div>
 
         {mode === "graphic" && (
-          <label className="flex items-center justify-between text-xs text-neutral-400">
+          <label className="flex items-center justify-between text-xs text-app-dim">
             Line width (mm)
             <input
               type="number"
@@ -79,36 +79,36 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
               value={graphicWidth}
               disabled={disabled}
               onChange={(e) => setGraphicWidth(Number(e.target.value))}
-              className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+              className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
             />
           </label>
         )}
 
         {mode === "text" && (
           <>
-            <label className="flex items-center justify-between text-xs text-neutral-400">
+            <label className="flex items-center justify-between text-xs text-app-dim">
               Text
               <input
                 type="text"
                 value={text}
                 disabled={disabled}
                 onChange={(e) => setText(e.target.value)}
-                className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+                className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
               />
             </label>
-            <label className="flex items-center justify-between text-xs text-neutral-400">
+            <label className="flex items-center justify-between text-xs text-app-dim">
               Layer
               <select
                 value={textLayer}
                 disabled={disabled}
                 onChange={(e) => setTextLayer(e.target.value as "F.SilkS" | "B.SilkS")}
-                className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-100 disabled:opacity-40"
+                className="border border-app-line bg-app-sunk px-1.5 py-0.5 font-mono text-app-text disabled:opacity-40"
               >
                 <option value="F.SilkS">F.SilkS</option>
                 <option value="B.SilkS">B.SilkS</option>
               </select>
             </label>
-            <label className="flex items-center justify-between text-xs text-neutral-400">
+            <label className="flex items-center justify-between text-xs text-app-dim">
               Height (mm)
               <input
                 type="number"
@@ -117,10 +117,10 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
                 value={height}
                 disabled={disabled}
                 onChange={(e) => setHeight(Number(e.target.value))}
-                className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+                className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
               />
             </label>
-            <label className="flex items-center justify-between text-xs text-neutral-400">
+            <label className="flex items-center justify-between text-xs text-app-dim">
               Thickness (mm)
               <input
                 type="number"
@@ -129,13 +129,13 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
                 value={thickness}
                 disabled={disabled}
                 onChange={(e) => setThickness(Number(e.target.value))}
-                className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+                className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
               />
             </label>
           </>
         )}
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           Outline lines are drawn on Edge.Cuts, straight segments only (no curved corners yet). Text places at a
           single click. Esc cancels and returns to Select.
         </p>

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { PCBViewerEngine } from "../../engine/engine";
-import { PanelSection } from "./PanelSection";
 
 export interface NetsPanelProps {
   engine: PCBViewerEngine | null;
@@ -11,7 +10,9 @@ export interface NetsPanelProps {
  * `nets: { "0": "", "1": "GND", ... }`) and lets clicking one highlight its
  * copper (engine.setHighlightedNet), dimming everything else the same way
  * KiCad's own net highlight does. Net 0 is always the unconnected/no-net
- * placeholder (empty name), per the spec's own example payload.
+ * placeholder (empty name), per the spec's own example payload. Lives
+ * directly in the sidebar's "Nets" tab (Sidebar.tsx) -- no PanelSection
+ * wrapper, since the tab itself is the section label.
  */
 export function NetsPanel({ engine }: NetsPanelProps) {
   const [nets, setNets] = useState<Record<string, string>>({});
@@ -36,30 +37,31 @@ export function NetsPanel({ engine }: NetsPanelProps) {
   };
 
   return (
-    <PanelSection title="Nets" badge={entries.length ? String(entries.length) : undefined}>
+    <div>
+      <div className="px-2.5 pt-2.5 pb-1.5 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+        Nets · {entries.length}
+      </div>
       {entries.length === 0 ? (
-        <p className="text-xs text-neutral-500">No named nets.</p>
+        <p className="px-2.5 text-xs text-app-faint">No named nets.</p>
       ) : (
-        <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+        <ul>
           {entries.map((net) => (
             <li key={net.id}>
               <button
                 type="button"
                 onClick={() => select(net.id)}
                 disabled={!engine}
-                className={`w-full truncate rounded px-1.5 py-0.5 text-left text-xs ${
-                  highlighted === net.id
-                    ? "bg-blue-700/40 text-blue-200"
-                    : "text-neutral-300 hover:bg-neutral-800"
-                }`}
                 title={net.name}
+                className={`flex h-7 w-full cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-left font-mono text-[11.5px] ${
+                  highlighted === net.id ? "bg-app-accent-soft text-app-accent" : "text-app-text hover:bg-app-hover"
+                }`}
               >
-                {net.name}
+                <span className="truncate">{net.name}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-    </PanelSection>
+    </div>
   );
 }

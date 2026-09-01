@@ -74,7 +74,11 @@ export function PCBEditor({ project, onExit, onOpenSchematic }: PCBEditorProps) 
       <Toolbar engine={engine} project={project} onExit={onExit} onOpenSchematic={onOpenSchematic} />
       <div className="flex min-h-0 flex-1">
         <Sidebar engine={engine} projectId={project.id} />
-        <main ref={containerRef} className="relative flex-1">
+        {/* bg matches engine/theme.ts's fixed canvas background (0x001023, same
+            in both chrome themes) -- a safety fill for any sliver uncovered
+            before the PixiJS canvas element is sized, rather than falling
+            back to the browser's white default. */}
+        <main ref={containerRef} className="relative flex-1 bg-[#001023]">
           {engine && <StatusBar engine={engine} />}
         </main>
         <RightSidebar engine={engine} projectId={project.id} />

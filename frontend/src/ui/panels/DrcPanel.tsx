@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PCBViewerEngine } from "../../engine/engine";
 import { runDRC, type DrcResponse, type DrcViolation } from "../api";
-import { PanelSection } from "./PanelSection";
+import { Button } from "../kit";
 
 export interface DrcPanelProps {
   engine: PCBViewerEngine | null;
@@ -18,6 +18,8 @@ export interface DrcPanelProps {
  * e.g. a board-edge clearance issue that names no single object), so this
  * is "look at roughly where the problem is," not "select the object."
  * Can take up to ~90s on a large board -- see api.ts's runDRC doc comment.
+ * Lives directly in the right sidebar's "DRC" tab (RightSidebar.tsx) -- no
+ * PanelSection wrapper, since the tab itself is the section label.
  */
 export function DrcPanel({ engine, projectId }: DrcPanelProps) {
   const [result, setResult] = useState<DrcResponse | null>(null);
@@ -36,52 +38,69 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
     }
   }
 
-  const totalViolations = result ? result.violations.length + result.unconnected_items.length : 0;
+  const allItems = result ? [...result.violations, ...result.unconnected_items] : [];
+  const errorCount = allItems.filter((v) => v.severity === "error").length;
+  const warningCount = allItems.length - errorCount;
 
   return (
-    <PanelSection title="Design Rule Check" badge="Phase 2" defaultOpen={false}>
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          disabled={running}
-          onClick={() => void run()}
-          className="rounded bg-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-50"
-        >
-          {running ? "Running DRC… (can take up to ~90s on a large board)" : "Run DRC"}
-        </button>
+    <div>
+      <div className="flex items-center gap-4 border-b border-app-line px-2.5 py-2.5">
+        <div>
+          <div className="font-mono text-[19px] leading-none text-err">{errorCount}</div>
+          <div className="font-heading text-[10px] tracking-[.11em] text-app-dim uppercase">Errors</div>
+        </div>
+        <div>
+          <div className="font-mono text-[19px] leading-none text-warn">{warningCount}</div>
+          <div className="font-heading text-[10px] tracking-[.11em] text-app-dim uppercase">Warnings</div>
+        </div>
+        <div className="flex-1" />
+        <Button size="sm" disabled={running} onClick={() => void run()}>
+          {running ? "Running…" : "Run DRC"}
+        </Button>
+      </div>
 
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
+      <div className="p-2.5">
+        {running && (
+          <p className="text-[11px] text-app-faint">Running DRC… (can take up to ~90s on a large board)</p>
+        )}
+        {error && <p className="text-[11px] text-err">{error}</p>}
 
         {result && (
           <>
-            <p className="text-xs text-neutral-400">
-              {totalViolations === 0 ? "No violations found." : `${totalViolations} issue(s) found`} (checked with{" "}
-              {result.build_used}, KiCad {result.kicad_version})
+            <p className="mb-2 text-xs text-app-dim">
+              checked with {result.build_used}, KiCad {result.kicad_version}
             </p>
             <ViolationList title="Violations" items={result.violations} engine={engine} />
             <ViolationList title="Unconnected items" items={result.unconnected_items} engine={engine} />
+            {allItems.length === 0 && <p className="text-xs text-ok">No violations found.</p>}
           </>
         )}
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="mt-3 text-[11px] text-app-faint">
           Runs a real kicad-cli pass against the board as it currently stands in this session (not the last saved
           revision).
         </p>
       </div>
-    </PanelSection>
+    </div>
   );
 }
 
 function ViolationList({ title, items, engine }: { title: string; items: DrcViolation[]; engine: PCBViewerEngine | null }) {
   if (items.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">{title}</span>
+    <div className="mb-3 flex flex-col gap-1.5">
+      <span className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">{title}</span>
       {items.map((v, vi) => (
-        <div key={`${v.type}-${vi}`} className="rounded bg-neutral-800/60 p-1.5">
-          <div className="flex items-center justify-between text-xs text-neutral-200">
+        <div key={`${v.type}-${vi}`} className="border border-app-line-soft p-1.5">
+          <div className="flex items-center justify-between gap-2 text-[12.5px] text-app-text">
             <span className="truncate">{v.description}</span>
-            <span className="ml-2 shrink-0 text-[10px] text-neutral-500">{v.severity}</span>
+            <span
+              className={`shrink-0 font-mono text-[9.5px] tracking-wide uppercase ${
+                v.severity === "error" ? "text-err" : "text-warn"
+              }`}
+            >
+              {v.severity}
+            </span>
           </div>
           {v.items.map((item, ii) => (
             <button
@@ -90,7 +109,7 @@ function ViolationList({ title, items, engine }: { title: string; items: DrcViol
               disabled={!item.on_canvas}
               onClick={() => engine?.centerOn(item.pos.x, item.pos.y)}
               title={item.on_canvas ? "Click to jump to this location" : "Not resolvable to a live object on canvas"}
-              className="block w-full truncate pl-2 text-left text-[11px] text-neutral-400 hover:text-neutral-200 disabled:cursor-default disabled:text-neutral-600 disabled:hover:text-neutral-600"
+              className="mt-0.5 block w-full cursor-pointer truncate pl-2 text-left font-mono text-[10.5px] text-app-dim hover:text-app-text disabled:cursor-default disabled:text-app-faint disabled:hover:text-app-faint"
             >
               {item.description}
             </button>

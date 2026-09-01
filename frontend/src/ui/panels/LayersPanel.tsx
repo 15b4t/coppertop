@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { PCBViewerEngine, RenderLayerName } from "../../engine/engine";
-import { PanelSection } from "./PanelSection";
 
 export interface LayersPanelProps {
   engine: PCBViewerEngine | null;
@@ -11,7 +10,9 @@ export interface LayersPanelProps {
  * KiCad's actual per-file layers (F.Cu/B.Cu/F.SilkS/... all still bake
  * together within "Footprints" -- see RenderLayerName's doc comment in
  * engine.ts) -- labeled honestly here rather than implying a fidelity the
- * renderer doesn't have yet.
+ * renderer doesn't have yet. Lives directly in the sidebar's "Layers" tab
+ * (Sidebar.tsx) -- no PanelSection wrapper, since the tab itself is the
+ * section label.
  */
 const LAYERS: { name: RenderLayerName; label: string }[] = [
   { name: "outline", label: "Board Outline" },
@@ -36,23 +37,26 @@ export function LayersPanel({ engine }: LayersPanelProps) {
   };
 
   return (
-    <PanelSection title="Layers">
-      <ul className="flex flex-col gap-1">
+    <div>
+      <div className="px-2.5 pt-2.5 pb-1.5 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+        Layer stack
+      </div>
+      <ul>
         {LAYERS.map((layer) => (
           <li key={layer.name}>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
+            <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
               <input
                 type="checkbox"
                 checked={visibility[layer.name]}
                 onChange={() => toggle(layer.name)}
                 disabled={!engine}
-                className="h-3.5 w-3.5 accent-blue-600"
+                className="h-3.5 w-3.5 accent-app-accent"
               />
               {layer.label}
             </label>
           </li>
         ))}
       </ul>
-    </PanelSection>
+    </div>
   );
 }

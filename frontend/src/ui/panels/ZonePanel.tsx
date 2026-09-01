@@ -58,26 +58,26 @@ export function ZonePanel({ engine }: ZonePanelProps) {
           type="button"
           disabled={disabled}
           onClick={() => engine?.setToolMode(active ? "select" : "zone")}
-          className={`rounded px-1.5 py-1 text-xs ${
-            active ? "bg-blue-700 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+          className={`cursor-pointer px-1.5 py-1 text-xs ${
+            active ? "bg-app-accent text-app-panel" : "border border-app-line bg-transparent text-app-text hover:bg-app-hover"
           } disabled:pointer-events-none disabled:opacity-30`}
         >
           {active ? "Drawing zone… (click to add points)" : "Draw Zone"}
         </button>
 
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Layer
           <select
             value={layer}
             disabled={disabled}
             onChange={(e) => setLayer(e.target.value as "F.Cu" | "B.Cu")}
-            className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-100 disabled:opacity-40"
+            className="border border-app-line bg-app-sunk px-1.5 py-0.5 font-mono text-app-text disabled:opacity-40"
           >
             <option value="F.Cu">F.Cu</option>
             <option value="B.Cu">B.Cu</option>
           </select>
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Net number
           <input
             type="number"
@@ -85,20 +85,20 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             value={net}
             disabled={disabled}
             onChange={(e) => setNet(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Net name
           <input
             type="text"
             value={netName}
             disabled={disabled}
             onChange={(e) => setNetName(e.target.value)}
-            className="w-28 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Clearance (mm)
           <input
             type="number"
@@ -107,10 +107,10 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             value={clearance}
             disabled={disabled}
             onChange={(e) => setClearance(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Min thickness (mm)
           <input
             type="number"
@@ -119,10 +119,10 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             value={minThickness}
             disabled={disabled}
             onChange={(e) => setMinThickness(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Thermal gap (mm)
           <input
             type="number"
@@ -131,10 +131,10 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             value={thermalGap}
             disabled={disabled}
             onChange={(e) => setThermalGap(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Thermal bridge width (mm)
           <input
             type="number"
@@ -143,20 +143,21 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             value={thermalBridgeWidth}
             disabled={disabled}
             onChange={(e) => setThermalBridgeWidth(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center gap-2 text-xs text-neutral-400">
+        <label className="flex items-center gap-2 text-xs text-app-dim">
           <input
             type="checkbox"
             checked={connectPadsSolid}
             disabled={disabled}
             onChange={(e) => setConnectPadsSolid(e.target.checked)}
+            className="accent-app-accent"
           />
           Connect pads solid (no thermal relief)
         </label>
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           Click to place each corner; click near the first point again, or press Enter, to close and fill. Esc
           cancels. Fill uses this platform&rsquo;s own in-house geometry engine and clears same-layer vias/traces --
           not footprint pads yet, so run DRC after drawing a zone near footprints. Existing zones aren&rsquo;t yet

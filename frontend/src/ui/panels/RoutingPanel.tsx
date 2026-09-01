@@ -57,10 +57,10 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
               type="button"
               disabled={disabled}
               onClick={() => engine?.setToolMode(t.mode)}
-              className={`flex-1 rounded px-1.5 py-1 text-xs ${
+              className={`flex-1 cursor-pointer px-1.5 py-1 text-xs ${
                 mode === t.mode
-                  ? "bg-blue-700 text-white"
-                  : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                  ? "bg-app-accent text-app-panel"
+                  : "border border-app-line bg-transparent text-app-text hover:bg-app-hover"
               } disabled:pointer-events-none disabled:opacity-30`}
             >
               {t.label}
@@ -68,7 +68,7 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
           ))}
         </div>
 
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Trace width (mm)
           <input
             type="number"
@@ -77,22 +77,22 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
             value={width}
             disabled={disabled}
             onChange={(e) => setWidth(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Trace layer
           <select
             value={layer}
             disabled={disabled}
             onChange={(e) => setLayer(e.target.value as "F.Cu" | "B.Cu")}
-            className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-100 disabled:opacity-40"
+            className="border border-app-line bg-app-sunk px-1.5 py-0.5 font-mono text-app-text disabled:opacity-40"
           >
             <option value="F.Cu">F.Cu</option>
             <option value="B.Cu">B.Cu</option>
           </select>
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Via size (mm)
           <input
             type="number"
@@ -101,10 +101,10 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
             value={viaSize}
             disabled={disabled}
             onChange={(e) => setViaSize(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
-        <label className="flex items-center justify-between text-xs text-neutral-400">
+        <label className="flex items-center justify-between text-xs text-app-dim">
           Via drill (mm)
           <input
             type="number"
@@ -113,11 +113,11 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
             value={viaDrill}
             disabled={disabled}
             onChange={(e) => setViaDrill(Number(e.target.value))}
-            className="w-20 rounded bg-neutral-800 px-1.5 py-0.5 text-right text-neutral-100 disabled:opacity-40"
+            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
           />
         </label>
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           Esc cancels drawing and returns to Select. Delete/Backspace deletes the selected object.
           Hand-drawn traces/vias are created unconnected (net 0) -- net assignment isn&rsquo;t built yet.
         </p>

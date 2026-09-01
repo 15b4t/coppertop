@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { syncPcbApply, syncPcbPreview, type SyncDiffResponse } from "../api";
-import { PanelSection } from "./PanelSection";
+import { Button } from "../kit";
 
 export interface SyncPcbPanelProps {
   projectId: string;
@@ -22,6 +22,8 @@ export interface SyncPcbPanelProps {
  * path) -- if this PCB editor is open in the same tab the sync ran from,
  * it won't see the new footprints until the page is reloaded, the same
  * way it wouldn't see another user's Save from a different tab either.
+ * Lives directly in the sidebar's "Sync" tab (Sidebar.tsx) -- no
+ * PanelSection wrapper, since the tab itself is the section label.
  */
 export function SyncPcbPanel({ projectId }: SyncPcbPanelProps) {
   const [diff, setDiff] = useState<SyncDiffResponse | null>(null);
@@ -60,54 +62,45 @@ export function SyncPcbPanel({ projectId }: SyncPcbPanelProps) {
   }
 
   return (
-    <PanelSection title="Update PCB from Schematic" badge="Phase 3" defaultOpen={false}>
+    <div className="p-2.5">
+      <div className="mb-2 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+        Update PCB from schematic
+      </div>
       <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          disabled={running !== null}
-          onClick={() => void preview()}
-          className="rounded bg-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-600 disabled:pointer-events-none disabled:opacity-50"
-        >
+        <Button size="sm" disabled={running !== null} onClick={() => void preview()}>
           {running === "preview" ? "Generating netlist…" : "Preview Changes"}
-        </button>
+        </Button>
 
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
+        {error && <p className="text-[11px] text-err">{error}</p>}
 
         {appliedRefs && appliedRefs.length > 0 && (
-          <p className="text-xs text-green-400">
-            Added: {appliedRefs.join(", ")}. Reload the page to see them on canvas.
-          </p>
+          <p className="text-xs text-ok">Added: {appliedRefs.join(", ")}. Reload the page to see them on canvas.</p>
         )}
 
         {diff && (
           <>
             {diff.to_add.length > 0 && (
               <div>
-                <p className="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+                <p className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
                   To add ({diff.to_add.length})
                 </p>
                 {diff.to_add.map((c) => (
-                  <p key={c.ref} className="truncate text-[11px] text-neutral-300">
+                  <p key={c.ref} className="truncate font-mono text-[11px] text-app-text">
                     {c.ref} — {c.value} ({c.footprint_id})
                   </p>
                 ))}
-                <button
-                  type="button"
-                  disabled={running !== null}
-                  onClick={() => void apply()}
-                  className="mt-1 rounded bg-blue-700 px-2 py-1 text-xs text-white hover:bg-blue-600 disabled:pointer-events-none disabled:opacity-50"
-                >
+                <Button variant="solid" size="sm" disabled={running !== null} onClick={() => void apply()} className="mt-1">
                   {running === "apply" ? "Applying…" : `Add ${diff.to_add.length} footprint(s)`}
-                </button>
+                </Button>
               </div>
             )}
             {diff.unresolved.length > 0 && (
               <div>
-                <p className="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+                <p className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
                   Unresolved ({diff.unresolved.length})
                 </p>
                 {diff.unresolved.map((c) => (
-                  <p key={c.ref} className="truncate text-[11px] text-yellow-500">
+                  <p key={c.ref} className="truncate font-mono text-[11px] text-warn">
                     {c.ref} — footprint {c.footprint_id || "(none set)"} not in the hosted library
                   </p>
                 ))}
@@ -115,23 +108,23 @@ export function SyncPcbPanel({ projectId }: SyncPcbPanelProps) {
             )}
             {diff.to_remove.length > 0 && (
               <div>
-                <p className="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+                <p className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
                   On board, not in schematic ({diff.to_remove.length})
                 </p>
-                <p className="text-[11px] text-neutral-400">{diff.to_remove.join(", ")}</p>
+                <p className="font-mono text-[11px] text-app-dim">{diff.to_remove.join(", ")}</p>
               </div>
             )}
             {diff.to_add.length === 0 && diff.unresolved.length === 0 && diff.to_remove.length === 0 && (
-              <p className="text-xs text-neutral-400">Board and schematic already match.</p>
+              <p className="text-xs text-app-dim">Board and schematic already match.</p>
             )}
           </>
         )}
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           Matches by reference designator (single-sheet scope). Net reassignment on existing pads is not yet
           implemented; a footprint no longer in the schematic is flagged here, never removed automatically.
         </p>
       </div>
-    </PanelSection>
+    </div>
   );
 }

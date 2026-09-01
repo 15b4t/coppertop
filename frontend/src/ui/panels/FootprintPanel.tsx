@@ -91,21 +91,21 @@ export function FootprintPanel({ engine }: FootprintPanelProps) {
           value={query}
           disabled={disabled}
           onChange={(e) => setQuery(e.target.value)}
-          className="rounded bg-neutral-800 px-1.5 py-1 text-xs text-neutral-100 disabled:opacity-40"
+          className="border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text disabled:opacity-40"
         />
 
         {armed && mode === "footprint" && (
-          <div className="flex items-center justify-between rounded bg-blue-950/50 px-2 py-1 text-[11px] text-blue-200">
+          <div className="flex items-center justify-between border border-app-line bg-app-accent-soft px-2 py-1 text-[11px] text-app-accent">
             <span className="truncate" title={armed}>
               Placing {armed} on F.Cu
             </span>
-            <button type="button" onClick={cancel} className="shrink-0 text-blue-300 hover:text-blue-100">
+            <button type="button" onClick={cancel} className="shrink-0 cursor-pointer hover:opacity-80">
               Cancel
             </button>
           </div>
         )}
 
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
+        {error && <p className="text-[11px] text-err">{error}</p>}
 
         <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
           {results.map((r) => (
@@ -115,10 +115,10 @@ export function FootprintPanel({ engine }: FootprintPanelProps) {
                 disabled={disabled}
                 onClick={() => place(r.id)}
                 title={r.description}
-                className="flex w-full flex-col rounded bg-neutral-800 px-2 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-700 disabled:pointer-events-none disabled:opacity-30"
+                className="flex w-full cursor-pointer flex-col border border-app-line bg-transparent px-2 py-1 text-left text-xs text-app-text hover:bg-app-hover disabled:pointer-events-none disabled:opacity-30"
               >
                 <span className="truncate">{r.name}</span>
-                <span className="truncate text-[10px] text-neutral-500">
+                <span className="truncate font-mono text-[10px] text-app-faint">
                   {r.library} · {r.pad_count} pads
                 </span>
               </button>
@@ -126,7 +126,7 @@ export function FootprintPanel({ engine }: FootprintPanelProps) {
           ))}
         </ul>
 
-        <p className="text-[11px] text-neutral-500">
+        <p className="text-[11px] text-app-faint">
           Front copper (F.Cu) only in this first cut. Each click places one instance; the tool stays armed for
           placing more -- Cancel or Esc to stop.
         </p>
