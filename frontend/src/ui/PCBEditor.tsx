@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PCBViewerEngine } from "../engine/engine";
+import { RightSidebar } from "./RightSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
@@ -69,13 +70,14 @@ export function PCBEditor({ project, onExit, onOpenSchematic }: PCBEditorProps) 
   }, [project.id]);
 
   return (
-    <div className="flex h-screen w-screen flex-col">
+    <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
       <Toolbar engine={engine} project={project} onExit={onExit} onOpenSchematic={onOpenSchematic} />
       <div className="flex min-h-0 flex-1">
         <Sidebar engine={engine} projectId={project.id} />
         <main ref={containerRef} className="relative flex-1">
           {engine && <StatusBar engine={engine} />}
         </main>
+        <RightSidebar engine={engine} projectId={project.id} />
       </div>
     </div>
   );

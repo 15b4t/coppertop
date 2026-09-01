@@ -43,9 +43,9 @@ export function StatusBar({ engine }: StatusBarProps) {
   }, [rejection]);
 
   return (
-    <div className="absolute right-0 bottom-0 left-0 flex justify-between bg-neutral-900/80 px-3 py-1 text-xs text-neutral-300">
-      <span>{rejection ? <span className="text-amber-400">{rejection}</span> : state}</span>
-      <span className="text-neutral-500">doc_version: {docVersion}</span>
+    <div className="absolute right-0 bottom-0 left-0 flex h-6 items-center justify-between border-t border-app-line bg-app-toolbar px-2.5 font-mono text-[10.5px] text-app-dim">
+      <span>{rejection ? <span className="text-warn">{rejection}</span> : state}</span>
+      <span className="text-app-faint">doc_version: {docVersion}</span>
     </div>
   );
 }
