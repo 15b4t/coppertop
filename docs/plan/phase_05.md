@@ -6,13 +6,17 @@
 
 **Version:** v0.1.0 (draft for review)
 
-**Status:** Planned; not formally started, but **R-MFG-1's Gerber and drill export are already built
-and shipped** (2026-09-01, `backend/cmd/server/manufacturing_export.go`, wired to real frontend
-downloads), out of sequence — built ahead of this phase's own start, not as part of a planned Phase 5
-kickoff. Pick-and-place export, BOM export, distributor integration (R-MFG-2/3), and the
-pre-manufacturing check (R-MFG-4) remain unbuilt. This phase's own dependency (Phase 4, complete) is
-not satisfied — Phase 4 has not started — so this out-of-sequence work should not be read as this
-phase itself having formally started.
+**Status:** Planned; not formally started, but **R-MFG-1 is now fully built and shipped**: Gerber and
+drill export (2026-09-01), then pick-and-place export, BOM export, a fabrication-drawing PDF, a real
+5-gate pre-flight readiness check (R-MFG-4), and a combined "Generate package" download (2026-09-02,
+`backend/cmd/server/manufacturing_export.go`/`manufacturing_readiness.go`, wired to real frontend
+downloads) — all out of sequence, built ahead of this phase's own start, not as part of a planned
+Phase 5 kickoff. Each output was verified against real kicad-cli invocation and real-browser-tested
+end to end (see `tmp/planning/architecture_and_ai_feature_build_checklist.md` Track 2 for citations).
+Distributor pricing/stock integration (R-MFG-2/3) remains unbuilt, blocked on an open legal question
+(which API, ToS/caching terms), not an engineering task. This phase's own dependency (Phase 4) is not
+satisfied — Phase 4 has not started — so this out-of-sequence work should not be read as this phase
+itself having formally started.
 
 **Depends on:** Phase 4 (`docs/plan/phase_04.md`), complete. This is the last phase of the
 Flux-competitive arc described in `docs/ROADMAP.md` — its exit gate is that roadmap's finish line.

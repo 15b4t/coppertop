@@ -50,7 +50,7 @@ read the phase pair above for the cited, per-mechanism detail.
 | 2 | Platform Foundations & PCB Core Editor | **Implemented** (both end-of-phase spikes reported 2026-08-13; a handful of disclosed, non-blocking gaps remain) | [plan](plan/phase_02.md) | [architecture](architecture/phase_02.md) |
 | 3 | Schematic Editor | **Built, 2026-08-30 – 2026-09-01; own exit gate not yet formally exercised** (S3-5 usability check never run; R-SCH-8/R-LIB-8 disclosed not-built; sync is forward-instantiation only — see plan doc's status line) | [plan](plan/phase_03.md) | [architecture](architecture/phase_03.md) |
 | 4 | Live DRC & Tier-2 Routing | Planned, not started; **unblocked** — the tier-2 latency spike (Phase 2 §8) reported 2026-08-13 and resolved this phase's single load-bearing open question (client-side obstacle index) | [plan](plan/phase_04.md) | [architecture](architecture/phase_04.md) |
-| 5 | Manufacturing Output & Sourcing | Planned, not started; **R-MFG-1's Gerber/drill export already shipped out of sequence** (2026-09-01) — see plan doc's status line | [plan](plan/phase_05.md) | [architecture](architecture/phase_05.md) |
+| 5 | Manufacturing Output & Sourcing | Planned, not formally started as a phase; **R-MFG-1's full manufacturing export (Gerbers, drill, pick-and-place, BOM, fabrication drawing, pre-flight readiness gates, "Generate package") already shipped out of sequence** (2026-09-01 – 2026-09-02) — distributor pricing/sourcing (R-MFG-2) remains blocked on an open legal question — see plan doc's status line | [plan](plan/phase_05.md) | [architecture](architecture/phase_05.md) |
 
 Phases 2 through 5 together form one product arc: a browser-native EDA tool that an experienced
 PCB designer could actually finish a real board in, end to end, and would consider testable against
@@ -66,9 +66,13 @@ Recorded here, 2026-09-01, so it isn't lost or mistaken for phase-scoped work it
   actions, connectivity-aware ratsnest, adaptive grid spacing). Visual/UX work with no requirement ID
   in any phase document — none currently owns "UI design system" as a tracked concern, so this landed
   without updating any plan/architecture doc until now.
-- **Manufacturing Gerber/drill export** (`backend/cmd/server/manufacturing_export.go`, wired to real
-  frontend downloads) — genuinely Phase 5 scope (R-MFG-1), built ahead of Phase 5 starting. Not a
-  contradiction with this document, just out of sequence — see `docs/plan/phase_05.md`'s status line.
+- **Manufacturing export** (`backend/cmd/server/manufacturing_export.go`/`manufacturing_readiness.go`,
+  wired to real frontend downloads) — genuinely Phase 5 scope (R-MFG-1), built ahead of Phase 5
+  starting. Gerbers/drill shipped 2026-09-01; pick-and-place, BOM, fabrication drawing, a real 5-gate
+  pre-flight readiness check, and a combined "Generate package" download shipped 2026-09-02, each
+  verified against real kicad-cli output and real-browser-tested end to end (see
+  `tmp/planning/architecture_and_ai_feature_build_checklist.md` Track 2). Not a contradiction with
+  this document, just out of sequence — see `docs/plan/phase_05.md`'s status line.
 - **Cross-platform PCB import** (`backend/internal/convert`, `POST /api/projects/import`) — real,
   Docker/`pcbnew`-based import, verified end-to-end against a real sourced EasyEDA fixture, with a
   fidelity report. **This has no home in any current phase document**, and its own code comments cite

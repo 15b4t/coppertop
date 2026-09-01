@@ -73,13 +73,17 @@ this phase as closed.
 
 **Work built outside the phase-2/3/4/5 sequence** (see `docs/ROADMAP.md`'s "Work built outside the
 documented phase sequence" section for the fully cited version): a UI redesign ("coppertop": design
-tokens, a global command palette wired to real actions, ratsnest, adaptive grid) and Gerber/drill
-manufacturing export (genuinely Phase 5 scope, R-MFG-1, built ahead of Phase 5 starting) both shipped
-2026-09-01. **Cross-platform PCB import** (`internal/convert`, real EasyEDA import verified against a
-sourced fixture) also shipped 2026-09-01 and has no home in any phase document — worse, it directly
-contradicts `docs/ROADMAP.md`'s own "Deferred beyond this arc" list, which names multi-EDA import as
-explicitly out of scope for this entire arc. Flagged there for Product to resolve, not resolved
-unilaterally here.
+tokens, a global command palette wired to real actions, ratsnest, adaptive grid) and manufacturing
+export (genuinely Phase 5 scope, R-MFG-1, built ahead of Phase 5 starting) both shipped 2026-09-01.
+Manufacturing export now covers all of Gerbers, drill, pick-and-place, BOM, fabrication drawing, a
+real 5-gate pre-flight readiness check (DRC/ERC/footprints-assigned/zones-filled/schematic-PCB-sync),
+and a "Generate package" combined download — the last four landed 2026-09-02, each verified against
+real kicad-cli output and real-browser-tested end to end (see `tmp/planning/
+architecture_and_ai_feature_build_checklist.md` Track 2 for citations). **Cross-platform PCB import**
+(`internal/convert`, real EasyEDA import verified against a sourced fixture) also shipped 2026-09-01
+and has no home in any phase document — worse, it directly contradicts `docs/ROADMAP.md`'s own
+"Deferred beyond this arc" list, which names multi-EDA import as explicitly out of scope for this
+entire arc. Flagged there for Product to resolve, not resolved unilaterally here.
 
 Do not treat a later phase's plan document as already built, or as not yet started, without checking
 its own status line — that mistake (in both directions) is exactly what made this paragraph wrong
@@ -229,10 +233,13 @@ the fastest way to desync the canvas from the AST.
 
 The Phase 1 mutation set is closed and implemented. Object creation/deletion, `kicad-cli`/DRC, and
 schematic editing (Phases 2-3) are now **implemented** — check `docs/ROADMAP.md`'s phase table for
-current status rather than assuming otherwise. Live tier-2 routing (Phase 4) and manufacturing
-output/sourcing beyond Gerber+drill (Phase 5) remain **planned** but **not yet implemented** — a plan
-document existing is not the same as a green light to start building it against `main`. If a task
-implies scope from an unimplemented phase (or scope this document doesn't describe at all — see
+current status rather than assuming otherwise. Live tier-2 routing (Phase 4) remains **planned** but
+**not yet implemented**; manufacturing export (Phase 5) is further along than its own phase document
+implies (see the "Work built outside the phase sequence" paragraph above) but distributor
+pricing/stock integration (R-MFG-2) remains blocked on an open legal question, not an engineering
+task — a plan document existing is not the same as a green light to start building unimplemented
+scope against `main`. If a task implies scope from an unimplemented phase (or scope this document
+doesn't describe at all — see
 `docs/ROADMAP.md`'s "Work built outside the documented phase sequence" for a real example of that
 happening once already):
 
