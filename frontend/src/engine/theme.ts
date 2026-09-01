@@ -77,4 +77,8 @@ export const KICAD_THEME = {
    * `anchor`/`selection`. KiCad itself has no dedicated Phase-1-equivalent
    * "locked" indicator color to source this from. */
   locked: 0xffb703,
+
+  /** LAYER_GRID: rgb(132, 132, 132). The visible alignment grid
+   * (grid.ts/engine.ts's gridDotTexture). */
+  grid: 0x848484,
 } as const;

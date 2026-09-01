@@ -114,17 +114,7 @@ describe("computeRatsnest", () => {
     expect(result.incompleteNetIds.size).toBe(0);
   });
 
-  it("produces nothing at all in 'off' mode", () => {
-    const footprints = [footprint("f1", [0, 0, 0], [0, 1]), footprint("f2", [10, 0, 0], [1, 2])];
-    const pads = [pad(0, 0, 5), pad(0, 0, 5)];
-
-    const result = computeRatsnest(footprints, pads, [], NO_ARCS, NO_VIAS, NETS, "off");
-
-    expect(result.edges).toHaveLength(0);
-    expect(result.incompleteNetIds.size).toBe(0);
-  });
-
-  it("in 'selected' mode, only computes ratsnest for the highlighted net", () => {
+  it("in 'selected' mode, only draws edges for the highlighted net", () => {
     const footprints = [
       footprint("f1", [0, 0, 0], [0, 1]),
       footprint("f2", [10, 0, 0], [1, 2]),
@@ -136,8 +126,20 @@ describe("computeRatsnest", () => {
 
     const result = computeRatsnest(footprints, pads, [], NO_ARCS, NO_VIAS, nets, "selected", 6);
 
-    expect(result.incompleteNetIds).toEqual(new Set([6]));
+    // "Incomplete nets" is a whole-board count, unaffected by which net is
+    // selected -- only the drawn edges are filtered.
+    expect(result.incompleteNetIds).toEqual(new Set([5, 6]));
     expect(result.edges).toHaveLength(1);
     expect(result.edges[0].netId).toBe(6);
+  });
+
+  it("in 'off' mode, still reports the true incomplete-net count with no edges drawn", () => {
+    const footprints = [footprint("f1", [0, 0, 0], [0, 1]), footprint("f2", [10, 0, 0], [1, 2])];
+    const pads = [pad(0, 0, 5), pad(0, 0, 5)];
+
+    const result = computeRatsnest(footprints, pads, [], NO_ARCS, NO_VIAS, NETS, "off");
+
+    expect(result.edges).toHaveLength(0);
+    expect(result.incompleteNetIds).toEqual(new Set([5]));
   });
 });

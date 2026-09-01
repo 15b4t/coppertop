@@ -98,15 +98,17 @@ export function computeRatsnest(
   mode: RatsnestMode,
   highlightedNetId?: number | null,
 ): RatsnestResult {
-  if (mode === "off") return { edges: [], incompleteNetIds: new Set() };
-
   const edges: RatsnestEdge[] = [];
   const incompleteNetIds = new Set<number>();
 
+  // Every named net is always walked so "Incomplete nets" stays a true
+  // whole-board count -- mode only gates which nets' edges actually get
+  // pushed below, not which nets are even considered. Turning the display
+  // off (or filtering to one net) is a rendering choice; it shouldn't make
+  // an otherwise-unrouted net quietly read as "0 incomplete."
   const netIds = Object.entries(nets)
     .filter(([, name]) => name)
-    .map(([id]) => Number(id))
-    .filter((id) => (mode === "selected" ? id === highlightedNetId : true));
+    .map(([id]) => Number(id));
 
   for (const netId of netIds) {
     const points: Point[] = [];
@@ -165,7 +167,8 @@ export function computeRatsnest(
     if (clusters.size <= 1) continue; // fully connected already
 
     incompleteNetIds.add(netId);
-    edges.push(...minimumSpanningTreeEdges(Array.from(clusters.values()), points, netId));
+    const shouldDraw = mode === "all" || (mode === "selected" && netId === highlightedNetId);
+    if (shouldDraw) edges.push(...minimumSpanningTreeEdges(Array.from(clusters.values()), points, netId));
   }
 
   return { edges, incompleteNetIds };

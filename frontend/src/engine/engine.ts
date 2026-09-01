@@ -1,4 +1,4 @@
-import { Application, Container, FederatedPointerEvent, Graphics } from "pixi.js";
+import { Application, Container, FederatedPointerEvent, Graphics, Texture, TilingSprite } from "pixi.js";
 import { ProtocolClient, type DecodedBuffer } from "./protocol";
 import {
   bakeArcs,
@@ -27,12 +27,15 @@ import {
   segmentBBox,
   textBBox,
   viaBBox,
+  type CopperArc,
   type GraphicsSegment,
   type Segment,
   type Via,
   type Pad,
   type SilkSegment,
 } from "./bake";
+import { pickGridSpacingMm, positiveMod } from "./grid";
+import { bakeRatsnest, computeRatsnest, type RatsnestMode } from "./ratsnest";
 import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
@@ -193,6 +196,13 @@ export interface EngineEvents {
    * owning the state itself (§4.1: the engine owns tool state, React only
    * calls imperative methods and listens). */
   toolModeChanged: ToolMode;
+  /** Fired at the end of every rebake() with the fresh incomplete-net
+   * count (LayersPanel's Ratsnest section). Deliberately separate from
+   * docVersionChanged: setRatsnestMode/setHighlightedNet trigger a rebake
+   * (and so a ratsnest recompute) without any real doc_version change --
+   * docVersionChanged alone would leave the panel showing a stale count
+   * right after switching modes or nets. */
+  ratsnestChanged: number;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -314,6 +324,25 @@ export class PCBViewerEngine {
    * idea KiCad's own net highlight uses (LAYER_RATSNEST aside, real KiCad
    * dims non-highlighted copper rather than hiding it outright). */
   private highlightedNetId: number | null = null;
+  /** Sidebar layers-panel entry point (Ratsnest section): "all" nets,
+   * only the currently highlightedNetId ("selected"), or "off" -- a
+   * 3-state control, so it lives outside layerVisibility/RenderLayerName
+   * (those are plain on/off). Recomputed on every rebake(), the same
+   * cadence traces/vias/pads already recompute at (architecture/
+   * phase_02.md Δ4: "recomputed on every footprint move"). */
+  private ratsnestMode: RatsnestMode = "all";
+  private ratsnestLayer: Graphics | null = null;
+  /** Backs the sidebar's "Incomplete nets" count (mirrors NetsPanel's own
+   * boardMeta-getter pattern -- a plain read, refreshed on
+   * docVersionChanged, not a per-frame value). */
+  private incompleteRatsnestNetCount = 0;
+  /** The visible alignment grid (a screen-space TilingSprite, not a child
+   * of `this.world` -- see grid.ts's own doc comment for why: rebake()'s
+   * world.removeChildren() must never touch it). null until the first
+   * updateGrid() call, which only happens once `this.app` is ready. */
+  private gridSprite: TilingSprite | null = null;
+  private gridTexture: Texture | null = null;
+  private gridVisible = true;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
   /** The dragged footprint's real pad/silk geometry, re-baked once at
@@ -508,6 +537,16 @@ export class PCBViewerEngine {
         // is skipped.
         if (this.destroyed) return true;
         this.app.stage.addChild(this.world);
+        // Behind world (addChildAt index 0), in screen space -- see this
+        // field's own doc comment for why it's a stage child, not a world
+        // child. eventMode 'none' matches every other non-interactive
+        // layer here (§4.3: PixiJS interaction disabled on all children,
+        // the engine does its own hit testing via the stage's own handlers
+        // below).
+        this.gridSprite = new TilingSprite({ texture: this.gridDotTexture(), width: this.app.screen.width, height: this.app.screen.height });
+        this.gridSprite.eventMode = "none";
+        this.app.stage.addChildAt(this.gridSprite, 0);
+        this.updateGrid();
         this.app.stage.eventMode = "static";
         this.app.stage.hitArea = this.app.screen;
         this.app.stage.on("pointerdown", (ev: FederatedPointerEvent) => this.onPointerDown(ev));
@@ -851,6 +890,7 @@ export class PCBViewerEngine {
     this.tracesLayer = null;
     this.viasLayer = null;
     this.arcsLayer = null;
+    this.ratsnestLayer = null;
 
     const tracesBuf = this.roleBuffer("traces");
     const viasBuf = this.roleBuffer("vias");
@@ -884,8 +924,9 @@ export class PCBViewerEngine {
       this.viasLayer = bakeVias(vias, undefined, this.highlightedNetId);
       this.world.addChild(this.viasLayer);
     }
-    if (arcsBuf) {
-      this.arcsLayer = bakeArcs(parseArcs(arcsBuf), undefined, this.highlightedNetId);
+    const arcs: CopperArc[] = arcsBuf ? parseArcs(arcsBuf) : [];
+    if (arcs.length > 0) {
+      this.arcsLayer = bakeArcs(arcs, undefined, this.highlightedNetId);
       this.world.addChild(this.arcsLayer);
     }
     this.rebakeGeometry();
@@ -896,6 +937,28 @@ export class PCBViewerEngine {
     // session-created graphics above.
     const boardTexts = [...this.meta.board_texts, ...this.sessionTexts.values()];
     for (const t of bakeBoardText(boardTexts)) this.world.addChild(t);
+
+    // Ratsnest (architecture/phase_02.md Δ4): drawn over copper/footprints
+    // so it's visible while dragging, but under the selection highlight
+    // below. Recomputed here, at rebake's own cadence, alongside the same
+    // traces/vias/arcs/decodedPads it reads.
+    const ratsnest = computeRatsnest(
+      this.meta.footprints,
+      this.decodedPads,
+      traces,
+      arcs,
+      vias,
+      this.meta.nets,
+      this.ratsnestMode,
+      this.highlightedNetId,
+    );
+    this.incompleteRatsnestNetCount = ratsnest.incompleteNetIds.size;
+    this.events.emit("ratsnestChanged", this.incompleteRatsnestNetCount);
+    if (ratsnest.edges.length > 0) {
+      this.ratsnestLayer = bakeRatsnest(ratsnest.edges, this.highlightedNetId);
+      this.world.addChild(this.ratsnestLayer);
+    }
+
     // Topmost: the selection highlight should read clearly over everything.
     this.rebakeSelectionHighlight();
     this.applyLayerVisibility();
@@ -994,6 +1057,90 @@ export class PCBViewerEngine {
   setHighlightedNet(netId: number | null): void {
     this.highlightedNetId = netId;
     this.rebake();
+  }
+
+  /** Sidebar layers-panel entry point (Ratsnest section: All/Selected
+   * net/Off). "selected" uses whatever setHighlightedNet last set --
+   * changing the highlight already triggers its own rebake() above, so
+   * switching modes is the only case that needs one here. */
+  setRatsnestMode(mode: RatsnestMode): void {
+    this.ratsnestMode = mode;
+    this.rebake();
+  }
+
+  /** Sidebar layers-panel entry point (Ratsnest section's "Incomplete
+   * nets" count). Refreshed every rebake(), read on docVersionChanged --
+   * the same plain-getter pattern boardMeta already uses. */
+  getIncompleteRatsnestNetCount(): number {
+    return this.incompleteRatsnestNetCount;
+  }
+
+  /** Sidebar layers-panel entry point: shows/hides the alignment grid.
+   * A `.visible` flip on the TilingSprite, same immediacy as
+   * setLayerVisible -- no rebake needed, the grid doesn't depend on board
+   * content. */
+  setGridVisible(visible: boolean): void {
+    this.gridVisible = visible;
+    if (this.gridSprite) this.gridSprite.visible = visible;
+  }
+
+  /** A single dot rendered once via generateTexture and tiled by
+   * gridSprite -- one draw call regardless of zoom/pan, unlike drawing a
+   * Graphics circle per visible grid point (which at a dense zoom level
+   * over a large board would mean thousands of draw calls per camera
+   * move, exactly the kind of cost §4.3's hit-test grid and §4.5's
+   * chunked zone triangulation exist to avoid elsewhere in this file). */
+  private gridDotTexture(): Texture {
+    if (!this.gridTexture) {
+      // A plain 2D canvas bitmap, not renderer.generateTexture() from a
+      // Graphics object -- generateTexture's RenderTexture result read
+      // back correct pixels via renderer.extract.pixels() (verified) but
+      // still rendered as fully invisible once handed to a TilingSprite, a
+      // RenderTexture-specific quirk (premultiplied-alpha or UV-orientation
+      // mismatch between how extract reads it back and how the tiling
+      // shader samples it) not worth chasing further when a static bitmap
+      // sidesteps it entirely and is the more common technique for a fixed,
+      // never-redrawn repeating tile anyway.
+      const TILE_PX = 32;
+      const canvas = document.createElement("canvas");
+      canvas.width = TILE_PX;
+      canvas.height = TILE_PX;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = `#${KICAD_THEME.grid.toString(16).padStart(6, "0")}`;
+      ctx.beginPath();
+      ctx.arc(TILE_PX / 2, TILE_PX / 2, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      this.gridTexture = Texture.from(canvas);
+      this.gridTexture.source.addressMode = "repeat";
+    }
+    return this.gridTexture;
+  }
+
+  /**
+   * Recomputes the grid's tile scale/offset from the current camera
+   * (world.scale/world.position) -- called after every pan/zoom/fit, never
+   * from rebake() (the grid is camera-driven, not board-content-driven;
+   * see gridSprite's own field doc comment for why it isn't a world
+   * child at all). Spacing adapts to zoom (grid.ts's pickGridSpacingMm) so
+   * it never renders as a dense, useless smear when zoomed out over a
+   * whole board, or as sparse specks zoomed in past the base 0.1mm snap
+   * step.
+   */
+  private updateGrid(): void {
+    if (!this.gridSprite) return;
+    const screen = this.app.screen;
+    this.gridSprite.width = screen.width;
+    this.gridSprite.height = screen.height;
+    if (!this.gridVisible || this.world.scale.x <= 0) return;
+
+    const TILE_PX = 32;
+    const spacingMm = pickGridSpacingMm(this.world.scale.x, this.routingGridMm);
+    const spacingPx = spacingMm * this.world.scale.x;
+    this.gridSprite.tileScale.set(spacingPx / TILE_PX);
+    this.gridSprite.tilePosition.set(
+      positiveMod(this.world.position.x, spacingPx),
+      positiveMod(this.world.position.y, spacingPx),
+    );
   }
 
   /**
@@ -1154,6 +1301,7 @@ export class PCBViewerEngine {
       this.world.scale.set(scale);
       this.world.position.set(screen.width / 2, screen.height / 2);
       this.cameraInitialized = true;
+      this.updateGrid();
       return;
     }
     this.cameraInitialized = true;
@@ -1169,6 +1317,7 @@ export class PCBViewerEngine {
       screen.width / 2 - (bounds.x + bounds.width / 2) * scale,
       screen.height / 2 - (bounds.y + bounds.height / 2) * scale,
     );
+    this.updateGrid();
   }
 
   /** DrcPanel entry point: pans (never rezooms) so world point (x, y) is
@@ -1177,6 +1326,7 @@ export class PCBViewerEngine {
   centerOn(x: number, y: number): void {
     const screen = this.app.screen;
     this.world.position.set(screen.width / 2 - x * this.world.scale.x, screen.height / 2 - y * this.world.scale.y);
+    this.updateGrid();
   }
 
   /** Resolves which kind of object a hit-test uuid refers to. Footprints
@@ -1325,6 +1475,7 @@ export class PCBViewerEngine {
         this.pan.startPos.x + (ev.global.x - this.pan.startScreen.x),
         this.pan.startPos.y + (ev.global.y - this.pan.startScreen.y),
       );
+      this.updateGrid();
     }
   }
 
@@ -1347,6 +1498,7 @@ export class PCBViewerEngine {
       this.world.position.x + (screenPoint.x - screenAfter.x),
       this.world.position.y + (screenPoint.y - screenAfter.y),
     );
+    this.updateGrid();
   }
 
   /** Starts a trace draw: snaps and records the start point, and opens the
