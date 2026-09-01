@@ -97,6 +97,154 @@ func TestExportDrillAgainstRealBoard(t *testing.T) {
 	}
 }
 
+// TestExportPositionAgainstRealBoard verifies handleExportPosition end to
+// end over real HTTP, mirroring TestExportGerbersAgainstRealBoard's own
+// real-kicad-cli discipline (Track 2.1, tmp/planning/
+// architecture_and_ai_feature_build_checklist.md).
+func TestExportPositionAgainstRealBoard(t *testing.T) {
+	requireKiCadCLI(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(realMediumBoard(t)))
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = uploadResp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	exportReq := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/export/position", nil)
+	exportResp, err := http.DefaultClient.Do(exportReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exportResp.Body.Close() }()
+	if exportResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(exportResp.Body)
+		t.Fatalf("export status = %d, body = %s", exportResp.StatusCode, body)
+	}
+	if ct := exportResp.Header.Get("Content-Type"); ct != "text/csv" {
+		t.Errorf("Content-Type = %q, want text/csv", ct)
+	}
+
+	body, err := io.ReadAll(exportResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(body), "Ref,Val,Package,PosX,PosY,Rot,Side") {
+		t.Errorf("position file does not start with the real header, got %q", string(body[:min(len(body), 60)]))
+	}
+	if !strings.Contains(string(body), "C_0402") {
+		t.Error("position file does not contain a real footprint name from medium.kicad_pcb")
+	}
+}
+
+// TestExportFabDrawingAgainstRealBoard verifies handleExportFabDrawing end
+// to end over real HTTP.
+func TestExportFabDrawingAgainstRealBoard(t *testing.T) {
+	requireKiCadCLI(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(realMediumBoard(t)))
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = uploadResp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	exportReq := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/export/fab-drawing", nil)
+	exportResp, err := http.DefaultClient.Do(exportReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exportResp.Body.Close() }()
+	if exportResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(exportResp.Body)
+		t.Fatalf("export status = %d, body = %s", exportResp.StatusCode, body)
+	}
+	if ct := exportResp.Header.Get("Content-Type"); ct != "application/pdf" {
+		t.Errorf("Content-Type = %q, want application/pdf", ct)
+	}
+
+	body, err := io.ReadAll(exportResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(body, []byte("%PDF-")) {
+		t.Errorf("body does not start with the real PDF magic bytes, got %q", body[:min(len(body), 10)])
+	}
+}
+
+// TestExportBOMAgainstRealSchematic verifies handleExportBOM end to end,
+// reading from the schematic session (not the PCB one) -- mirroring
+// TestNetlistEndpointAgainstRealSchematic's own real-schematic discipline.
+func TestExportBOMAgainstRealSchematic(t *testing.T) {
+	requireDockerKiCad9(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	schResp := uploadTestSchematic(t, srv, token, upload.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	defer func() { _ = schResp.Body.Close() }()
+	if schResp.StatusCode != http.StatusCreated {
+		t.Fatalf("schematic upload status = %d, want 201", schResp.StatusCode)
+	}
+
+	bomReq := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/export/bom", nil)
+	bomResp, err := http.DefaultClient.Do(bomReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = bomResp.Body.Close() }()
+	if bomResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(bomResp.Body)
+		t.Fatalf("bom export status = %d, body = %s", bomResp.StatusCode, body)
+	}
+	if ct := bomResp.Header.Get("Content-Type"); ct != "text/csv" {
+		t.Errorf("Content-Type = %q, want text/csv", ct)
+	}
+
+	body, err := io.ReadAll(bomResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bomBody := string(body)
+	if !strings.Contains(bomBody, `"Refs","Value","Footprint","Qty","DNP"`) {
+		t.Errorf("BOM does not contain the real, fixed header row, got %q", bomBody[:min(len(bomBody), 80)])
+	}
+	for _, want := range []string{"J1", "J2", "J3", "J4"} {
+		if !strings.Contains(bomBody, want) {
+			t.Errorf("BOM missing real reference designator %q", want)
+		}
+	}
+}
+
+func TestExportBOMNoSchematicYet(t *testing.T) {
+	requireDockerKiCad9(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	upload := uploadTestProject(t, srv, token)
+
+	req := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/export/bom", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("bom export with no schematic status = %d, want 404", resp.StatusCode)
+	}
+}
+
 func TestExportGerbersRejectsNonOwner(t *testing.T) {
 	requireKiCadCLI(t)
 	srv, authSvc := newTestServerWithAuth(t)

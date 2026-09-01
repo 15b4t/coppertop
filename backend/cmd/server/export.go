@@ -45,9 +45,11 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 			Name:       "kicad-7.0.11",
 			BinaryPath: path,
 			Supports: map[batch.Operation]bool{
-				batch.OpPCBExportSVG:     true,
-				batch.OpPCBExportGerbers: true,
-				batch.OpPCBExportDrill:   true,
+				batch.OpPCBExportSVG:        true,
+				batch.OpPCBExportGerbers:    true,
+				batch.OpPCBExportDrill:      true,
+				batch.OpPCBExportPosition:   true,
+				batch.OpPCBExportFabDrawing: true,
 			},
 			MaxOpenableFormatVersion: 20221018,
 		})
@@ -62,6 +64,12 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 				batch.OpDRC:              true,
 				batch.OpERC:              true,
 				batch.OpSchExportNetlist: true,
+				// sch export bom is a KiCad 9.0+ subcommand -- 7.0.11's own
+				// "sch export" subcommand list has no "bom" at all (see
+				// internal/batch's OpSchExportBOM doc comment), so unlike
+				// pos/fab-drawing this one cannot be registered under the
+				// 7.0.11 build above at any format version.
+				batch.OpSchExportBOM: true,
 			},
 			MaxOpenableFormatVersion: 20241229,
 		})
@@ -89,12 +97,15 @@ func newBatchSandbox(workDir string) *batch.Sandbox {
 			Name:       "kicad-10.0.6-local",
 			BinaryPath: path,
 			Supports: map[batch.Operation]bool{
-				batch.OpPCBExportSVG:     true,
-				batch.OpPCBExportGerbers: true,
-				batch.OpPCBExportDrill:   true,
-				batch.OpDRC:              true,
-				batch.OpERC:              true,
-				batch.OpSchExportNetlist: true,
+				batch.OpPCBExportSVG:        true,
+				batch.OpPCBExportGerbers:    true,
+				batch.OpPCBExportDrill:      true,
+				batch.OpPCBExportPosition:   true,
+				batch.OpPCBExportFabDrawing: true,
+				batch.OpDRC:                 true,
+				batch.OpERC:                 true,
+				batch.OpSchExportNetlist:    true,
+				batch.OpSchExportBOM:        true,
 			},
 			MaxOpenableFormatVersion: 20260306,
 		})

@@ -77,4 +77,47 @@ var operationSpecs = map[Operation]OperationSpec{
 		OutputIsDirectory: false,
 		singleOutputExt:   ".net",
 	},
+	OpPCBExportPosition: {
+		// Verified 2026-09-02 against backend/testdata/boards/medium.kicad_pcb
+		// with the real, locally installed kicad-cli 7.0.11: real output is a
+		// CSV with header "Ref,Val,Package,PosX,PosY,Rot,Side" -- this
+		// platform's own fixed choice (csv/mm/both, no per-request format
+		// picker, matching Gerbers/DRC's "one fixed shape" convention), not
+		// exposed via ExtraArgs since none of these three is meaningfully
+		// request-varying the way SVG's --layers is.
+		Argv:              []string{"pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both"},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".csv",
+	},
+	OpPCBExportFabDrawing: {
+		// Verified 2026-09-02 against medium.kicad_pcb with kicad-cli
+		// 7.0.11: real output starts "%PDF-1.5". Layer list
+		// (F.Fab,F.SilkS,Edge.Cuts) is this platform's own fixed choice for
+		// "a fabrication drawing" specifically -- F.Fab is real KiCad's own
+		// fabrication-outline layer (confirmed present in the corpus, grep
+		// of medium.kicad_pcb's own layer table), distinct from the copper
+		// layers a Gerber export needs.
+		Argv:              []string{"pcb", "export", "pdf", "--layers", "F.Fab,F.SilkS,Edge.Cuts", "--include-border-title"},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".pdf",
+	},
+	OpSchExportBOM: {
+		// Verified 2026-09-02 against backend/testdata/schematics/
+		// Arduino_Uno.kicad_sch, real kicad/kicad:9.0 Docker image: real
+		// output is a quoted CSV using --labels' header row, grouped rows
+		// per --group-by. --fields/--labels reproduce kicad-cli's own
+		// documented default; --group-by "Value,Footprint" is this
+		// platform's own fixed choice (a fab wants identical parts grouped
+		// together, not one row per placed symbol) -- no per-request BOM
+		// knob is exposed, per this platform's existing "one fixed shape"
+		// convention for manufacturing outputs.
+		Argv: []string{
+			"sch", "export", "bom",
+			"--fields", "Reference,Value,Footprint,${QUANTITY},${DNP}",
+			"--labels", "Refs,Value,Footprint,Qty,DNP",
+			"--group-by", "Value,Footprint",
+		},
+		OutputIsDirectory: false,
+		singleOutputExt:   ".csv",
+	},
 }

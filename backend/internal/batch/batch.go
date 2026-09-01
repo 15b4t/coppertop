@@ -39,11 +39,13 @@ type Operation string
 // each one's real, verified argv shape, and cmd/server/export.go's
 // newBatchSandbox for which configured KiCadBuild(s) actually support each.
 const (
-	OpPCBExportSVG     Operation = "pcb_export_svg"
-	OpPCBExportGerbers Operation = "pcb_export_gerbers"
-	OpPCBExportDrill   Operation = "pcb_export_drill"
-	OpDRC              Operation = "drc"
-	OpERC              Operation = "erc"
+	OpPCBExportSVG        Operation = "pcb_export_svg"
+	OpPCBExportGerbers    Operation = "pcb_export_gerbers"
+	OpPCBExportDrill      Operation = "pcb_export_drill"
+	OpPCBExportPosition   Operation = "pcb_export_position"
+	OpPCBExportFabDrawing Operation = "pcb_export_fab_drawing"
+	OpDRC                 Operation = "drc"
+	OpERC                 Operation = "erc"
 	// OpSchExportNetlist is `kicad-cli sch export netlist` (Phase 3 slice 4,
 	// R-SCH-6) -- verified 2026-08-31 against a real
 	// backend/testdata/schematics/Arduino_Uno.kicad_sch, both against the
@@ -58,6 +60,16 @@ const (
 	// newBatchSandbox's own comment) rather than adding that per-format
 	// distinction on the strength of one file's evidence.
 	OpSchExportNetlist Operation = "sch_export_netlist"
+	// OpSchExportBOM is `kicad-cli sch export bom` (Track 2.2, tmp/planning/
+	// architecture_and_ai_feature_build_checklist.md). Verified 2026-09-02
+	// against the real kicad/kicad:9.0 Docker image and the locally
+	// installed KiCad 10.0.6 build, both against
+	// backend/testdata/schematics/Arduino_Uno.kicad_sch -- kicad-cli 7.0.11
+	// has no such subcommand at all (its "sch export" subcommand list is
+	// {dxf,hpgl,netlist,pdf,ps,python-bom,svg} -- only the older
+	// "python-bom" exists there), the same kind of per-build capability gap
+	// OpDRC/OpERC/OpSchExportNetlist already model.
+	OpSchExportBOM Operation = "sch_export_bom"
 )
 
 // KiCadBuild describes one installed kicad-cli binary: what it can

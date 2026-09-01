@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 
@@ -158,5 +159,177 @@ func handleExportGerbers(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *Projec
 func handleExportDrill(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		runDirectoryExport(w, r, sandbox, pool, reg, authSvc, limits, batch.OpPCBExportDrill, "export drill", "drill.zip")
+	}
+}
+
+// runSingleFilePCBExport is runDirectoryExport's single-output-file
+// counterpart (Track 2.1/2.3, tmp/planning/
+// architecture_and_ai_feature_build_checklist.md): both new PCB exports
+// (position, fab drawing) produce exactly one real file, the same shape
+// handleExportSVG already established inline before Gerbers/Drill's shared
+// helper existed -- factored out here since this is now the third call site
+// of that same shape, not the first.
+func runSingleFilePCBExport(
+	w http.ResponseWriter, r *http.Request,
+	sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits,
+	op batch.Operation, logLabel, outputFilename, contentType string,
+) {
+	accountID, ok := authSvc.FromRequest(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	projectID := r.PathValue("id")
+	if !authSvc.Owns(r.Context(), accountID, projectID) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if sandbox == nil {
+		writeError(w, http.StatusServiceUnavailable, "BATCH_TOOLING_UNAVAILABLE")
+		return
+	}
+	if !limits.allowBatch(accountID) {
+		writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+		return
+	}
+
+	var kicadVersionStr string
+	if err := pool.QueryRow(r.Context(),
+		`SELECT kicad_version FROM projects WHERE id = $1`, projectID,
+	).Scan(&kicadVersionStr); err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	fileFormatVersion, err := strconv.Atoi(kicadVersionStr)
+	if err != nil {
+		log.Printf("%s: parsing kicad_version %q: %v", logLabel, kicadVersionStr, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	router, err := reg.routerFor(r.Context(), projectID)
+	if err != nil {
+		log.Printf("%s: loading project %s: %v", logLabel, projectID, err)
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	serialized, _ := router.Session().Snapshot()
+
+	result, err := sandbox.Run(r.Context(), batch.Request{
+		Operation:         op,
+		InputFilename:     "board.kicad_pcb",
+		Input:             []byte(serialized),
+		FileFormatVersion: fileFormatVersion,
+	})
+	if err != nil {
+		writeBatchRunError(w, logLabel, err)
+		return
+	}
+	if result.TimedOut {
+		writeError(w, http.StatusGatewayTimeout, "BATCH_TIMEOUT")
+		return
+	}
+	if result.ExitCode != 0 {
+		log.Printf("%s: kicad-cli exited %d: %s", logLabel, result.ExitCode, result.Stderr)
+		writeError(w, http.StatusBadGateway, "BATCH_FAILED")
+		return
+	}
+	file, ok := result.OutputFiles["board"+filepath.Ext(outputFilename)]
+	if !ok {
+		log.Printf("%s: no board%s in output files (%d files returned)", logLabel, filepath.Ext(outputFilename), len(result.OutputFiles))
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+outputFilename+`"`)
+	_, _ = w.Write(file)
+}
+
+// handleExportPosition runs OpPCBExportPosition (pick-and-place) against a
+// project's current live state and returns the real CSV file.
+func handleExportPosition(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		runSingleFilePCBExport(w, r, sandbox, pool, reg, authSvc, limits, batch.OpPCBExportPosition, "export position", "position.csv", "text/csv")
+	}
+}
+
+// handleExportFabDrawing runs OpPCBExportFabDrawing against a project's
+// current live state and returns the real PDF file.
+func handleExportFabDrawing(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		runSingleFilePCBExport(w, r, sandbox, pool, reg, authSvc, limits, batch.OpPCBExportFabDrawing, "export fab drawing", "fab-drawing.pdf", "application/pdf")
+	}
+}
+
+// handleExportBOM runs OpSchExportBOM against a project's current live
+// schematic session (schRegistry, not the PCB registry -- a BOM is a
+// schematic-side artifact, same "reads from the schematic" precedent
+// handleNetlist/handleERC already established) and returns the real CSV
+// file. A project with no schematic yet gets an honest NO_SCHEMATIC error
+// (schematicFileFormatVersion, netlist.go), never a silent empty file.
+func handleExportBOM(sandbox *batch.Sandbox, pool *pgxpool.Pool, schRegistry *SchematicRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if sandbox == nil {
+			writeError(w, http.StatusServiceUnavailable, "BATCH_TOOLING_UNAVAILABLE")
+			return
+		}
+		if !limits.allowBatch(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+			return
+		}
+
+		fileFormatVersion, ok := schematicFileFormatVersion(w, r, pool, projectID)
+		if !ok {
+			return
+		}
+
+		router, err := schRegistry.routerFor(r.Context(), projectID)
+		if err != nil {
+			log.Printf("export bom: loading project %s: %v", projectID, err)
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		serialized, _ := router.Session().Snapshot()
+
+		result, err := sandbox.Run(r.Context(), batch.Request{
+			Operation:         batch.OpSchExportBOM,
+			InputFilename:     "schematic.kicad_sch",
+			Input:             []byte(serialized),
+			FileFormatVersion: fileFormatVersion,
+		})
+		if err != nil {
+			writeBatchRunError(w, "export bom", err)
+			return
+		}
+		if result.TimedOut {
+			writeError(w, http.StatusGatewayTimeout, "BATCH_TIMEOUT")
+			return
+		}
+		if result.ExitCode != 0 {
+			log.Printf("export bom: kicad-cli exited %d: %s", result.ExitCode, result.Stderr)
+			writeError(w, http.StatusBadGateway, "BATCH_FAILED")
+			return
+		}
+		bom, ok := result.OutputFiles["schematic.csv"]
+		if !ok {
+			log.Printf("export bom: no schematic.csv in output files (%d files returned)", len(result.OutputFiles))
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/csv")
+		w.Header().Set("Content-Disposition", `attachment; filename="bom.csv"`)
+		_, _ = w.Write(bom)
 	}
 }

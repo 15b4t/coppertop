@@ -1,12 +1,14 @@
 package batch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,9 +33,11 @@ func realKiCad7Build(t *testing.T) KiCadBuild {
 		Name:       "kicad-7.0.11",
 		BinaryPath: path,
 		Supports: map[Operation]bool{
-			OpPCBExportSVG:     true,
-			OpPCBExportGerbers: true,
-			OpPCBExportDrill:   true,
+			OpPCBExportSVG:        true,
+			OpPCBExportGerbers:    true,
+			OpPCBExportDrill:      true,
+			OpPCBExportPosition:   true,
+			OpPCBExportFabDrawing: true,
 		},
 		MaxOpenableFormatVersion: 20221018,
 	}
@@ -233,8 +237,9 @@ func realKiCad9DockerBuild(t *testing.T) KiCadBuild {
 		Name:        "kicad-9.0-docker",
 		DockerImage: "kicad/kicad:9.0",
 		Supports: map[Operation]bool{
-			OpDRC: true,
-			OpERC: true,
+			OpDRC:          true,
+			OpERC:          true,
+			OpSchExportBOM: true,
 		},
 		// Verified openable: both KiCad-7-era (medium, 20221018) and
 		// KiCad-9-era (small/large, 20241229) corpus files.
@@ -379,4 +384,103 @@ func mapKeys(m map[string][]byte) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+func arduinoSchematic(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "schematics", "Arduino_Uno.kicad_sch"))
+	if err != nil {
+		t.Fatalf("reading Arduino_Uno.kicad_sch: %v", err)
+	}
+	return data
+}
+
+// TestPCBExportPositionAgainstRealBoard confirms the real pick-and-place
+// (position file) shape: verified 2026-09-02 against kicad-cli 7.0.11, real
+// header "Ref,Val,Package,PosX,PosY,Rot,Side".
+func TestPCBExportPositionAgainstRealBoard(t *testing.T) {
+	s := testSandbox(t)
+	result, err := s.Run(context.Background(), Request{
+		Operation:         OpPCBExportPosition,
+		InputFilename:     "board.kicad_pcb",
+		Input:             mediumBoard(t),
+		FileFormatVersion: 20221018,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0; stderr = %s", result.ExitCode, result.Stderr)
+	}
+	pos, ok := result.OutputFiles["board.csv"]
+	if !ok {
+		t.Fatalf("OutputFiles = %v, want a board.csv entry", mapKeys(result.OutputFiles))
+	}
+	header := string(pos[:min(len(pos), 40)])
+	if !strings.Contains(header, "Ref,Val,Package,PosX,PosY,Rot,Side") {
+		t.Errorf("position file does not start with the real header, got %q", header)
+	}
+	// A real designator/footprint pair, not just a well-formed empty file.
+	if !strings.Contains(string(pos), "C_0402") {
+		t.Error("position file does not contain a real footprint name from medium.kicad_pcb")
+	}
+}
+
+// TestPCBExportFabDrawingAgainstRealBoard confirms real PDF output.
+func TestPCBExportFabDrawingAgainstRealBoard(t *testing.T) {
+	s := testSandbox(t)
+	result, err := s.Run(context.Background(), Request{
+		Operation:         OpPCBExportFabDrawing,
+		InputFilename:     "board.kicad_pcb",
+		Input:             mediumBoard(t),
+		FileFormatVersion: 20221018,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0; stderr = %s", result.ExitCode, result.Stderr)
+	}
+	pdf, ok := result.OutputFiles["board.pdf"]
+	if !ok {
+		t.Fatalf("OutputFiles = %v, want a board.pdf entry", mapKeys(result.OutputFiles))
+	}
+	if !bytes.HasPrefix(pdf, []byte("%PDF-")) {
+		t.Errorf("board.pdf does not start with the real PDF magic bytes, got %q", pdf[:min(len(pdf), 10)])
+	}
+}
+
+// TestSchExportBOMAgainstRealSchematicViaDocker confirms the real BOM shape
+// against the Docker-backed KiCad 9.0 build (7.0.11 has no `sch export bom`
+// subcommand at all -- see OpSchExportBOM's own doc comment).
+func TestSchExportBOMAgainstRealSchematicViaDocker(t *testing.T) {
+	build := realKiCad9DockerBuild(t)
+	s := NewSandbox([]KiCadBuild{build}, t.TempDir(), 2, 60*time.Second, 2_000_000)
+
+	result, err := s.Run(context.Background(), Request{
+		Operation:         OpSchExportBOM,
+		InputFilename:     "schematic.kicad_sch",
+		Input:             arduinoSchematic(t),
+		FileFormatVersion: 20221206,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0; stderr = %s", result.ExitCode, result.Stderr)
+	}
+	bom, ok := result.OutputFiles["schematic.csv"]
+	if !ok {
+		t.Fatalf("OutputFiles = %v, want a schematic.csv entry", mapKeys(result.OutputFiles))
+	}
+	body := string(bom)
+	if !strings.Contains(body, `"Refs","Value","Footprint","Qty","DNP"`) {
+		t.Errorf("BOM does not start with the real, fixed header row, got %q", body[:min(len(body), 80)])
+	}
+	// Arduino_Uno.kicad_sch has 4 real connector symbols (J1-J4).
+	for _, want := range []string{"J1", "J2", "J3", "J4"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("BOM missing real reference designator %q", want)
+		}
+	}
 }
