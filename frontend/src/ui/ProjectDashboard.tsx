@@ -12,6 +12,8 @@ import {
   type ProjectSummary,
   type UploadResponse,
 } from "./api";
+import { Blueprint, Button, Divider, IconButton, Tag } from "./kit";
+import type { Theme } from "./theme";
 
 export interface ProjectDashboardProps {
   /** Opens the placement editor against an already-created project --
@@ -27,6 +29,19 @@ export interface ProjectDashboardProps {
   /** The session's bearer token is invalid/expired (a 401 from any call
    * here) -- the caller (App.tsx) resets to the auth screen. */
   onUnauthorized: () => void;
+  /** Chrome theme state, owned by App.tsx (src/ui/theme.ts) -- rendered
+   * inline in this header rather than as a floating overlay so it can't
+   * cover another control (see App.tsx's own comment on this). */
+  theme: Theme;
+  onToggleTheme: () => void;
+}
+
+function formatDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return iso;
+  }
 }
 
 /**
@@ -35,8 +50,21 @@ export interface ProjectDashboardProps {
  * uploading a new project. Previously there was no such page at all --
  * PCBEditor.tsx owned a single UploadForm and nothing else, so a second
  * project was unreachable from the browser.
+ *
+ * Styled after the coppertop mockup's Home screen (tmp/design/
+ * ui_overhaul_plan.md §5 step 2): the most-recently-created project (the
+ * list is server-sorted `created_at DESC`, backend/cmd/server/projects.go)
+ * gets the blueprint-framed featured card; the rest render as a compact
+ * list. Every project keeps the same full action set regardless -- the
+ * featured treatment is visual only, not a capability difference.
  */
-export function ProjectDashboard({ onOpenProject, onOpenSchematic, onUnauthorized }: ProjectDashboardProps) {
+export function ProjectDashboard({
+  onOpenProject,
+  onOpenSchematic,
+  onUnauthorized,
+  theme,
+  onToggleTheme,
+}: ProjectDashboardProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,43 +185,91 @@ export function ProjectDashboard({ onOpenProject, onOpenSchematic, onUnauthorize
     onUnauthorized();
   };
 
+  const rowProps = (p: ProjectSummary) => ({
+    project: p,
+    busy: busyId === p.id,
+    renaming: renamingId === p.id,
+    confirmingDelete: confirmingDeleteId === p.id,
+    onOpen: () => handleOpen(p),
+    onOpenSchematic: () => handleOpenSchematic(p),
+    onStartRename: () => setRenamingId(p.id),
+    onCancelRename: () => setRenamingId(null),
+    onCommitRename: (name: string) =>
+      withBusy(p.id, async () => {
+        await renameProject(p.id, name);
+        setRenamingId(null);
+      }),
+    onToggleArchive: () => withBusy(p.id, () => setProjectArchived(p.id, !p.archived_at)),
+    onDuplicate: () => withBusy(p.id, () => duplicateProject(p.id).then(() => undefined)),
+    onStartDelete: () => setConfirmingDeleteId(p.id),
+    onCancelDelete: () => setConfirmingDeleteId(null),
+    onConfirmDelete: () =>
+      withBusy(p.id, async () => {
+        await deleteProject(p.id);
+        setConfirmingDeleteId(null);
+      }),
+  });
+
+  const [featured, ...rest] = projects;
+
   return (
-    <div className="flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 px-4">
-        <h1 className="text-sm font-semibold tracking-wide text-neutral-300 uppercase">Your projects</h1>
-        <button type="button" onClick={handleLogout} className="text-xs text-neutral-500 hover:text-neutral-300">
-          Log out
-        </button>
+    <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
+      <header className="flex h-9 shrink-0 items-center justify-between border-b border-app-line bg-app-toolbar px-3">
+        <span className="font-heading text-[15px] font-semibold tracking-[.13em] text-app-text uppercase">
+          coppertop
+        </span>
+        <div className="flex items-center gap-2.5">
+          <IconButton
+            title={theme === "light" ? "Switch to dark chrome" : "Switch to light chrome"}
+            onClick={onToggleTheme}
+          >
+            {theme === "light" ? "☾" : "☀"}
+          </IconButton>
+          <Divider />
+          <button type="button" onClick={handleLogout} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
+            Log out
+          </button>
+        </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
-        <section className="mb-6 flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
-          <label className="flex cursor-pointer items-center gap-2 rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600">
-            {uploading ? "Uploading..." : "Upload new project"}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".kicad_pcb"
-              disabled={uploading}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleUpload(file);
-              }}
-            />
-          </label>
-          <span className="text-xs text-neutral-500">Uploads a .kicad_pcb file as a new project.</span>
-          {uploadError && <span className="text-xs text-red-400">{uploadError}</span>}
+      <main className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[1080px] px-10 pt-11 pb-15">
+          <div className="flex items-end justify-between border-b border-app-line pb-3.5">
+            <div>
+              <div className="font-heading text-[10.5px] font-semibold tracking-[.16em] text-app-accent uppercase">
+                Workspace
+              </div>
+              <h1 className="mt-0.5 text-[38px] leading-none">Projects</h1>
+            </div>
+            <div className="flex gap-1.5">
+              <label className="inline-flex h-[31px] cursor-pointer items-center border border-app-line bg-transparent px-3.5 font-heading text-[13.5px] font-semibold text-app-text">
+                {uploading ? "Uploading..." : "Upload existing project"}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".kicad_pcb"
+                  disabled={uploading}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleUpload(file);
+                  }}
+                />
+              </label>
+              <Button variant="solid" size="lg" onClick={() => setShowBlankForm((v) => !v)}>
+                New blank project
+              </Button>
+            </div>
+          </div>
+          {uploadError && <p className="mt-2 text-xs text-err">{uploadError}</p>}
 
-          <span className="mx-1 h-4 w-px bg-neutral-800" aria-hidden="true" />
-
-          {showBlankForm ? (
+          {showBlankForm && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleCreateBlank();
               }}
-              className="flex items-center gap-2"
+              className="mt-3 flex items-center gap-2"
             >
               <input
                 autoFocus
@@ -201,15 +277,11 @@ export function ProjectDashboard({ onOpenProject, onOpenSchematic, onUnauthorize
                 onChange={(e) => setBlankName(e.target.value)}
                 placeholder="Untitled Board"
                 disabled={creatingBlank}
-                className="w-48 rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+                className="w-56 border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
               />
-              <button
-                type="submit"
-                disabled={creatingBlank}
-                className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600"
-              >
+              <Button type="submit" variant="solid" size="md" disabled={creatingBlank}>
                 {creatingBlank ? "Creating..." : "Create"}
-              </button>
+              </Button>
               <button
                 type="button"
                 disabled={creatingBlank}
@@ -218,73 +290,50 @@ export function ProjectDashboard({ onOpenProject, onOpenSchematic, onUnauthorize
                   setBlankName("");
                   setBlankError(null);
                 }}
-                className="text-xs text-neutral-500 hover:text-neutral-300"
+                className="cursor-pointer text-xs text-app-faint hover:text-app-dim"
               >
                 Cancel
               </button>
+              {blankError && <span className="text-xs text-err">{blankError}</span>}
             </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowBlankForm(true)}
-              className="rounded border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-800"
-            >
-              New blank project
-            </button>
           )}
-          {blankError && <span className="text-xs text-red-400">{blankError}</span>}
-        </section>
 
-        <div className="mb-3 flex items-center justify-between">
-          <label className="flex items-center gap-2 text-xs text-neutral-400">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-              className="h-3.5 w-3.5 accent-blue-600"
-            />
-            Show archived
-          </label>
-          {error && <span className="text-xs text-red-400">{error}</span>}
-        </div>
-
-        {loading ? (
-          <p className="text-sm text-neutral-500">Loading...</p>
-        ) : projects.length === 0 ? (
-          <p className="text-sm text-neutral-500">No projects yet. Upload one above to get started.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {projects.map((p) => (
-              <ProjectRow
-                key={p.id}
-                project={p}
-                busy={busyId === p.id}
-                renaming={renamingId === p.id}
-                confirmingDelete={confirmingDeleteId === p.id}
-                onOpen={() => handleOpen(p)}
-                onOpenSchematic={() => handleOpenSchematic(p)}
-                onStartRename={() => setRenamingId(p.id)}
-                onCancelRename={() => setRenamingId(null)}
-                onCommitRename={(name) =>
-                  withBusy(p.id, async () => {
-                    await renameProject(p.id, name);
-                    setRenamingId(null);
-                  })
-                }
-                onToggleArchive={() => withBusy(p.id, () => setProjectArchived(p.id, !p.archived_at))}
-                onDuplicate={() => withBusy(p.id, () => duplicateProject(p.id).then(() => undefined))}
-                onStartDelete={() => setConfirmingDeleteId(p.id)}
-                onCancelDelete={() => setConfirmingDeleteId(null)}
-                onConfirmDelete={() =>
-                  withBusy(p.id, async () => {
-                    await deleteProject(p.id);
-                    setConfirmingDeleteId(null);
-                  })
-                }
+          <div className="mt-4 flex items-center justify-between">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-app-dim">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                className="h-3.5 w-3.5 accent-app-accent"
               />
-            ))}
-          </ul>
-        )}
+              Show archived
+            </label>
+            {error && <span className="text-xs text-err">{error}</span>}
+          </div>
+
+          {loading ? (
+            <p className="mt-6 text-sm text-app-dim">Loading...</p>
+          ) : projects.length === 0 ? (
+            <p className="mt-6 text-sm text-app-dim">No projects yet. Create or upload one above to get started.</p>
+          ) : (
+            <>
+              <FeaturedProjectCard {...rowProps(featured)} />
+
+              {rest.length > 0 && (
+                <div className="mt-8">
+                  <div className="mb-1.5 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+                    Other projects
+                  </div>
+                  <ul>
+                    {rest.map((p) => (
+                      <CompactProjectRow key={p.id} {...rowProps(p)} />
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </main>
     </div>
   );
@@ -307,7 +356,74 @@ interface ProjectRowProps {
   onConfirmDelete: () => void;
 }
 
-function ProjectRow({
+function StatusTags({ project }: { project: ProjectSummary }) {
+  return (
+    <>
+      {project.archived_at && <Tag tone="neutral">Archived</Tag>}
+      {!project.write_access && (
+        <Tag tone="warn" title="Unsupported KiCad version -- opens read-only">
+          Read-only
+        </Tag>
+      )}
+    </>
+  );
+}
+
+function SecondaryActions({
+  busy,
+  renaming,
+  confirmingDelete,
+  onStartRename,
+  onToggleArchive,
+  onDuplicate,
+  onStartDelete,
+  onCancelDelete,
+  onConfirmDelete,
+  isArchived,
+}: Pick<
+  ProjectRowProps,
+  | "busy"
+  | "renaming"
+  | "confirmingDelete"
+  | "onStartRename"
+  | "onToggleArchive"
+  | "onDuplicate"
+  | "onStartDelete"
+  | "onCancelDelete"
+  | "onConfirmDelete"
+> & { isArchived: boolean }) {
+  if (confirmingDelete) {
+    return (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-err">Delete permanently?</span>
+        <button type="button" disabled={busy} onClick={onConfirmDelete} className="cursor-pointer text-err hover:opacity-80">
+          Confirm
+        </button>
+        <button type="button" onClick={onCancelDelete} className="cursor-pointer text-app-faint hover:text-app-dim">
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex shrink-0 items-center gap-3 text-xs text-app-faint">
+      <button type="button" disabled={busy || renaming} onClick={onStartRename} className="cursor-pointer hover:text-app-dim">
+        Rename
+      </button>
+      <button type="button" disabled={busy} onClick={onDuplicate} className="cursor-pointer hover:text-app-dim">
+        Duplicate
+      </button>
+      <button type="button" disabled={busy} onClick={onToggleArchive} className="cursor-pointer hover:text-app-dim">
+        {isArchived ? "Unarchive" : "Archive"}
+      </button>
+      <button type="button" disabled={busy} onClick={onStartDelete} className="cursor-pointer text-err/80 hover:text-err">
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function FeaturedProjectCard({
   project,
   busy,
   renaming,
@@ -327,8 +443,8 @@ function ProjectRow({
   const isArchived = Boolean(project.archived_at);
 
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-3">
-      <div className="min-w-0 flex-1">
+    <Blueprint className="mt-7 grid grid-cols-[1.35fr_1fr] gap-6 p-5">
+      <div>
         {renaming ? (
           <form
             onSubmit={(e) => {
@@ -341,68 +457,145 @@ function ProjectRow({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-sm text-neutral-100"
+              className="min-w-0 flex-1 border border-app-line bg-app-sunk px-2 py-1 text-lg text-app-text"
             />
-            <button type="submit" disabled={busy} className="text-xs text-blue-400 hover:text-blue-300">
+            <Button type="submit" size="md" disabled={busy}>
               Save
-            </button>
-            <button type="button" onClick={onCancelRename} className="text-xs text-neutral-500 hover:text-neutral-300">
+            </Button>
+            <Button size="md" onClick={onCancelRename}>
               Cancel
-            </button>
+            </Button>
           </form>
         ) : (
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm text-neutral-100">{project.name}</span>
-            {isArchived && (
-              <span className="rounded-full bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-400">Archived</span>
-            )}
-            {!project.write_access && (
-              <span
-                className="rounded-full bg-yellow-900/40 px-1.5 py-0.5 text-[10px] text-yellow-300"
-                title="Unsupported KiCad version -- opens read-only"
-              >
-                Read-only
-              </span>
-            )}
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="text-[27px] leading-none">{project.name}</h2>
+            <span className="font-mono text-[10.5px] text-app-dim">
+              {project.kicad_version || "unknown version"} · rev {project.latest_revision}
+            </span>
           </div>
         )}
-        <p className="text-xs text-neutral-500">
-          {project.kicad_version || "unknown version"} · revision {project.latest_revision}
-        </p>
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <StatusTags project={project} />
+        </div>
+        <div className="mt-4 flex gap-1.5">
+          <Button size="md" onClick={onOpenSchematic} disabled={busy}>
+            Open schematic
+          </Button>
+          <Button variant="solid" size="md" onClick={onOpen} disabled={busy}>
+            Open PCB
+          </Button>
+        </div>
+        <div className="mt-3">
+          <SecondaryActions
+            busy={busy}
+            renaming={renaming}
+            confirmingDelete={confirmingDelete}
+            onStartRename={onStartRename}
+            onToggleArchive={onToggleArchive}
+            onDuplicate={onDuplicate}
+            onStartDelete={onStartDelete}
+            onCancelDelete={onCancelDelete}
+            onConfirmDelete={onConfirmDelete}
+            isArchived={isArchived}
+          />
+        </div>
       </div>
+      <div>
+        <div className="mb-1.5 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
+          Project info
+        </div>
+        <InfoRow label="Created" value={formatDate(project.created_at)} />
+        <InfoRow label="Revision" value={String(project.latest_revision)} />
+        <InfoRow label="KiCad version" value={project.kicad_version || "unknown"} />
+        <InfoRow label="Access" value={project.write_access ? "read/write" : "read-only"} />
+      </div>
+    </Blueprint>
+  );
+}
 
-      {confirmingDelete ? (
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-red-300">Delete permanently?</span>
-          <button type="button" disabled={busy} onClick={onConfirmDelete} className="text-red-400 hover:text-red-300">
-            Confirm
-          </button>
-          <button type="button" onClick={onCancelDelete} className="text-neutral-500 hover:text-neutral-300">
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex h-7 items-center justify-between border-b border-app-line-soft text-[12.5px]">
+      <span className="text-app-dim">{label}</span>
+      <span className="font-mono text-app-text">{value}</span>
+    </div>
+  );
+}
+
+function CompactProjectRow({
+  project,
+  busy,
+  renaming,
+  confirmingDelete,
+  onOpen,
+  onOpenSchematic,
+  onStartRename,
+  onCancelRename,
+  onCommitRename,
+  onToggleArchive,
+  onDuplicate,
+  onStartDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: ProjectRowProps) {
+  const [name, setName] = useState(project.name);
+  const isArchived = Boolean(project.archived_at);
+
+  if (renaming) {
+    return (
+      <li className="border-b border-app-line-soft py-1.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onCommitRename(name);
+          }}
+          className="flex gap-2"
+        >
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="min-w-0 flex-1 border border-app-line bg-app-sunk px-2 py-1 text-sm text-app-text"
+          />
+          <Button size="sm" disabled={busy}>
+            Save
+          </Button>
+          <Button size="sm" onClick={onCancelRename}>
             Cancel
-          </button>
-        </div>
-      ) : (
-        <div className="flex shrink-0 items-center gap-3 text-xs">
-          <button type="button" disabled={busy} onClick={onOpen} className="text-blue-400 hover:text-blue-300">
-            Open
-          </button>
-          <button type="button" disabled={busy} onClick={onOpenSchematic} className="text-blue-400 hover:text-blue-300">
-            Schematic
-          </button>
-          <button type="button" disabled={busy || renaming} onClick={onStartRename} className="text-neutral-400 hover:text-neutral-200">
-            Rename
-          </button>
-          <button type="button" disabled={busy} onClick={onDuplicate} className="text-neutral-400 hover:text-neutral-200">
-            Duplicate
-          </button>
-          <button type="button" disabled={busy} onClick={onToggleArchive} className="text-neutral-400 hover:text-neutral-200">
-            {isArchived ? "Unarchive" : "Archive"}
-          </button>
-          <button type="button" disabled={busy} onClick={onStartDelete} className="text-red-400 hover:text-red-300">
-            Delete
-          </button>
-        </div>
-      )}
+          </Button>
+        </form>
+      </li>
+    );
+  }
+
+  return (
+    <li className="group flex items-center gap-3 border-b border-app-line-soft py-1.5">
+      <button type="button" disabled={busy} onClick={onOpen} className="min-w-0 flex-1 cursor-pointer text-left">
+        <span className="font-mono text-[12px] text-app-text group-hover:text-app-accent">{project.name}</span>
+      </button>
+      <div className="flex items-center gap-1.5">
+        <StatusTags project={project} />
+      </div>
+      <span className="w-[78px] shrink-0 text-right font-mono text-[10.5px] text-app-faint">
+        {formatDate(project.created_at)}
+      </span>
+      <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-app-faint">
+        <button type="button" disabled={busy} onClick={onOpenSchematic} className="cursor-pointer hover:text-app-dim">
+          Schematic
+        </button>
+      </div>
+      <SecondaryActions
+        busy={busy}
+        renaming={renaming}
+        confirmingDelete={confirmingDelete}
+        onStartRename={onStartRename}
+        onToggleArchive={onToggleArchive}
+        onDuplicate={onDuplicate}
+        onStartDelete={onStartDelete}
+        onCancelDelete={onCancelDelete}
+        onConfirmDelete={onConfirmDelete}
+        isArchived={isArchived}
+      />
     </li>
   );
 }
