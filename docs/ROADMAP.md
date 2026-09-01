@@ -41,21 +41,44 @@ later document assumes everything before it.
 | Phase | Name | Status | Plan | Architecture |
 | --- | --- | --- | --- | --- |
 | 1 | Ingestion & Placement Editing MVP | **Done** | [plan](plan/phase_01.md) | [architecture](architecture/phase_01.md) |
-| 2 | Platform Foundations & PCB Core Editor | Planned | [plan](plan/phase_02.md) | [architecture](architecture/phase_02.md) |
-| 3 | Schematic Editor | Planned | [plan](plan/phase_03.md) | [architecture](architecture/phase_03.md) |
-| 4 | Live DRC & Tier-2 Routing | Planned | [plan](plan/phase_04.md) | [architecture](architecture/phase_04.md) |
-| 5 | Manufacturing Output & Sourcing | Planned | [plan](plan/phase_05.md) | [architecture](architecture/phase_05.md) |
+| 2 | Platform Foundations & PCB Core Editor | **Implemented** (both end-of-phase spikes reported 2026-08-13; a handful of disclosed, non-blocking gaps remain) | [plan](plan/phase_02.md) | [architecture](architecture/phase_02.md) |
+| 3 | Schematic Editor | **Built, 2026-08-30 – 2026-09-01; own exit gate not yet formally exercised** (S3-5 usability check never run; R-SCH-8/R-LIB-8 disclosed not-built; sync is forward-instantiation only — see plan doc's status line) | [plan](plan/phase_03.md) | [architecture](architecture/phase_03.md) |
+| 4 | Live DRC & Tier-2 Routing | Planned, not started; **unblocked** — the tier-2 latency spike (Phase 2 §8) reported 2026-08-13 and resolved this phase's single load-bearing open question (client-side obstacle index) | [plan](plan/phase_04.md) | [architecture](architecture/phase_04.md) |
+| 5 | Manufacturing Output & Sourcing | Planned, not started; **R-MFG-1's Gerber/drill export already shipped out of sequence** (2026-09-01) — see plan doc's status line | [plan](plan/phase_05.md) | [architecture](architecture/phase_05.md) |
 
 Phases 2 through 5 together form one product arc: a browser-native EDA tool that an experienced
 PCB designer could actually finish a real board in, end to end, and would consider testable against
 Flux by the end of Phase 5. They are sequenced by risk retirement, not by visible-progress order —
 see each plan document's own Risks section for why.
 
+### Work built outside the documented phase sequence
+
+Recorded here, 2026-09-01, so it isn't lost or mistaken for phase-scoped work it wasn't planned as:
+
+- **A UI redesign** ("coppertop": design tokens, a theme toggle, restyled auth/dashboard/PCB-editor/
+  schematic-editor screens, a global command palette wired to real Save/Undo/Redo/DRC/ERC/netlist
+  actions, connectivity-aware ratsnest, adaptive grid spacing). Visual/UX work with no requirement ID
+  in any phase document — none currently owns "UI design system" as a tracked concern, so this landed
+  without updating any plan/architecture doc until now.
+- **Manufacturing Gerber/drill export** (`backend/cmd/server/manufacturing_export.go`, wired to real
+  frontend downloads) — genuinely Phase 5 scope (R-MFG-1), built ahead of Phase 5 starting. Not a
+  contradiction with this document, just out of sequence — see `docs/plan/phase_05.md`'s status line.
+- **Cross-platform PCB import** (`backend/internal/convert`, `POST /api/projects/import`) — real,
+  Docker/`pcbnew`-based import, verified end-to-end against a real sourced EasyEDA fixture, with a
+  fidelity report. **This has no home in any current phase document**, and its own code comments cite
+  an uncommitted planning file (`tmp/planning/MVP_ROADMAP_V2.md`) as its actual origin, not anything
+  under `docs/plan/`. Worse: it directly contradicts this very document's "Deferred beyond this arc"
+  list below, which names multi-EDA import as explicitly out of scope for the whole arc. Flagged
+  plainly rather than quietly resolved one way: either that Deferred-list entry is wrong and should be
+  narrowed (e.g. to schematic import, which genuinely wasn't built), or this was scope creep against
+  this document's own stated boundary. **Owner: Product — decide which, then update this document.**
+
 **Deferred beyond this arc** (tracked so they're not silently lost, not because they're unimportant):
 back-annotation (PCB → schematic), user-uploaded and git-backed libraries, interactive length
 matching and differential-pair routing, push-and-shove routing (out entirely — GPLv3 licensing on
 KiCad's own implementation, see `docs/plan/phase_04.md`'s D-2), 3D/mechanical fit, SPICE simulation,
-multi-EDA import, real-time collaborative editing, team accounts.
+multi-EDA import **(see "Work built outside the documented phase sequence" above — PCB import from
+EasyEDA now contradicts this line)**, real-time collaborative editing, team accounts.
 
 **Beyond this arc**, unchanged from Phase 1's original single-file roadmap appendix and not
 re-planned here: a canonical, database-backed engineering graph (was "Phase 3" in the original

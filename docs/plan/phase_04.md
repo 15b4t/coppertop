@@ -6,13 +6,21 @@
 
 **Version:** v0.1.0 (draft for review)
 
-**Status:** Planned. Not started. **Feasibility is gated on Phase 2's tier-2 latency spike**
-(`docs/plan/phase_02.md` §8) — this document assumes that spike has already reported by the time
-this phase is picked up, and its scope should be re-checked against the spike's actual numbers
-before implementation starts, not built on the strength of this draft alone.
+**Status:** Planned. Not started. **The gating tier-2 latency spike has reported** (2026-08-13,
+`docs/spikes/phase02_tier2_latency_spike.md`) — Candidate A (client-side obstacle index) is confirmed
+feasible with large margin (client-side query p99 ≈0.001-0.002ms vs. a same-machine server
+round-trip floor of p99 ≈0.9-1.2ms, against the ≤8ms budget), resolving this phase's single
+load-bearing open question (`docs/architecture/phase_04.md` Δ1) before implementation starts, exactly
+as this document originally required. This phase's scope (§4) has not been re-checked against the
+spike's actual numbers since it reported — do that before starting, not on the strength of this
+draft alone; the spike's own explicit limitations (no real browser/GPU measured, no real network hop
+measured) still apply.
 
-**Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike) and Phase 3
-(`docs/plan/phase_03.md`), both complete.
+**Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
+(`docs/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5
+usability check never run) — see that document's status line. This phase's actual technical
+prerequisites (a working object lifecycle protocol and a real schematic→netlist→PCB path to route
+against) are present regardless.
 
 ---
 
@@ -71,9 +79,9 @@ complete.)
 
 | ID | Item | Why it matters | Mitigation / Status |
 | --- | --- | --- | --- |
-| **RK-3** | **Tier-2 routing misses its latency gate.** | It is the differentiator and the gate for calling the routing story of this arc done (D-1). | **Primary mitigation already executed**: Phase 2's spike (`docs/plan/phase_02.md` §8) measured this against the `large` board *before* this phase was estimated in detail, specifically so the answer informs this phase's architecture rather than being discovered mid-build. If the spike's answer was "not achievable even client-side," this phase's scope (R-PCB-10..14) needs to be revisited against that finding before any of the work below starts — do not proceed on this document's requirements list as if the spike vindicated it without checking. |
-| OQ-6 | Which subset of KiCad's custom design rules DSL does tier-2 support? | Determines R-PCB-10's real scope — "a defined subset" is not itself a design. | **Open.** Owner: Backend. This is a real, user-facing design decision (which rules an experienced designer would notice missing), not just an implementation detail — resolve with product input, not unilaterally. |
-| (carried from architecture) | Client-side vs. server-side obstacle index (`docs/architecture/phase_04.md`). | Determines whether R-PCB-11 is even the right shape of requirement. | **Should already be answered by Phase 2's spike by the time this phase starts.** If it isn't, that spike is this phase's actual first task, not a historical input. |
+| **RK-3** | **Tier-2 routing misses its latency gate.** | It is the differentiator and the gate for calling the routing story of this arc done (D-1). | **Resolved favorably.** The spike (`docs/spikes/phase02_tier2_latency_spike.md`) found Candidate A comfortably inside the ≤8ms p99 budget by roughly three to four orders of magnitude of headroom — this phase's scope (R-PCB-10..14) proceeds as drafted, not revisited, since the spike vindicated the assumption rather than contradicting it. The spike's own caveats (no real browser/GPU, no real network hop measured) mean this is strong evidence, not a substitute for confirming the same margin holds once a real client-side implementation and a real network are both in the loop. |
+| OQ-6 | Which subset of KiCad's custom design rules DSL does tier-2 support? | Determines R-PCB-10's real scope — "a defined subset" is not itself a design. | **Still open** — not resolved by the latency spike, which measured transport cost only (§6 of that spike explicitly disclaims touching rule evaluation). Owner: Backend/Product. |
+| (carried from architecture) | Client-side vs. server-side obstacle index (`docs/architecture/phase_04.md`). | Determines whether R-PCB-11 is even the right shape of requirement. | **Resolved: client-side (Candidate A)**, per the spike and `docs/architecture/phase_04.md` Δ1's updated status. R-PCB-11 is the right shape of requirement as drafted. |
 
 ## 7. Explicit Non-Goals (this phase)
 

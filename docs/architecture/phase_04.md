@@ -8,13 +8,14 @@ first.
 
 **Version:** v0.1.0 (draft)
 
-**Status:** Planned. **The single most consequential open question in this entire multi-phase arc
-lives in this document (Δ1)** — do not treat anything downstream of it as settled until it's
-answered by Phase 2's tier-2 latency spike (`docs/plan/phase_02.md` §8).
+**Status:** Planned; not yet built. **Δ1's open question is resolved** — the tier-2 latency spike
+(`docs/spikes/phase02_tier2_latency_spike.md`, 2026-08-13) answered it directly: client-side obstacle
+index (Candidate A), by a wide margin. The rest of this document (Δ2-Δ5) can now be treated as this
+phase's actual working design, not a hypothesis pending an unresolved precondition.
 
 ---
 
-## Δ1. Obstacle Index Location — OPEN, load-bearing
+## Δ1. Obstacle Index Location — Resolved: Candidate A (client-side)
 
 The ≤8ms p99 gate (`docs/plan/phase_04.md` §5) for "clearance query + walkaround" is a per-
 `pointermove` operation. Two candidate architectures satisfy the requirement's *shape*; which one
@@ -44,6 +45,18 @@ neither, forcing a D-1 revisit) is viable. Everything else in this document assu
 pending that result, because it is architecturally the safer default (no plausible network topology
 makes Candidate B's round trip faster than Candidate A's local computation, only cheaper to build) —
 but this is a documented assumption to overturn if the spike says otherwise, not a decision.
+
+**Resolved, 2026-08-13** (`docs/spikes/phase02_tier2_latency_spike.md`, answering S2-5): Candidate A
+confirmed, with large margin — client-side spatial-grid query p99 ≈0.001-0.002ms on real board data
+(the `large` corpus board's real footprint bboxes), versus a same-machine server-round-trip floor of
+p99 ≈0.9-1.2ms for a comparably-shaped request (both far under the ≤8ms budget on this measurement,
+but only Candidate A has zero exposure to real-world network RTT, which a real deployment cannot
+avoid the way a same-machine measurement does). The spike's own disclosed limitations still apply
+here: no real browser/GPU was available to measure PixiJS/DOM overhead on top of the raw query
+algorithm, and no real network hop was measured for Candidate B. Given the margin, this is treated as
+decided rather than provisional, but Δ2's payload-cost question below (shipping net-class rules
+client-side) remains genuinely unmeasured by this spike and should be checked once that payload
+actually exists.
 
 ## Δ2. Clearance Rule Representation
 
@@ -92,5 +105,5 @@ Canonical tracking lives in `docs/plan/phase_04.md` §6.
 
 | ID | Question | Blocks |
 | --- | --- | --- |
-| — (Δ1) | Client-side or server-side obstacle index? | R-PCB-11, this entire phase's architecture |
-| OQ-6 (plan) | Which subset of KiCad's rules DSL? | Δ2's IR compilation step |
+| — (Δ1) | Client-side or server-side obstacle index? | **Resolved: client-side (Candidate A).** |
+| OQ-6 (plan) | Which subset of KiCad's rules DSL? | **Still open** — a real product decision, not resolved by the latency spike. Blocks Δ2's IR compilation step. |

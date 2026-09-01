@@ -4,13 +4,30 @@
 
 **Document:** Phase 3 Plan (the *what* and *why*)
 
-**Version:** v0.1.0 (draft for review)
+**Version:** v0.2.0 (built; retrospectively verified against real code, 2026-09-01)
 
-**Status:** Planned. Not started. **Sizing is explicitly gated on Phase 2's `.kicad_sch` spike**
-(`docs/plan/phase_02.md` §8) — the estimate below is provisional until that spike reports.
+**Status:** Substantially built, 2026-08-30 through 2026-09-01, on top of the format spike's
+grammar-reuse finding (`docs/spikes/phase02_kicad_sch_spike.md`, S2-4, reported 2026-08-13).
+Schematic capture (R-SCH-1 through R-SCH-4), ERC (R-SCH-5), netlist generation (R-SCH-6, delegated
+to `kicad-cli` — see architecture Δ3), forward-instantiation update-PCB-from-schematic (R-SCH-7,
+partial — see below), and the hosted symbol library (R-LIB-5/6/7/9) are real, tested, and shipped —
+see `docs/architecture/phase_03.md`'s Δ1-Δ5 for exactly what's built and cited.
+
+**This phase's own exit gate (§9) has not been formally exercised, and should not be read as closed
+just because the bulk of the requirement list is built**: S3-5 (the 5-user timed usability check) has
+never been run; R-SCH-8 (multi-sheet hierarchy) and R-LIB-8 (per-project local symbol library) are
+disclosed, real gaps, not built at all; R-SCH-7/S3-4's sync only ever *adds* new footprints —
+reassigning nets on already-placed pads, or flagging a removed part, is explicitly deferred
+(`cmd/server/syncpcb.go`'s own doc comment); and S3-3's byte-exact round-trip, while genuinely tested
+(`internal/schview`'s own corpus round-trip test, plus per-object-type create/delete round-trip tests
+in `internal/kicad`/`internal/schsession`), is **not** yet wired into a blocking gate the way T-1
+enforces the PCB-side guarantee — `internal/kicad/roundtrip_test.go` still only globs
+`*.kicad_pcb`. OQ-2 (multi-sheet: needed or not?) was never formally answered as a recorded product
+decision in this document — implementation proceeded on a single-sheet assumption anyway (§6's
+updated OQ-2 row). Treat this phase as "built, needs its own closing pass," not "done."
 
 **Depends on:** Phase 2 (`docs/plan/phase_02.md`), complete — specifically the object lifecycle
-protocol (Δ1) and the schematic-format spike's findings.
+protocol (Δ1) and the schematic-format spike's findings. Both satisfied.
 
 ---
 
@@ -80,13 +97,13 @@ Data safety and security requirements are unchanged from Phase 2 (`docs/plan/pha
 
 | ID | Item | Why it matters | Mitigation / Status |
 | --- | --- | --- | --- |
-| **RK-1** | **The schematic editor is underestimated.** It looks tractable and is a second full editor with its own format, grammar, and higher text-fidelity bar than the PCB side. | Most likely source of a year-long overrun in the whole arc. | Phase 2's spike (`docs/plan/phase_02.md` §8) is the direct mitigation — this phase is not estimated in detail until that spike reports with real evidence. If the spike finds the schema materially harder than the grammar reuse suggests, revisit whether this phase should itself be split before implementation starts, rather than discovering that mid-phase. |
-| RK-2 (partial) | **Library management complexity**, symbol side. Every EDA tool accumulates its worst complexity here. | Symbol↔footprint association, variants, and multi-source resolution are exactly where scope creeps. | Ship hosted-and-pinned only (R-LIB-5..9). Resist variants and multi-source resolution until past this arc (`docs/ROADMAP.md`'s deferred list). |
-| OQ-2 | Is multi-sheet hierarchy required, or is single-sheet enough for the target user and board size (`docs/ROADMAP.md`'s ~500-component/4-layer ceiling — held loosely, see Phase 1's own note on not over-indexing gates on an unvalidated number)? | Blocks R-SCH-8 and this phase's estimate. | **Open.** Owner: Product. Answer before this phase's detailed estimate is finalized, since it's a real scope swing, not a detail. |
-| OQ-7 | Are hosted KiCad standard libraries (both footprint, from Phase 2, and symbol, this phase) redistributable under their license terms as part of a commercial SaaS? | Blocks R-LIB-5 outright if the answer is no. | **Open. Legal question, not engineering.** Answer before this phase's library work starts — this is the one item on this list that isn't reversible after the fact if it's shipped and turns out wrong. |
-| OQ-4 (revisited) | Does `kicad-cli`'s ERC JSON report (R-SCH-5) carry object UUIDs the same way its DRC report does (Phase 2's OQ-4)? | Blocks R-SCH-5's location-linking. | **Open.** Verify alongside Phase 2's DRC check — likely the same answer, but confirm rather than assume, since ERC and DRC are different `kicad-cli` subcommands. |
-| OQ-12 *(new — see `docs/architecture/phase_03.md` Δ2)* | How does a schematic symbol instance resolve to its library definition — live `sym-lib-table` lookup, an embedded `lib_symbols` cache, or both, and which is authoritative if they disagree? | Blocks symbol rendering and R-LIB-7. | **Open.** Owner: Backend. Resolve against a real exported `.kicad_sch` as part of, or immediately after, Phase 2's format spike. |
-| OQ-13 *(new — see `docs/architecture/phase_03.md` Δ3)* | Netlist generation: delegate to `kicad-cli` or implement in-house (same category of decision as OQ-3)? | Blocks R-SCH-6 and Δ4's update-PCB-from-schematic mechanism. | **Open.** Owner: Backend. Decide once a working `kicad-cli` sandbox exists (Phase 2) and a real latency/cost comparison is possible. |
+| **RK-1** | **The schematic editor is underestimated.** It looks tractable and is a second full editor with its own format, grammar, and higher text-fidelity bar than the PCB side. | Most likely source of a year-long overrun in the whole arc. | **Built without the split this mitigation anticipated** — full capture, library, netlist/ERC, and forward-instantiation sync were built directly, not staged as "capture first, connectivity later" the format spike recommended. This did not visibly block delivery, but S3-5 (usability) was never run, so whether the result is actually *good*, not just *built*, is still unverified — don't read "shipped fast" as "the risk didn't materialize." |
+| RK-2 (partial) | **Library management complexity**, symbol side. Every EDA tool accumulates its worst complexity here. | Symbol↔footprint association, variants, and multi-source resolution are exactly where scope creeps. | **Held as scoped.** Hosted-and-pinned only (R-LIB-5/6/7/9) — built exactly that way, `internal/symbollib`. No variants, no multi-source resolution. R-LIB-8 (per-project local library) was also *not* built, which is more than this mitigation asked for. |
+| OQ-2 | Is multi-sheet hierarchy required, or is single-sheet enough for the target user and board size (`docs/ROADMAP.md`'s ~500-component/4-layer ceiling — held loosely, see Phase 1's own note on not over-indexing gates on an unvalidated number)? | Blocks R-SCH-8 and this phase's estimate. | **Never formally resolved as a recorded product decision here — recording that gap now, not papering over it.** Implementation proceeded single-sheet-only regardless (`cmd/server/syncpcb.go`'s own doc comment cites an uncommitted `tmp/phase-3/ROADMAP.md` decision, not this document). R-SCH-8 is not built. **Owner: Product — confirm retroactively whether single-sheet-only is actually the intended answer**, since it was decided without going through this document's own process. |
+| OQ-7 | Are hosted KiCad standard libraries (both footprint, from Phase 2, and symbol, this phase) redistributable under their license terms as part of a commercial SaaS? | Blocks R-LIB-5 outright if the answer is no. | **Still genuinely open — and the symbol library was built anyway**, mirroring the same sequencing call Phase 2's D-6 made explicit for footprint libraries (proceed with engineering now, real legal sign-off before public launch). That sequencing decision was written down for D-6; it was not separately re-recorded here even though the same tradeoff was made again for symbols. Recorded now, retroactively: **legal sign-off for both library types must land before public launch**, not before writing more code against them. |
+| OQ-4 (revisited) | Does `kicad-cli`'s ERC JSON report (R-SCH-5) carry object UUIDs the same way its DRC report does (Phase 2's OQ-4)? | Blocks R-SCH-5's location-linking. | **Resolved in practice.** R-SCH-5 (ERC with results linked to schematic locations) is built and shipped (`cmd/server/netlist.go`'s `handleERC`), which requires exactly this — the same `on_canvas`/location-linking shape Phase 2's DRC panel already established. |
+| OQ-12 *(new — see `docs/architecture/phase_03.md` Δ2)* | How does a schematic symbol instance resolve to its library definition — live `sym-lib-table` lookup, an embedded `lib_symbols` cache, or both, and which is authoritative if they disagree? | Blocks symbol rendering and R-LIB-7. | **Resolved: embedded `lib_symbols` cache only, no `sym-lib-table` lookup built at all** — confirmed directly in `internal/symbollib/instantiate.go` and `internal/schsession/structural.go`. |
+| OQ-13 *(new — see `docs/architecture/phase_03.md` Δ3)* | Netlist generation: delegate to `kicad-cli` or implement in-house (same category of decision as OQ-3)? | Blocks R-SCH-6 and Δ4's update-PCB-from-schematic mechanism. | **Resolved: delegate.** `internal/netlist`'s own doc comment states this explicitly — no in-house connectivity algorithm was built. Makes S3-2 true by construction, not by a separate diff test. |
 
 ## 7. Ordering Note (OQ-1, resolved)
 
@@ -110,8 +127,22 @@ reason to reorder Phase 3 and 4.
 
 ## 9. Exit Gate
 
-S3-1 is possible: a board designed from scratch, schematic through a routed (tier-1) layout, with
-S3-2/S3-3/S3-4 passing and S3-5's usability check run (not necessarily perfect — a documented
-result either way). **This gate does not open until Phase 2's schematic-format spike has reported**;
-this document's own requirement list should be revisited against that spike's findings before
-implementation starts, not treated as final on the strength of this draft alone.
+**Not yet formally passed, despite most of the requirement list being built.** The schematic-format
+spike gating this phase's start (§8 there) reported 2026-08-13
+(`docs/spikes/phase02_kicad_sch_spike.md`), and every piece of S3-1's described workflow —
+schematic capture, netlist, sync, footprint placement, tier-1 routing — exists and works
+individually, but:
+
+- S3-1 has never been exercised as one literal end-to-end run in a single test or verification pass.
+- S3-3 is genuinely tested piecemeal (`internal/schview`'s corpus round-trip test,
+  `internal/schsession`'s create/delete round-trip tests) but not wired into a single blocking gate
+  the way T-1 enforces the equivalent PCB-side guarantee.
+- S3-4 only holds for the narrower forward-instantiation scope Δ4 actually built (new footprints
+  only — no net-reassignment, no removed-part flagging).
+- S3-5's usability check has not been run at all.
+
+Closing this phase properly means: (1) one real end-to-end run of S3-1's exact described flow, (2)
+extending `internal/kicad/roundtrip_test.go`'s glob to include a real `.kicad_sch` corpus so S3-3 is
+a blocking test, not several passing unit tests that happen to cover the same property piecemeal, (3)
+either running S3-5 or explicitly documenting a decision to defer it, and (4) a product decision
+recorded here on R-SCH-8/OQ-2, replacing the implicit single-sheet default currently in place.

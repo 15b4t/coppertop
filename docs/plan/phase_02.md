@@ -6,13 +6,26 @@
 
 **Version:** v0.1.0 (draft for review)
 
-**Status:** In progress. Platform Foundations (§4.1) built and tested as of
-2026-08-13: real accounts/sessions/password reset (R-ACC-1..9, S2-6, S2-7),
-content-addressed storage with event-sourced revisions (R-DAT-8, architecture
-Δ2), project CRUD, and the `.kicad_pro` preserving JSON writer (OQ-11).
-Not yet started: the `kicad-cli` sandbox (Δ3), the object lifecycle protocol
-(Δ1), the PCB editor scope built on it (§4.2), the footprint library, and
-both spikes (§8).
+**Status:** Implemented. Platform Foundations (§4.1, 2026-08-13) and the PCB Editor scope (§4.2,
+2026-08-14) are both built and tested: the object lifecycle protocol (Δ1 —
+`CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/`CREATE_GRAPHIC`/`CREATE_TEXT`/
+`DELETE_OBJECT`/`EDIT_OBJECT`), the `kicad-cli` sandbox (Δ3 — a bare KiCad 7.0.11 build for export,
+plus a Docker-backed KiCad 9.0 build for real DRC/ERC), the hosted footprint library (R-LIB-1/2/4),
+ratsnest (Δ4), and both end-of-phase spikes (§8) have all reported — see
+`docs/architecture/phase_02.md`'s own Δ1-Δ5 status notes for exactly what's built and cited. A real,
+previously-undisclosed bug (a footprint's sub-element UUIDs weren't deterministic on replay, silently
+breaking revision-download reconstruction for any board containing a session-created footprint) was
+found and fixed 2026-09-01 — see architecture Δ1's own note.
+
+**Disclosed gaps — real, but not blocking this phase's exit**: CSRF protection (architecture Δ5), the
+multi-file `project_revisions` manifest (architecture Δ2 — `.kicad_pro` is a single current-state
+blob today, not revisioned the way `.kicad_pcb` saves are), R-LIB-3 (per-project local footprint
+library), layer stack configuration, curved board-level graphics
+(`gr_arc`/`gr_rect`/`gr_circle`), and canvas hit-test/selection for an existing zone. `CREATE_ZONE`'s
+fill clears same-layer vias/segments only, not footprint pads (architecture Δ1's own disclosed-gap
+note, mitigated by the real DRC panel). **The exit gate (§9) has not been re-run as one literal
+end-to-end test since these gaps were catalogued** — its individual sub-criteria (S2-1..S2-7) are
+each covered by real, cited tests, but no single test exercises the whole S2-1 user flow in one run.
 
 **Depends on:** Phase 1 (`docs/plan/phase_01.md`), complete.
 

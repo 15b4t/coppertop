@@ -8,12 +8,16 @@ what's new or changed.
 
 **Version:** v0.1.0 (draft)
 
-**Status:** Δ2 (storage model) and Δ5 (accounts/quotas/rate limiting) are **implemented** as of
-2026-08-13 — see each section's own status note for what's built and where. Δ1 (object lifecycle
-protocol), Δ3 (`kicad-cli` sandbox), and Δ4 (ratsnest) remain planned. Several sections below are
-still marked **OPEN** rather than decided — per this project's standing rule
-(`docs/plan/phase_01.md` §11), a file-format or architecture fact that hasn't been verified against
-a real invocation or a real file does not get guessed into a spec.
+**Status:** All five deltas (Δ1-Δ5) are **implemented** — Δ2 (storage model) and Δ5
+(accounts/quotas/rate limiting) as of 2026-08-13; Δ1 (object lifecycle protocol), Δ3 (`kicad-cli`
+sandbox), and Δ4 (ratsnest) as of 2026-08-14 — see each section's own status note for exactly what's
+built and where. A real bug in Δ1 (footprint sub-element UUIDs non-deterministic on replay, breaking
+revision-download reconstruction) was found and fixed 2026-09-01, also noted in that section. What's
+still genuinely open is narrower than a "several sections marked OPEN" framing would suggest: CSRF
+(Δ5), the multi-file `project_revisions` manifest (Δ2), and a handful of disclosed scope gaps within
+Δ1 itself (R-LIB-3, layer stack config, curved graphics, zone canvas hit-test, zone-fill not yet
+treating pads as obstacles) — flagged in-line in their own sections below, per this project's
+standing "verify, don't guess" rule (`docs/plan/phase_01.md` §11), rather than repeated here.
 
 ---
 

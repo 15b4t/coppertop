@@ -14,45 +14,71 @@ Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents �
 success criteria, open questions). These are the contract; if this file disagrees with them, they
 win and this file needs fixing.
 
-**Current implementation phase: Phase 1 complete; Phase 2 backend and frontend both substantially
-complete** (`docs/plan/phase_02.md` §4.1-§4.2). Backend, built and tested: real accounts/sessions/
-password reset (`internal/auth`, dev-stub email via `internal/mail`), per-account storage quotas
-and two-tier rate limiting (`internal/store.QuotaStore`, `internal/ratelimit`, S2-7),
-content-addressed storage with event-sourced revision reconstruction (`internal/store.BlobStore`,
-architecture Δ2), project CRUD (list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON
-reader/writer (`internal/kicadpro`, resolving OQ-11) now also driving **net-class/design-rules
-editing** (`GET/POST/PATCH/DELETE /api/projects/{id}/net-classes[/{name}]`,
-`/net-class-patterns[/{index}]`, `/design-rule-presets` — the rules *model* only, per
-`docs/plan/phase_02.md` §4.2; live enforcement is Phase 4; a project with no associated `.kicad_pro`
-starts from KiCad's own real, verified "blank project" template rather than a fabricated default —
-see `internal/kicadpro/testdata/SOURCES.md`), a `kicad-cli` batch-tooling sandbox with a
-version-capability model (`internal/batch`, architecture Δ3 — real KiCad 7.0.11 export operations
-plus a Docker-backed KiCad 9.0 build for real DRC/ERC, OQ-15/OQ-4/OQ-14 resolved), the object
-lifecycle protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
+**Current implementation phase (updated 2026-09-01 — this paragraph was stale before this update and
+had claimed Phase 3 was unstarted when it wasn't; verify against `docs/ROADMAP.md`'s phase table
+directly if this paragraph is ever in doubt again rather than trusting it blindly): Phase 1 complete;
+Phase 2 implemented; Phase 3 (Schematic Editor) substantially built but its own exit gate not yet
+formally exercised; Phase 4 and Phase 5 not started** (`docs/plan/phase_02.md` §4.1-§4.2,
+`docs/plan/phase_03.md`).
+
+**Phase 2**, backend: real accounts/sessions/password reset (`internal/auth`, dev-stub email via
+`internal/mail`), per-account storage quotas and two-tier rate limiting
+(`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed storage with
+event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2), project CRUD
+(list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON reader/writer
+(`internal/kicadpro`, resolving OQ-11) driving **net-class/design-rules editing**
+(`GET/POST/PATCH/DELETE /api/projects/{id}/net-classes[/{name}]`, `/net-class-patterns[/{index}]`,
+`/design-rule-presets` — the rules *model* only; live enforcement is Phase 4), a `kicad-cli`
+batch-tooling sandbox with a version-capability model (`internal/batch`, architecture Δ3 — real KiCad
+7.0.11 export operations plus a Docker-backed KiCad 9.0 build for real DRC/ERC), the object lifecycle
+protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
 `CREATE_GRAPHIC`/`CREATE_TEXT`/`DELETE_OBJECT`/`EDIT_OBJECT` with server-assigned identity and undo
 across creation, `internal/session`), an in-house zone-fill algorithm (`internal/zonefill`,
-resolving OQ-3), and a hosted footprint library seeded from real KiCad standard libraries
-(`internal/footprintlib`, R-LIB-1/2/4, now also exposed for search/browse via
-`GET /api/footprints/search`). Both end-of-phase spikes have reported
-(`docs/spikes/phase02_kicad_sch_spike.md`, `docs/spikes/phase02_tier2_latency_spike.md`). Frontend
-now has real auth/project-dashboard UI, and browser tools for every object type the protocol
-supports: trace/via draw-select-edit-delete (unchanged from before), plus zone drawing (click-to-
-place polygon, in-house fill), footprint search-and-place (F.Cu only), board-outline/silkscreen-text
-drawing and placement, and a net-class/design-rules editor panel talking directly to the new
-`.kicad_pro` endpoints (not the WS protocol — no undo/redo for those edits, a disclosed scope
-narrowing). A previously-stubbed DRC sidebar panel is now wired to the real DRC endpoint, with
-violations mapped back to on-canvas jump-to-location. **Not yet built**: curved graphics
-(`gr_arc`/`gr_rect`/`gr_circle` at the board level — board outlines with rounded corners can't be
-fully represented), per-project local footprint libraries (R-LIB-3), layer stack configuration, and
-full per-revision persistence of a project's `.kicad_pro` (today it's a single current-state blob,
-like `source_uri`, not revisioned the way `.kicad_pcb` saves are — R-DAT-5's "zip of the project
-directory at any revision" doesn't yet cover it). `CREATE_ZONE`'s fill clears same-layer
-vias/segments only, not footprint pads yet (a disclosed gap — mitigated by running the DRC panel,
-not silently left uncorrected); an existing zone has no canvas hit-test yet, so it can be created
-but not selected/edited/deleted from the browser. Phase 3 onward remain **planned, not
-implemented**. Do not treat a later phase's plan document as already built. The project's central
-risk remains silently corrupting a user's board file. Correctness beats features, always, in every
-phase.
+resolving OQ-3), and a hosted footprint library (`internal/footprintlib`, R-LIB-1/2/4). Both
+end-of-phase spikes have reported (`docs/spikes/phase02_kicad_sch_spike.md`,
+`docs/spikes/phase02_tier2_latency_spike.md` — the latter resolved Phase 4's Δ1 obstacle-index
+question in Candidate A's favor). Frontend has a browser tool for every object type the protocol
+supports (trace/via, zone drawing, footprint search-and-place F.Cu-only, board-outline/silkscreen-text,
+net-class/design-rules editor panel) and a real DRC panel wired to on-canvas jump-to-location. A real
+bug (footprint sub-element UUIDs non-deterministic on replay, breaking revision-download
+reconstruction) was found and fixed 2026-09-01. **Disclosed gaps, not blocking**: CSRF, the
+multi-file `project_revisions` manifest, R-LIB-3 (per-project local footprint library), layer stack
+configuration, curved board-level graphics (`gr_arc`/`gr_rect`/`gr_circle`), zone canvas
+hit-test/selection, and `CREATE_ZONE`'s fill not yet treating footprint pads as obstacles (mitigated
+by the DRC panel). See `docs/plan/phase_02.md`'s and `docs/architecture/phase_02.md`'s status lines
+for the fully cited version of all of the above.
+
+**Phase 3** (built 2026-08-30 through 2026-09-01 — a real schematic editor exists and is wired end
+to end; do not repeat the earlier mistake of assuming it's unstarted): a second, independent WS
+session type (`internal/schsession`) with `CREATE_SYMBOL`/`CREATE_WIRE`/`CREATE_JUNCTION`/
+`CREATE_LABEL`/`CREATE_NO_CONNECT` + `MOVE`/`ROTATE`/`MIRROR`/`EDIT_OBJECT`/`UNDO`/`REDO`, a hosted
+schematic symbol library (`internal/symbollib`, embedded-`lib_symbols`-cache resolution only, no live
+`sym-lib-table` lookup), real netlist generation and ERC delegated to `kicad-cli`
+(`internal/netlist`), update-PCB-from-schematic (`cmd/server/syncpcb.go`, **forward-instantiation
+only** — adds new footprints, does **not** update net assignments on already-placed pads or flag
+removed parts), a full authoring frontend (symbol/wire/junction/label/no-connect placement,
+undo/redo), and real KiCad 9/10 schematic format support. **Disclosed gaps, real and not yet
+closed**: no `CREATE_BUS` (bus wires unsupported), R-SCH-8/multi-sheet hierarchy not built (and never
+formally decided as a recorded product call — implementation just assumed single-sheet), R-LIB-8
+(per-project local symbol library) not built, and S3-3's byte-exact round-trip is tested piecemeal
+but not wired into a blocking T-1-style gate for `.kicad_sch`. **S3-5 (the 5-user timed usability
+check) has never been run** — see `docs/plan/phase_03.md`'s status line and exit gate before treating
+this phase as closed.
+
+**Work built outside the phase-2/3/4/5 sequence** (see `docs/ROADMAP.md`'s "Work built outside the
+documented phase sequence" section for the fully cited version): a UI redesign ("coppertop": design
+tokens, a global command palette wired to real actions, ratsnest, adaptive grid) and Gerber/drill
+manufacturing export (genuinely Phase 5 scope, R-MFG-1, built ahead of Phase 5 starting) both shipped
+2026-09-01. **Cross-platform PCB import** (`internal/convert`, real EasyEDA import verified against a
+sourced fixture) also shipped 2026-09-01 and has no home in any phase document — worse, it directly
+contradicts `docs/ROADMAP.md`'s own "Deferred beyond this arc" list, which names multi-EDA import as
+explicitly out of scope for this entire arc. Flagged there for Product to resolve, not resolved
+unilaterally here.
+
+Do not treat a later phase's plan document as already built, or as not yet started, without checking
+its own status line — that mistake (in both directions) is exactly what made this paragraph wrong
+before this update. The project's central risk remains silently corrupting a user's board file.
+Correctness beats features, always, in every phase.
 
 **The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning
 section). KiCad feature parity is explicitly not the goal in any phase; do not add scope on that
@@ -193,10 +219,14 @@ the fastest way to desync the canvas from the AST.
 
 ## Scope guard
 
-The Phase 1 mutation set is closed and implemented. Object creation/deletion, `kicad-cli`/DRC,
-schematics, and live routing are now **planned** (Phase 2 onward, `docs/ROADMAP.md`) but **not yet
-implemented** — a plan document existing is not the same as a green light to start building it
-against `main`. If a task implies any of that scope:
+The Phase 1 mutation set is closed and implemented. Object creation/deletion, `kicad-cli`/DRC, and
+schematic editing (Phases 2-3) are now **implemented** — check `docs/ROADMAP.md`'s phase table for
+current status rather than assuming otherwise. Live tier-2 routing (Phase 4) and manufacturing
+output/sourcing beyond Gerber+drill (Phase 5) remain **planned** but **not yet implemented** — a plan
+document existing is not the same as a green light to start building it against `main`. If a task
+implies scope from an unimplemented phase (or scope this document doesn't describe at all — see
+`docs/ROADMAP.md`'s "Work built outside the documented phase sequence" for a real example of that
+happening once already):
 
 1. Check whether it's covered by an existing phase plan (`docs/plan/phase_0N.md`). If not, **stop
    and say so** rather than improvising scope no document describes.

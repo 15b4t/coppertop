@@ -6,7 +6,13 @@
 
 **Version:** v0.1.0 (draft for review)
 
-**Status:** Planned. Not started.
+**Status:** Planned; not formally started, but **R-MFG-1's Gerber and drill export are already built
+and shipped** (2026-09-01, `backend/cmd/server/manufacturing_export.go`, wired to real frontend
+downloads), out of sequence — built ahead of this phase's own start, not as part of a planned Phase 5
+kickoff. Pick-and-place export, BOM export, distributor integration (R-MFG-2/3), and the
+pre-manufacturing check (R-MFG-4) remain unbuilt. This phase's own dependency (Phase 4, complete) is
+not satisfied — Phase 4 has not started — so this out-of-sequence work should not be read as this
+phase itself having formally started.
 
 **Depends on:** Phase 4 (`docs/plan/phase_04.md`), complete. This is the last phase of the
 Flux-competitive arc described in `docs/ROADMAP.md` — its exit gate is that roadmap's finish line.
