@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { uploadBoard, UnauthorizedError, type UploadResponse } from "./api";
+import { importProject, uploadBoard, UnauthorizedError, type ImportResponse, type UploadResponse } from "./api";
 import { Blueprint } from "./kit";
 import { notImplemented } from "./toast";
 
@@ -18,7 +18,12 @@ interface Importer {
 
 const IMPORTERS: Importer[] = [
   { name: "KiCad", ext: ".kicad_pcb", note: "Uploads a real board file. Byte-exact source is kept, read-only.", implemented: true },
-  { name: "EasyEDA", ext: ".json / .epro", note: "Not implemented yet.", implemented: false },
+  {
+    name: "EasyEDA",
+    ext: ".json",
+    note: "Converts via a real KiCad importer. Original file is kept, read-only.",
+    implemented: true,
+  },
   { name: "Eagle", ext: ".brd", note: "Not implemented yet.", implemented: false },
   { name: "Altium", ext: ".PcbDoc", note: "Not implemented yet.", implemented: false },
   { name: "Fusion 360", ext: ".f3d", note: "Not implemented yet.", implemented: false },
@@ -26,15 +31,20 @@ const IMPORTERS: Importer[] = [
 
 /**
  * Reachable from the dashboard's "Import existing design" button (ORTHO
- * mockup). Only the KiCad card is real -- it's the same uploadBoard() flow
- * ProjectDashboard used to own inline; every other CAD format is a
- * genuine "not implemented" placeholder, not a fake importer that would
- * silently do nothing useful if clicked.
+ * mockup). KiCad is the original uploadBoard() flow ProjectDashboard used
+ * to own inline; EasyEDA is real too (MVP v2 Pillar 2, cross-platform
+ * import), going through internal/convert's pcbnew sandbox instead --
+ * every other CAD format remains a genuine "not implemented" placeholder,
+ * not a fake importer that would silently do nothing useful if clicked.
  */
 export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScreenProps) {
   const [picked, setPicked] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Non-optional (MVP v2 §4.1): a converted board silently becomes the
+  // user's project, so what conversion actually verified is shown before
+  // onImported hands off to the editor, not skipped past.
+  const [importResult, setImportResult] = useState<ImportResponse | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleUpload = async (file: File) => {
@@ -43,6 +53,24 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
     try {
       const result = await uploadBoard(file);
       onImported(result);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleImport = async (file: File) => {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const result = await importProject("easyeda", file);
+      setImportResult(result);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized();
@@ -67,8 +95,8 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
         <div className="mx-auto max-w-[840px] px-10 pt-9 pb-15">
           <h1 className="mt-1 mb-1 text-[34px] leading-none">Import existing design</h1>
           <p className="mb-6 max-w-[60ch] text-[13.5px] text-app-dim">
-            Nothing is discarded silently. KiCad boards are byte-exact preserved; every other format below isn&rsquo;t
-            built yet.
+            Nothing is discarded silently. KiCad boards are byte-exact preserved; EasyEDA converts through a real
+            KiCad importer and keeps your original file; every other format below isn&rsquo;t built yet.
           </p>
 
           <div className="grid grid-cols-3 gap-3.5">
@@ -111,6 +139,70 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                 />
               </label>
               {uploadError && <span className="text-xs text-err">{uploadError}</span>}
+            </div>
+          )}
+
+          {picked === "EasyEDA" && !importResult && (
+            <div className="mt-7 flex items-center gap-2.5">
+              <label className="inline-flex h-[33px] cursor-pointer items-center border border-app-accent bg-app-accent px-3.5 font-heading text-[13.5px] font-semibold text-app-panel">
+                {uploading ? "Converting..." : "Choose an EasyEDA .json file"}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json"
+                  disabled={uploading}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleImport(file);
+                  }}
+                />
+              </label>
+              {uploadError && <span className="text-xs text-err">{uploadError}</span>}
+            </div>
+          )}
+
+          {importResult && (
+            <div className="mt-7 max-w-[520px] border border-app-line bg-app-panel p-4">
+              <div className="font-heading text-[15px] font-semibold">Conversion fidelity report</div>
+              <div className="mt-0.5 text-[11px] text-app-dim">
+                Converted via {importResult.fidelity_report.converting_kicad_version}
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[12.5px]">
+                <dt className="text-app-dim">Footprints</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.footprints}</dd>
+                <dt className="text-app-dim">Traces</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.traces}</dd>
+                <dt className="text-app-dim">Arcs</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.arcs}</dd>
+                <dt className="text-app-dim">Vias</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.vias}</dd>
+                <dt className="text-app-dim">Zones</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.zones}</dd>
+                <dt className="text-app-dim">Nets</dt>
+                <dd className="text-right font-mono">{importResult.fidelity_report.nets}</dd>
+              </dl>
+              {importResult.fidelity_report.warnings.length > 0 && (
+                <ul className="mt-3 space-y-1 text-[11.5px] text-warn">
+                  {importResult.fidelity_report.warnings.map((w, i) => (
+                    <li key={i}>
+                      {w.code}: {w.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {importResult.fidelity_report.notes.map((n, i) => (
+                <p key={i} className="mt-3 text-[11.5px] text-app-dim">
+                  {n}
+                </p>
+              ))}
+              <button
+                type="button"
+                onClick={() => onImported(importResult)}
+                className="mt-4 h-[31px] cursor-pointer border border-app-accent bg-app-accent px-3.5 font-heading text-[13px] font-semibold text-app-panel"
+              >
+                Continue to project
+              </button>
             </div>
           )}
 

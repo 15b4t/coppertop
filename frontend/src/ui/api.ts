@@ -201,6 +201,45 @@ export async function uploadBoard(file: File): Promise<UploadResponse> {
   return (await resp.json()) as UploadResponse;
 }
 
+export type ImportFormat = "easyeda";
+
+export interface FidelityReportWarning {
+  code: string;
+  detail: string;
+}
+
+/** What cross-platform import actually verified about the conversion
+ * (cmd/server/import.go's own doc comment): real post-conversion structural
+ * counts and ingest warnings, plus a disclosed note that per-item pcbnew
+ * plugin warnings aren't available through this pipeline -- never a
+ * fabricated list of "N issues found". */
+export interface FidelityReport {
+  converting_kicad_version: string;
+  footprints: number;
+  traces: number;
+  arcs: number;
+  vias: number;
+  zones: number;
+  nets: number;
+  warnings: FidelityReportWarning[];
+  notes: string[];
+}
+
+export interface ImportResponse extends UploadResponse {
+  import_format: ImportFormat;
+  fidelity_report: FidelityReport;
+}
+
+/** Converts a foreign-CAD-format file into a real project (MVP v2 Pillar 2,
+ * tmp/planning/MVP_ROADMAP_V2.md §4.1) via internal/convert's pcbnew
+ * PCB_IO_MGR sandbox. Only "easyeda" is wired end to end today -- see
+ * ImportScreen.tsx's own IMPORTERS list for the rest. */
+export async function importProject(format: ImportFormat, file: File): Promise<ImportResponse> {
+  const resp = await authedFetch(`/api/projects/import?format=${format}`, { method: "POST", body: file });
+  await throwIfNotOk(resp, "import");
+  return (await resp.json()) as ImportResponse;
+}
+
 /** Creates a project with no uploaded file -- the backend seeds it from a
  * minimal, empty, valid .kicad_pcb (internal/kicad.NewBlankBoard), so it's
  * a real project from the moment it's created, not a special-cased empty
