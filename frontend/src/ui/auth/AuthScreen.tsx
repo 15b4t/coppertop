@@ -19,8 +19,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-neutral-950 text-neutral-100">
-      <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8">
+    <div className="flex h-screen w-screen flex-col items-center justify-center gap-8 bg-app-bg text-app-text">
+      <span className="font-heading text-[15px] font-semibold tracking-[.13em] text-app-text uppercase">
+        coppertop
+      </span>
+      <div className="border border-app-line bg-app-panel p-8">
         {mode === "login" && (
           <LoginForm
             notice={notice}

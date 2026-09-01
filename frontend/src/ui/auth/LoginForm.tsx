@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { login } from "../api";
+import { Button } from "../kit";
 
 export interface LoginFormProps {
   onLoggedIn: () => void;
@@ -32,9 +33,9 @@ export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPasswo
 
   return (
     <form onSubmit={handleSubmit} className="flex w-80 flex-col gap-3">
-      <h1 className="text-lg font-medium text-neutral-100">Log in</h1>
-      {notice && <p className="rounded bg-blue-900/30 px-3 py-2 text-xs text-blue-200">{notice}</p>}
-      <label className="flex flex-col gap-1 text-xs text-neutral-400">
+      <h1 className="font-heading text-lg font-semibold text-app-text">Log in</h1>
+      {notice && <p className="border border-app-line bg-ai-soft px-3 py-2 text-xs text-ai">{notice}</p>}
+      <label className="flex flex-col gap-1 text-xs text-app-dim">
         Email
         <input
           type="email"
@@ -42,10 +43,10 @@ export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPasswo
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+          className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-neutral-400">
+      <label className="flex flex-col gap-1 text-xs text-app-dim">
         Password
         <input
           type="password"
@@ -53,22 +54,18 @@ export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPasswo
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+          className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-red-400">{error}</p>}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
-      >
+      {error && <p className="text-xs text-err">{error}</p>}
+      <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Logging in..." : "Log in"}
-      </button>
-      <div className="flex justify-between text-xs text-neutral-500">
-        <button type="button" onClick={onSwitchToSignup} className="hover:text-neutral-300">
+      </Button>
+      <div className="flex justify-between text-xs text-app-faint">
+        <button type="button" onClick={onSwitchToSignup} className="cursor-pointer hover:text-app-dim">
           Create an account
         </button>
-        <button type="button" onClick={onSwitchToForgotPassword} className="hover:text-neutral-300">
+        <button type="button" onClick={onSwitchToForgotPassword} className="cursor-pointer hover:text-app-dim">
           Forgot password?
         </button>
       </div>

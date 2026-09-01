@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { signup } from "../api";
+import { Button } from "../kit";
 
 export interface SignupFormProps {
   /** Signup only creates the account (internal/auth.Signup's own doc
@@ -32,8 +33,8 @@ export function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="flex w-80 flex-col gap-3">
-      <h1 className="text-lg font-medium text-neutral-100">Create an account</h1>
-      <label className="flex flex-col gap-1 text-xs text-neutral-400">
+      <h1 className="font-heading text-lg font-semibold text-app-text">Create an account</h1>
+      <label className="flex flex-col gap-1 text-xs text-app-dim">
         Email
         <input
           type="email"
@@ -41,10 +42,10 @@ export function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+          className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-neutral-400">
+      <label className="flex flex-col gap-1 text-xs text-app-dim">
         Password
         <input
           type="password"
@@ -53,18 +54,14 @@ export function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+          className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-red-400">{error}</p>}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
-      >
+      {error && <p className="text-xs text-err">{error}</p>}
+      <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Creating account..." : "Create account"}
-      </button>
-      <button type="button" onClick={onSwitchToLogin} className="self-start text-xs text-neutral-500 hover:text-neutral-300">
+      </Button>
+      <button type="button" onClick={onSwitchToLogin} className="cursor-pointer self-start text-xs text-app-faint hover:text-app-dim">
         Already have an account? Log in
       </button>
     </form>

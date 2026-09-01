@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { confirmPasswordReset, requestPasswordReset } from "../api";
+import { Button } from "../kit";
 
 export interface PasswordResetFormProps {
   onSwitchToLogin: () => void;
@@ -61,15 +62,11 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
   if (step === "done") {
     return (
       <div className="flex w-80 flex-col gap-3">
-        <h1 className="text-lg font-medium text-neutral-100">Password reset</h1>
-        <p className="text-sm text-neutral-300">Your password has been updated. You can log in with it now.</p>
-        <button
-          type="button"
-          onClick={onSwitchToLogin}
-          className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600"
-        >
+        <h1 className="font-heading text-lg font-semibold text-app-text">Password reset</h1>
+        <p className="text-sm text-app-dim">Your password has been updated. You can log in with it now.</p>
+        <Button variant="solid" size="md" onClick={onSwitchToLogin} className="w-full">
           Back to log in
-        </button>
+        </Button>
       </div>
     );
   }
@@ -77,23 +74,22 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
   if (step === "confirm") {
     return (
       <form onSubmit={handleConfirm} className="flex w-80 flex-col gap-3">
-        <h1 className="text-lg font-medium text-neutral-100">Reset your password</h1>
-        <p className="rounded bg-blue-900/30 px-3 py-2 text-xs text-blue-200">
+        <h1 className="font-heading text-lg font-semibold text-app-text">Reset your password</h1>
+        <p className="border border-app-line bg-ai-soft px-3 py-2 text-xs text-ai">
           If that account exists, a reset link was logged. This is a dev environment with no real email
           transport: ask whoever is running the backend to check its server logs for a line starting{" "}
-          <code className="text-blue-100">[dev-mail]</code> and copy the <code className="text-blue-100">token=</code>{" "}
-          value from it.
+          <code>[dev-mail]</code> and copy the <code>token=</code> value from it.
         </p>
-        <label className="flex flex-col gap-1 text-xs text-neutral-400">
+        <label className="flex flex-col gap-1 text-xs text-app-dim">
           Reset token
           <input
             required
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+            className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs text-neutral-400">
+        <label className="flex flex-col gap-1 text-xs text-app-dim">
           New password
           <input
             type="password"
@@ -102,18 +98,14 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
             autoComplete="new-password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+            className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
           />
         </label>
-        {error && <p className="text-xs text-red-400">{error}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
-        >
+        {error && <p className="text-xs text-err">{error}</p>}
+        <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
           {submitting ? "Resetting..." : "Set new password"}
-        </button>
-        <button type="button" onClick={onSwitchToLogin} className="self-start text-xs text-neutral-500 hover:text-neutral-300">
+        </Button>
+        <button type="button" onClick={onSwitchToLogin} className="cursor-pointer self-start text-xs text-app-faint hover:text-app-dim">
           Back to log in
         </button>
       </form>
@@ -122,8 +114,8 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
 
   return (
     <form onSubmit={handleRequest} className="flex w-80 flex-col gap-3">
-      <h1 className="text-lg font-medium text-neutral-100">Forgot your password?</h1>
-      <label className="flex flex-col gap-1 text-xs text-neutral-400">
+      <h1 className="font-heading text-lg font-semibold text-app-text">Forgot your password?</h1>
+      <label className="flex flex-col gap-1 text-xs text-app-dim">
         Email
         <input
           type="email"
@@ -131,18 +123,14 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-neutral-100"
+          className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-red-400">{error}</p>}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
-      >
+      {error && <p className="text-xs text-err">{error}</p>}
+      <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Sending..." : "Send reset link"}
-      </button>
-      <button type="button" onClick={onSwitchToLogin} className="self-start text-xs text-neutral-500 hover:text-neutral-300">
+      </Button>
+      <button type="button" onClick={onSwitchToLogin} className="cursor-pointer self-start text-xs text-app-faint hover:text-app-dim">
         Back to log in
       </button>
     </form>
