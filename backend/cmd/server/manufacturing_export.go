@@ -333,3 +333,155 @@ func handleExportBOM(sandbox *batch.Sandbox, pool *pgxpool.Pool, schRegistry *Sc
 		_, _ = w.Write(bom)
 	}
 }
+
+// handleGenerateManufacturingPackage runs every real manufacturing export
+// (2.1-2.3, plus the pre-existing Gerbers/drill) and zips them into one
+// download -- Track 2.4's own recommendation, "Generate package" once
+// 2.1-2.3 are wired. Runs sequentially, not gated on the readiness
+// endpoint's gates passing: re-running DRC/ERC a second time just to decide
+// whether to allow this call would double real batch-tooling cost for
+// every package generated, and the gate panel is already visible on the
+// same screen for the user to check first -- an explicit, informed action,
+// not a silent auto-block. BOM is included only if the project has a
+// schematic; its absence is not an error for this endpoint (a PCB-only
+// project can still generate a real package of everything that applies to
+// it).
+func handleGenerateManufacturingPackage(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, schRegistry *SchematicRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID, ok := authSvc.FromRequest(r)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		projectID := r.PathValue("id")
+		if !authSvc.Owns(r.Context(), accountID, projectID) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if sandbox == nil {
+			writeError(w, http.StatusServiceUnavailable, "BATCH_TOOLING_UNAVAILABLE")
+			return
+		}
+		if !limits.allowBatch(accountID) {
+			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+			return
+		}
+
+		ctx := r.Context()
+
+		var pcbVersionStr string
+		if err := pool.QueryRow(ctx, `SELECT kicad_version FROM projects WHERE id = $1`, projectID).Scan(&pcbVersionStr); err != nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		pcbVersion, err := strconv.Atoi(pcbVersionStr)
+		if err != nil {
+			log.Printf("generate package: parsing kicad_version %q: %v", pcbVersionStr, err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		pcbRouter, err := reg.routerFor(ctx, projectID)
+		if err != nil {
+			log.Printf("generate package: loading board for project %s: %v", projectID, err)
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		serialized, _ := pcbRouter.Session().Snapshot()
+
+		packageFiles := map[string][]byte{}
+
+		for prefix, op := range map[string]batch.Operation{
+			"gerbers/": batch.OpPCBExportGerbers,
+			"drill/":   batch.OpPCBExportDrill,
+		} {
+			result, err := sandbox.Run(ctx, batch.Request{
+				Operation:         op,
+				InputFilename:     "board.kicad_pcb",
+				Input:             []byte(serialized),
+				FileFormatVersion: pcbVersion,
+			})
+			if err != nil || result.TimedOut || result.ExitCode != 0 {
+				log.Printf("generate package: %s failed: err=%v timedOut=%v exit=%d", op, err, result.TimedOut, result.ExitCode)
+				writeError(w, http.StatusBadGateway, "BATCH_FAILED")
+				return
+			}
+			for name, content := range result.OutputFiles {
+				packageFiles[prefix+name] = content
+			}
+		}
+
+		for outName, op := range map[string]batch.Operation{
+			"position.csv":    batch.OpPCBExportPosition,
+			"fab-drawing.pdf": batch.OpPCBExportFabDrawing,
+		} {
+			result, err := sandbox.Run(ctx, batch.Request{
+				Operation:         op,
+				InputFilename:     "board.kicad_pcb",
+				Input:             []byte(serialized),
+				FileFormatVersion: pcbVersion,
+			})
+			if err != nil || result.TimedOut || result.ExitCode != 0 {
+				log.Printf("generate package: %s failed: err=%v timedOut=%v exit=%d", op, err, result.TimedOut, result.ExitCode)
+				writeError(w, http.StatusBadGateway, "BATCH_FAILED")
+				return
+			}
+			file, ok := result.OutputFiles["board"+filepath.Ext(outName)]
+			if !ok {
+				log.Printf("generate package: %s produced no board%s", op, filepath.Ext(outName))
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			packageFiles[outName] = file
+		}
+
+		var schVersionStr *string
+		if err := pool.QueryRow(ctx, `SELECT sch_kicad_version FROM projects WHERE id = $1`, projectID).Scan(&schVersionStr); err != nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if schVersionStr != nil && *schVersionStr != "" {
+			schVersion, err := strconv.Atoi(*schVersionStr)
+			if err != nil {
+				log.Printf("generate package: parsing sch_kicad_version %q: %v", *schVersionStr, err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			schRouter, err := schRegistry.routerFor(ctx, projectID)
+			if err != nil {
+				log.Printf("generate package: loading schematic for project %s: %v", projectID, err)
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			schSerialized, _ := schRouter.Session().Snapshot()
+			result, err := sandbox.Run(ctx, batch.Request{
+				Operation:         batch.OpSchExportBOM,
+				InputFilename:     "schematic.kicad_sch",
+				Input:             []byte(schSerialized),
+				FileFormatVersion: schVersion,
+			})
+			switch {
+			case err != nil || result.TimedOut || result.ExitCode != 0:
+				// BOM needs a Docker/v10 build (OpSchExportBOM's own doc
+				// comment) -- if unavailable, skip it rather than failing the
+				// whole package, since Gerbers/drill/position/fab-drawing are
+				// already real and independently useful.
+				log.Printf("generate package: bom skipped: err=%v timedOut=%v exit=%d", err, result.TimedOut, result.ExitCode)
+			default:
+				if bom, ok := result.OutputFiles["schematic.csv"]; ok {
+					packageFiles["bom.csv"] = bom
+				}
+			}
+		}
+
+		zipped, err := zipFiles(packageFiles)
+		if err != nil {
+			log.Printf("generate package: zipping output: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="manufacturing-package.zip"`)
+		_, _ = w.Write(zipped)
+	}
+}

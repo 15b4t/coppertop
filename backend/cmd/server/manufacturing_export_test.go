@@ -245,6 +245,77 @@ func TestExportBOMNoSchematicYet(t *testing.T) {
 	}
 }
 
+// TestGenerateManufacturingPackageAgainstRealBoard verifies
+// handleGenerateManufacturingPackage end to end: real Gerbers/drill/
+// position/fab-drawing (this project has no schematic, so no bom.csv is
+// expected) zipped into one real download.
+func TestGenerateManufacturingPackageAgainstRealBoard(t *testing.T) {
+	requireKiCadCLI(t)
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+
+	uploadReq := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects", strings.NewReader(realMediumBoard(t)))
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = uploadResp.Body.Close() }()
+	var upload uploadResponse
+	if err := json.NewDecoder(uploadResp.Body).Decode(&upload); err != nil {
+		t.Fatal(err)
+	}
+
+	pkgReq := authedRequest(t, token, http.MethodGet, srv.URL+"/api/projects/"+upload.ID+"/manufacturing/package", nil)
+	pkgResp, err := http.DefaultClient.Do(pkgReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pkgResp.Body.Close() }()
+	if pkgResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(pkgResp.Body)
+		t.Fatalf("generate package status = %d, body = %s", pkgResp.StatusCode, body)
+	}
+
+	body, err := io.ReadAll(pkgResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatalf("response body is not a valid zip: %v", err)
+	}
+	var hasGerber, hasDrill, hasPosition, hasFabDrawing, hasBOM bool
+	for _, f := range zr.File {
+		switch {
+		case strings.HasPrefix(f.Name, "gerbers/"):
+			hasGerber = true
+		case strings.HasPrefix(f.Name, "drill/"):
+			hasDrill = true
+		case f.Name == "position.csv":
+			hasPosition = true
+		case f.Name == "fab-drawing.pdf":
+			hasFabDrawing = true
+		case f.Name == "bom.csv":
+			hasBOM = true
+		}
+	}
+	if !hasGerber || !hasDrill || !hasPosition || !hasFabDrawing {
+		t.Errorf("package missing expected entries: gerber=%v drill=%v position=%v fabDrawing=%v (names: %v)",
+			hasGerber, hasDrill, hasPosition, hasFabDrawing, zipNames(zr))
+	}
+	if hasBOM {
+		t.Error("package contains bom.csv for a project with no schematic")
+	}
+}
+
+func zipNames(zr *zip.Reader) []string {
+	names := make([]string, len(zr.File))
+	for i, f := range zr.File {
+		names[i] = f.Name
+	}
+	return names
+}
+
 func TestExportGerbersRejectsNonOwner(t *testing.T) {
 	requireKiCadCLI(t)
 	srv, authSvc := newTestServerWithAuth(t)

@@ -116,6 +116,8 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("GET /api/projects/{id}/export/position", handleExportPosition(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/export/fab-drawing", handleExportFabDrawing(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/export/bom", handleExportBOM(sandbox, pool, schRegistry, authSvc, limits))
+	mux.HandleFunc("GET /api/projects/{id}/manufacturing/readiness", handleManufacturingReadiness(sandbox, pool, registry, schRegistry, authSvc, limits))
+	mux.HandleFunc("GET /api/projects/{id}/manufacturing/package", handleGenerateManufacturingPackage(sandbox, pool, registry, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/drc", handleDRC(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/net-classes", handleGetNetClasses(pool, blobStore, authSvc))
 	mux.HandleFunc("POST /api/projects/{id}/net-classes", handleCreateNetClass(pool, blobStore, authSvc, limits))
