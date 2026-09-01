@@ -63,20 +63,16 @@ func replayOne(s *Session, e ReplayEntry) error {
 		return s.CreateVia(e.TargetUUID, p)
 	case ActionCreateFootprint:
 		// Replay reuses e.TargetUUID (the footprint's own originally
-		// server-assigned identity) but CreateFootprint still generates
-		// fresh sub-element (pad/fp_text) identities every call --
-		// footprintlib.Instantiate never persists those, so they were never
-		// recorded in session_commands to replay exactly. This is a real,
-		// accepted gap: a footprint reconstructed via replay has the same
-		// top-level UUID as the original but different pad/text UUIDs.
-		// Nothing in this project keys a mutation or selection by a pad's
-		// own identity today (architecture §5.3's UUID-is-identity rule
-		// governs footprint/segment/via -- Phase 2's Index never indexes a
-		// footprint's sub-elements individually), so this doesn't yet break
-		// anything observable, but it's a genuine deviation from "replay
-		// reconstructs the identical tree" and should be revisited if a
-		// future feature (e.g. per-pad selection) ever needs pad identity
-		// to survive a crash-recovery replay.
+		// server-assigned identity); CreateFootprint's sub-element
+		// (pad/fp_text) identities are derived from that same UUID
+		// (kicad.NewDeterministicUUID, restyleSubElementIdentities), not
+		// randomly generated, so replay reproduces the exact same
+		// sub-element UUIDs the original live call did. Previously these
+		// were random per call (footprintlib.Instantiate never persists
+		// them), which silently broke reconstructRevision's byte-for-byte
+		// verification (cmd/server/handlers.go) for any project containing a
+		// session-created footprint -- fixed, not merely disclosed, per
+		// kicad.NewDeterministicUUID's own doc comment.
 		var p CreateFootprintParams
 		if err := json.Unmarshal(e.Params, &p); err != nil {
 			return err

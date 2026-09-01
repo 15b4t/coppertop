@@ -2,6 +2,7 @@ package kicad
 
 import (
 	"crypto/rand"
+	"crypto/sha1" //nolint:gosec // not for security -- a deterministic name-hash, same use case UUIDv5 exists for
 	"fmt"
 	"strconv"
 	"strings"
@@ -14,6 +15,40 @@ func NewUUID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10xx
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// NewDeterministicUUID derives a stable RFC 4122 v5-shaped UUID (SHA-1 name
+// hash, not NewUUID's random v4) from parentUUID and index. Same inputs
+// always produce the same UUID; a different parent or index produces a
+// different one.
+//
+// Exists for CREATE_FOOTPRINT's sub-element (pad/fp_text) identities
+// specifically: those were previously assigned via NewUUID at creation
+// time and nowhere recorded, so replaying the same CREATE_FOOTPRINT command
+// (session.replay.go) regenerated *different* pad UUIDs than the original
+// live session produced -- session_commands' own top-level footprint
+// identity is recorded and replay-stable, but nothing below it was. That
+// silently broke reconstructRevision's byte-for-byte verification
+// (cmd/server/handlers.go) for any project containing a session-created
+// footprint: fetching a non-checkpoint revision replays the log, hashes
+// the result, and gets a mismatch on a board that was never actually
+// wrong. Deriving from (parent footprint UUID, sub-element index) instead
+// of recording a list in session_commands' params keeps the fix local to
+// CreateFootprint's own call site -- no new command schema, no migration
+// of already-logged commands, and the index footprintlib.IdentityNodes
+// walks in is itself already deterministic (same embedded library source,
+// same fixed tree-walk order, every call).
+func NewDeterministicUUID(parentUUID string, index int) string {
+	h := sha1.New() //nolint:gosec // see doc comment: name-hash, not a security use
+	h.Write([]byte(parentUUID))
+	h.Write([]byte{0}) // separator: without it, ("ab", 1) and ("a", "b1") could otherwise hash identically
+	h.Write([]byte(strconv.Itoa(index)))
+	sum := h.Sum(nil)
+	var b [16]byte
+	copy(b[:], sum[:16])
+	b[6] = (b[6] & 0x0f) | 0x50 // version 5
 	b[8] = (b[8] & 0x3f) | 0x80 // variant 10xx
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

@@ -3,9 +3,45 @@ package kicad
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+var uuidShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// TestNewDeterministicUUID_SameInputsSameOutput is the property the whole
+// fix (internal/session/create_footprint.go's restyleSubElementIdentities)
+// depends on: replaying the same CREATE_FOOTPRINT must regenerate the same
+// sub-element UUIDs, which only holds if this function is a pure function
+// of its inputs.
+func TestNewDeterministicUUID_SameInputsSameOutput(t *testing.T) {
+	a := NewDeterministicUUID("8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001", 3)
+	b := NewDeterministicUUID("8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001", 3)
+	if a != b {
+		t.Fatalf("same (parent, index) produced different UUIDs: %q vs %q", a, b)
+	}
+	if !uuidShape.MatchString(a) {
+		t.Errorf("output %q does not look like a real UUID (version 5, variant 10xx)", a)
+	}
+}
+
+// TestNewDeterministicUUID_DifferentInputsDifferentOutput guards the other
+// half of UUID-is-identity (architecture §5.3): two placements of the same
+// footprint must not share a sub-element identity (different parent), and
+// neither may two sub-elements within the same footprint (different
+// index) -- both already covered at the session level
+// (TestCreateFootprintAssignsFreshSubElementIdentities), this is the
+// narrower unit that isolates the property in this function alone.
+func TestNewDeterministicUUID_DifferentInputsDifferentOutput(t *testing.T) {
+	base := NewDeterministicUUID("8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001", 0)
+	if other := NewDeterministicUUID("8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001", 1); other == base {
+		t.Error("different index produced the same UUID as index 0")
+	}
+	if other := NewDeterministicUUID("a1111111-ea3d-4b1f-9a2c-77b0c1d9e001", 0); other == base {
+		t.Error("different parent produced the same UUID as the original parent")
+	}
+}
 
 func parseCorpusBoard(t *testing.T, filename string) *Document {
 	t.Helper()

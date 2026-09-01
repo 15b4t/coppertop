@@ -63,13 +63,17 @@ type CreateFootprintParams struct {
 // already follow (structural.go).
 //
 // Every sub-element inside the instantiated footprint (pads, fp_text,
-// etc.) that carries its own identity node also gets a freshly generated
-// UUID/tstamp here -- footprintlib.Instantiate deliberately assigns none of
-// these itself (see that function's doc comment); reusing the library
-// file's own stored sub-element identities across every placement of the
-// same footprint would silently collide UUID-is-identity's core guarantee
-// (architecture §5.3) the first time two instances of the same footprint
-// landed on one board.
+// etc.) that carries its own identity node also gets a UUID/tstamp derived
+// from identity here (restyleSubElementIdentities), not a random one --
+// footprintlib.Instantiate deliberately assigns none of these itself (see
+// that function's doc comment). Reusing the library file's own stored
+// sub-element identities across every placement of the same footprint
+// would silently collide UUID-is-identity's core guarantee (architecture
+// §5.3) the first time two instances of the same footprint landed on one
+// board -- deriving from identity (unique per placement) avoids that the
+// same way a fresh random UUID would, while also making replay
+// reproduce the exact same sub-element UUIDs the original live call did
+// (kicad.NewDeterministicUUID's own doc comment).
 func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -98,7 +102,7 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 	}
 
 	docStyle := kicad.DetectIdentityStyle(s.Doc.Root())
-	restyleSubElementIdentities(node)
+	restyleSubElementIdentities(node, identity)
 	insertAfterLayer(node, s.Doc.NewIdentityNode(docStyle, identity))
 	insertAfterLayer(node, s.Doc.NewAtNode(p.X, p.Y, p.Angle))
 
@@ -205,18 +209,24 @@ func insertAfterLayer(footprint, child kicad.Node) {
 }
 
 // restyleSubElementIdentities gives every (uuid ...)/(tstamp ...) node
-// found anywhere inside footprint (footprintlib.IdentityNodes) a freshly
-// generated identity, preserving each node's own existing field name
-// (uuid vs. tstamp) and quote style rather than forcing the document's
-// style onto every sub-element -- real library files mix both per node
-// (footprintlib's own doc comment), so a uniform document-wide style would
-// be a guess this project's culture doesn't make.
-func restyleSubElementIdentities(footprint kicad.Node) {
-	for _, idNode := range footprintlib.IdentityNodes(footprint) {
+// found anywhere inside footprint (footprintlib.IdentityNodes) a stable
+// identity derived from parentIdentity (the footprint's own, already
+// server-assigned UUID) and that node's position in the walk --
+// kicad.NewDeterministicUUID, not NewUUID -- so replaying the
+// CREATE_FOOTPRINT command that produced this footprint regenerates the
+// SAME sub-element UUIDs, not different ones (see NewDeterministicUUID's
+// own doc comment for the reconstructRevision bug this fixes). Each node's
+// own existing field name (uuid vs. tstamp) and quote style is preserved
+// rather than forcing the document's style onto every sub-element -- real
+// library files mix both per node (footprintlib's own doc comment), so a
+// uniform document-wide style would be a guess this project's culture
+// doesn't make.
+func restyleSubElementIdentities(footprint kicad.Node, parentIdentity string) {
+	for i, idNode := range footprintlib.IdentityNodes(footprint) {
 		if idNode.NumChildren() < 2 {
 			continue
 		}
-		newID := kicad.NewUUID()
+		newID := kicad.NewDeterministicUUID(parentIdentity, i)
 		raw := newID
 		if isQuotedIdentityRaw(idNode.ChildAt(1).Raw()) {
 			raw = `"` + newID + `"`

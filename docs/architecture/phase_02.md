@@ -36,12 +36,17 @@ same footprint never share a sub-element identity, which the library itself deli
 unassigned (see `footprintlib.Instantiate`'s own doc comment). **First cut is F.Cu-placement only**
 (`ErrUnsupportedLayer` refuses B.Cu) — back-side placement needs the same mirror transform Phase 1's
 `FLIP_COMPONENT` already implements, deliberately not duplicated for a not-yet-existing object; a
-follow-up can apply `kicad.Flip` to a freshly created front-side footprint instead. **One accepted,
-documented gap**: a footprint's sub-element (pad/text) identities are not recorded in
-`session_commands` and are regenerated fresh on every replay, including crash recovery — nothing in
-this project keys a mutation or selection by a pad's own identity today, so this is not yet
-observable, but it is a real deviation from "replay reconstructs the identical tree" (see
-`internal/session/replay.go`'s own comment on this). **`CREATE_ZONE` added 2026-08-14**, on top of the in-house zone-fill algorithm
+follow-up can apply `kicad.Flip` to a freshly created front-side footprint instead. **Fixed
+2026-09-01** (was an accepted, documented gap): a footprint's sub-element (pad/text) identities are
+now derived from the footprint's own server-assigned UUID plus each sub-element's fixed walk
+position (`kicad.NewDeterministicUUID`), not randomly regenerated per call — so replay, including
+crash recovery, reproduces the exact same sub-element UUIDs the original live call produced. The
+random-per-call version silently broke `reconstructRevision`'s byte-for-byte verification
+(`cmd/server/handlers.go`) for any project containing a session-created footprint: downloading a
+non-checkpoint revision replays the log, hashes the result, and got a mismatch on a board that was
+never actually wrong. Found by re-examining this exact disclosed gap against `reconstructRevision`'s
+real behavior, not by a user report — see `internal/kicad/create.go`'s `NewDeterministicUUID` and
+`internal/session/create_footprint.go`'s `restyleSubElementIdentities`. **`CREATE_ZONE` added 2026-08-14**, on top of the in-house zone-fill algorithm
 (`internal/zonefill`, OQ-3 resolved: implement in-house, verified against real corpus zones
 including `medium.kicad_pcb`'s actual filled-zone geometry — see that package's own doc comment and
 `fill_corpus_test.go`). `internal/session/create_zone.go` gathers same-layer obstacles from the
