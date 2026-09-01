@@ -367,6 +367,15 @@ export async function downloadBOM(projectId: string): Promise<void> {
   await downloadFile(`/api/projects/${projectId}/export/bom`, "bom.csv");
 }
 
+/** Runs every real manufacturing export and zips them into one download
+ * (backend/cmd/server/manufacturing_export.go's handleGenerateManufacturingPackage)
+ * -- not gated on the pre-flight gates passing, since re-running DRC/ERC a
+ * second time just to decide whether to allow this would double real
+ * batch-tooling cost for every package generated. */
+export async function downloadPackage(projectId: string): Promise<void> {
+  await downloadFile(`/api/projects/${projectId}/manufacturing/package`, "manufacturing-package.zip");
+}
+
 // --- Footprint library (backend/cmd/server/footprints.go) ------------
 
 export interface FootprintSearchResult {
@@ -938,6 +947,33 @@ export async function syncPcbApply(projectId: string): Promise<SyncApplyResponse
   const resp = await authedFetch(`/api/projects/${projectId}/sync-pcb/apply`, { method: "POST" });
   await throwIfNotOk(resp, "sync apply");
   return (await resp.json()) as SyncApplyResponse;
+}
+
+/** One manufacturing pre-flight gate's outcome (backend/cmd/server/
+ * manufacturing_readiness.go). "unknown" covers both "batch tooling
+ * unavailable" and "this gate needs a schematic that doesn't exist yet" --
+ * never silently reported as pass. */
+export interface GateResult {
+  status: "pass" | "fail" | "unknown";
+  detail: string;
+}
+
+export interface ReadinessResponse {
+  drc_clean: GateResult;
+  erc_clean: GateResult;
+  footprints_assigned: GateResult;
+  zones_filled: GateResult;
+  schematic_pcb_in_sync: GateResult;
+}
+
+/** Runs all five manufacturing pre-flight gates against the project's
+ * current live state. Not free (it runs a real DRC pass, and ERC/netlist
+ * if a schematic exists) -- callers should only call this from an explicit
+ * "Run checks" action, never automatically on screen open. */
+export async function getManufacturingReadiness(projectId: string): Promise<ReadinessResponse> {
+  const resp = await authedFetch(`/api/projects/${projectId}/manufacturing/readiness`);
+  await throwIfNotOk(resp, "check manufacturing readiness");
+  return (await resp.json()) as ReadinessResponse;
 }
 
 /** api_key is a query param, not a header: browsers can't set custom
