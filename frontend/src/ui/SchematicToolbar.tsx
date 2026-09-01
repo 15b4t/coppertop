@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
 import type { SchematicViewerEngine } from "../engine/schematic/engine";
 import { saveSchematic } from "./api";
-import { FlipIcon, RedoIcon, RotateCcwIcon, RotateCwIcon, SaveIcon, UndoIcon, ZoomFitIcon } from "./icons";
+import {
+  FlipIcon,
+  RedoIcon,
+  RotateCcwIcon,
+  RotateCwIcon,
+  SaveIcon,
+  SearchIcon,
+  SettingsIcon,
+  UndoIcon,
+  ZoomFitIcon,
+} from "./icons";
 import { Button, Divider, IconButton, Tag } from "./kit";
 
 export interface SchematicToolbarProps {
@@ -12,13 +22,26 @@ export interface SchematicToolbarProps {
    * SyncPcbPanel's "Update PCB from Schematic" lives (see
    * SchematicViewerProps.onOpenPCB's own doc comment). */
   onOpenPCB: () => void;
+  /** Manufacturing is a planned-feature preview (see ManufacturingScreen's
+   * own doc comment) -- reachable from here the same way PCB is. */
+  onOpenManufacturing: () => void;
+  onOpenSettings: () => void;
+  onOpenPalette: () => void;
 }
 
 /** Mirrors ../ui/Toolbar.tsx exactly (undo/redo/rotate/mirror/zoom/save),
  * against the schematic engine's own MOVE_SYMBOL/ROTATE_SYMBOL/
  * MIRROR_SYMBOL/UNDO/REDO and its own save endpoint
  * (POST /schematic/save, not the board's /save). */
-export function SchematicToolbar({ engine, projectId, onExit, onOpenPCB }: SchematicToolbarProps) {
+export function SchematicToolbar({
+  engine,
+  projectId,
+  onExit,
+  onOpenPCB,
+  onOpenManufacturing,
+  onOpenSettings,
+  onOpenPalette,
+}: SchematicToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -55,6 +78,9 @@ export function SchematicToolbar({ engine, projectId, onExit, onOpenPCB }: Schem
       <Button size="sm" title="Open this project's PCB (Update PCB from Schematic lives there)" onClick={onOpenPCB}>
         PCB
       </Button>
+      <Button size="sm" title="Manufacturing (preview -- not built yet)" onClick={onOpenManufacturing}>
+        Manufacturing
+      </Button>
 
       <Divider />
 
@@ -84,6 +110,16 @@ export function SchematicToolbar({ engine, projectId, onExit, onOpenPCB }: Schem
       </IconButton>
 
       <div className="flex-1" />
+
+      <Button size="sm" title="Search or run a command (⌘K)" onClick={onOpenPalette}>
+        <SearchIcon width={12} height={12} />
+        Command palette
+      </Button>
+      <IconButton title="Project settings" onClick={onOpenSettings}>
+        <SettingsIcon width={13} height={13} />
+      </IconButton>
+
+      <Divider />
 
       {!writeAccess && <Tag tone="warn">Read-only</Tag>}
       {saveStatus && <span className="font-mono text-[10.5px] text-app-faint">{saveStatus}</span>}

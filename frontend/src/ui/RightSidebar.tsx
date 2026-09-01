@@ -1,5 +1,6 @@
 import type { PCBViewerEngine } from "../engine/engine";
 import { SidebarTabs } from "./kit";
+import { AiAssistantPanel } from "./panels/AiAssistantPanel";
 import { DrcPanel } from "./panels/DrcPanel";
 import { InspectorPanel } from "./panels/InspectorPanel";
 
@@ -12,7 +13,9 @@ export interface RightSidebarProps {
  * The right sidebar: selection-contextual panels (tmp/design/
  * ui_overhaul_plan.md §3) -- what's selected, and diagnostics against the
  * board as a whole. Counterpart of Sidebar.tsx's left (structural/
- * browsing) tabs.
+ * browsing) tabs. "Assistant" is a planned-feature preview (no AI backend
+ * exists) -- AiAssistantPanel's own doc comment covers why it takes no
+ * engine.
  */
 export function RightSidebar({ engine, projectId }: RightSidebarProps) {
   return (
@@ -21,6 +24,7 @@ export function RightSidebar({ engine, projectId }: RightSidebarProps) {
       tabs={[
         { id: "properties", label: "Properties", content: <InspectorPanel engine={engine} /> },
         { id: "drc", label: "DRC", content: <DrcPanel engine={engine} projectId={projectId} /> },
+        { id: "assistant", label: "Assistant", content: <AiAssistantPanel /> },
       ]}
     />
   );

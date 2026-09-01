@@ -20,6 +20,9 @@ export interface SchematicViewerProps {
    * have to already know to go back to the dashboard and open the PCB side
    * separately). */
   onOpenPCB: () => void;
+  onOpenManufacturing: () => void;
+  onOpenSettings: () => void;
+  onOpenPalette: () => void;
   onUnauthorized: () => void;
 }
 
@@ -48,7 +51,15 @@ export interface SchematicViewerProps {
  * schematic). Keeping one stable layout with conditionally-rendered
  * *content* inside it, not conditionally-rendered *layouts*, is the fix.
  */
-export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: SchematicViewerProps) {
+export function SchematicViewer({
+  project,
+  onExit,
+  onOpenPCB,
+  onOpenManufacturing,
+  onOpenSettings,
+  onOpenPalette,
+  onUnauthorized,
+}: SchematicViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<SchematicViewerEngine | null>(null);
   const [hasSchematic, setHasSchematic] = useState<boolean | null>(null);
@@ -146,7 +157,15 @@ export function SchematicViewer({ project, onExit, onOpenPCB, onUnauthorized }: 
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
       {hasSchematic ? (
-        <SchematicToolbar engine={engine} projectId={project.id} onExit={onExit} onOpenPCB={onOpenPCB} />
+        <SchematicToolbar
+          engine={engine}
+          projectId={project.id}
+          onExit={onExit}
+          onOpenPCB={onOpenPCB}
+          onOpenManufacturing={onOpenManufacturing}
+          onOpenSettings={onOpenSettings}
+          onOpenPalette={onOpenPalette}
+        />
       ) : (
         <header className="flex h-9 shrink-0 items-center justify-between border-b border-app-line bg-app-toolbar px-3">
           <span className="font-heading text-[10.5px] font-semibold tracking-[.16em] text-app-dim uppercase">Schematic</span>

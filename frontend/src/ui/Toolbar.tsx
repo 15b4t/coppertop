@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
 import type { PCBViewerEngine } from "../engine/engine";
 import { downloadRevision, saveProject, type UploadResponse } from "./api";
-import { FlipIcon, RedoIcon, RotateCcwIcon, RotateCwIcon, SaveIcon, UndoIcon, ZoomFitIcon } from "./icons";
+import {
+  FlipIcon,
+  RedoIcon,
+  RotateCcwIcon,
+  RotateCwIcon,
+  SaveIcon,
+  SearchIcon,
+  SettingsIcon,
+  UndoIcon,
+  ZoomFitIcon,
+} from "./icons";
 import { Button, Divider, IconButton, Tag } from "./kit";
 
 export interface ToolbarProps {
@@ -12,6 +22,11 @@ export interface ToolbarProps {
   onExit: () => void;
   /** Switches directly to this same project's schematic view. */
   onOpenSchematic: () => void;
+  /** Manufacturing is a planned-feature preview (see ManufacturingScreen's
+   * own doc comment) -- reachable from here the same way Schematic is. */
+  onOpenManufacturing: () => void;
+  onOpenSettings: () => void;
+  onOpenPalette: () => void;
 }
 
 /**
@@ -20,7 +35,15 @@ export interface ToolbarProps {
  * out of the sidebar so the sidebar is free for contextual panels (layers,
  * selection, nets -- see Sidebar.tsx) instead of doubling as an action bar.
  */
-export function Toolbar({ engine, project, onExit, onOpenSchematic }: ToolbarProps) {
+export function Toolbar({
+  engine,
+  project,
+  onExit,
+  onOpenSchematic,
+  onOpenManufacturing,
+  onOpenSettings,
+  onOpenPalette,
+}: ToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(project.write_access);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -69,6 +92,9 @@ export function Toolbar({ engine, project, onExit, onOpenSchematic }: ToolbarPro
       <Button size="sm" title="Open this project's schematic" onClick={onOpenSchematic}>
         Schematic
       </Button>
+      <Button size="sm" title="Manufacturing (preview -- not built yet)" onClick={onOpenManufacturing}>
+        Manufacturing
+      </Button>
 
       <Divider />
 
@@ -106,6 +132,16 @@ export function Toolbar({ engine, project, onExit, onOpenSchematic }: ToolbarPro
       </IconButton>
 
       <div className="flex-1" />
+
+      <Button size="sm" title="Search or run a command (⌘K)" onClick={onOpenPalette}>
+        <SearchIcon width={12} height={12} />
+        Command palette
+      </Button>
+      <IconButton title="Project settings" onClick={onOpenSettings}>
+        <SettingsIcon width={13} height={13} />
+      </IconButton>
+
+      <Divider />
 
       {!writeAccess && <Tag tone="warn">Read-only</Tag>}
       {saveStatus && <span className="font-mono text-[10.5px] text-app-faint">{saveStatus}</span>}

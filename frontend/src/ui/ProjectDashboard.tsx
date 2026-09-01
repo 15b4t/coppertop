@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   createBlankProject,
   deleteProject,
@@ -7,7 +7,6 @@ import {
   logout,
   renameProject,
   setProjectArchived,
-  uploadBoard,
   UnauthorizedError,
   type ProjectSummary,
   type UploadResponse,
@@ -26,6 +25,14 @@ export interface ProjectDashboardProps {
    * upload affordance when none exists), not here, since ProjectSummary
    * doesn't carry a has_schematic field. */
   onOpenSchematic: (project: UploadResponse) => void;
+  /** Manufacturing is a planned-feature preview (see ManufacturingScreen's
+   * own doc comment) -- reachable from the featured card the same way
+   * Open PCB/Open schematic are. */
+  onOpenManufacturing: (project: UploadResponse) => void;
+  /** Navigates to the dedicated Import screen (real KiCad upload lives
+   * there now; every other CAD format is a "not implemented" preview) --
+   * this component no longer owns an upload flow itself. */
+  onOpenImport: () => void;
   /** The session's bearer token is invalid/expired (a 401 from any call
    * here) -- the caller (App.tsx) resets to the auth screen. */
   onUnauthorized: () => void;
@@ -61,6 +68,8 @@ function formatDate(iso: string): string {
 export function ProjectDashboard({
   onOpenProject,
   onOpenSchematic,
+  onOpenManufacturing,
+  onOpenImport,
   onUnauthorized,
   theme,
   onToggleTheme,
@@ -69,12 +78,9 @@ export function ProjectDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [showBlankForm, setShowBlankForm] = useState(false);
   const [blankName, setBlankName] = useState("");
   const [creatingBlank, setCreatingBlank] = useState(false);
@@ -106,25 +112,6 @@ export function ProjectDashboard({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
   }, [refresh]);
-
-  const handleUpload = async (file: File) => {
-    setUploadError(null);
-    setUploading(true);
-    try {
-      const result = await uploadBoard(file);
-      await refresh();
-      onOpenProject(result);
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        onUnauthorized();
-        return;
-      }
-      setUploadError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
 
   const handleCreateBlank = async () => {
     setBlankError(null);
@@ -180,6 +167,15 @@ export function ProjectDashboard({
     });
   };
 
+  const handleOpenManufacturing = (p: ProjectSummary) => {
+    onOpenManufacturing({
+      id: p.id,
+      kicad_version: p.kicad_version,
+      generator: p.generator,
+      write_access: p.write_access,
+    });
+  };
+
   const handleLogout = async () => {
     await logout();
     onUnauthorized();
@@ -192,6 +188,7 @@ export function ProjectDashboard({
     confirmingDelete: confirmingDeleteId === p.id,
     onOpen: () => handleOpen(p),
     onOpenSchematic: () => handleOpenSchematic(p),
+    onOpenManufacturing: () => handleOpenManufacturing(p),
     onStartRename: () => setRenamingId(p.id),
     onCancelRename: () => setRenamingId(null),
     onCommitRename: (name: string) =>
@@ -242,26 +239,14 @@ export function ProjectDashboard({
               <h1 className="mt-0.5 text-[38px] leading-none">Projects</h1>
             </div>
             <div className="flex gap-1.5">
-              <label className="inline-flex h-[31px] cursor-pointer items-center border border-app-line bg-transparent px-3.5 font-heading text-[13.5px] font-semibold text-app-text">
-                {uploading ? "Uploading..." : "Upload existing project"}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".kicad_pcb"
-                  disabled={uploading}
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleUpload(file);
-                  }}
-                />
-              </label>
+              <Button size="lg" onClick={onOpenImport}>
+                Import existing design
+              </Button>
               <Button variant="solid" size="lg" onClick={() => setShowBlankForm((v) => !v)}>
                 New blank project
               </Button>
             </div>
           </div>
-          {uploadError && <p className="mt-2 text-xs text-err">{uploadError}</p>}
 
           {showBlankForm && (
             <form
@@ -346,6 +331,7 @@ interface ProjectRowProps {
   confirmingDelete: boolean;
   onOpen: () => void;
   onOpenSchematic: () => void;
+  onOpenManufacturing: () => void;
   onStartRename: () => void;
   onCancelRename: () => void;
   onCommitRename: (name: string) => void;
@@ -430,6 +416,7 @@ function FeaturedProjectCard({
   confirmingDelete,
   onOpen,
   onOpenSchematic,
+  onOpenManufacturing,
   onStartRename,
   onCancelRename,
   onCommitRename,
@@ -483,6 +470,9 @@ function FeaturedProjectCard({
           </Button>
           <Button variant="solid" size="md" onClick={onOpen} disabled={busy}>
             Open PCB
+          </Button>
+          <Button size="md" onClick={onOpenManufacturing} disabled={busy} title="Preview -- not built yet">
+            Manufacturing
           </Button>
         </div>
         <div className="mt-3">

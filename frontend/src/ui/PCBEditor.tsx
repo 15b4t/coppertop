@@ -22,6 +22,9 @@ export interface PCBEditorProps {
    * (SyncPcbPanel, already fully functional) behind a detour a user
    * wouldn't necessarily know to take. */
   onOpenSchematic: () => void;
+  onOpenManufacturing: () => void;
+  onOpenSettings: () => void;
+  onOpenPalette: () => void;
 }
 
 // React owns the DOM shell; the engine owns the canvas. They communicate
@@ -46,7 +49,14 @@ export interface PCBEditorProps {
 // `this.ready` gate. Giving each mount its own canvas element sidesteps
 // the reinit-on-the-same-canvas case entirely, whatever its root cause
 // turns out to be inside PixiJS/the browser's WebGL implementation.
-export function PCBEditor({ project, onExit, onOpenSchematic }: PCBEditorProps) {
+export function PCBEditor({
+  project,
+  onExit,
+  onOpenSchematic,
+  onOpenManufacturing,
+  onOpenSettings,
+  onOpenPalette,
+}: PCBEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
 
@@ -71,7 +81,15 @@ export function PCBEditor({ project, onExit, onOpenSchematic }: PCBEditorProps) 
 
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
-      <Toolbar engine={engine} project={project} onExit={onExit} onOpenSchematic={onOpenSchematic} />
+      <Toolbar
+        engine={engine}
+        project={project}
+        onExit={onExit}
+        onOpenSchematic={onOpenSchematic}
+        onOpenManufacturing={onOpenManufacturing}
+        onOpenSettings={onOpenSettings}
+        onOpenPalette={onOpenPalette}
+      />
       <div className="flex min-h-0 flex-1">
         <Sidebar engine={engine} projectId={project.id} />
         {/* bg matches engine/theme.ts's fixed canvas background (0x001023, same

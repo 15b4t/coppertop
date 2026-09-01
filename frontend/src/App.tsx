@@ -1,17 +1,26 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { isAuthed, type UploadResponse } from "./ui/api";
 import { AuthScreen } from "./ui/auth/AuthScreen";
-import { IconButton } from "./ui/kit";
+import { CommandPalette, type Command } from "./ui/CommandPalette";
+import { ImportScreen } from "./ui/ImportScreen";
+import { IconButton, ToastHost } from "./ui/kit";
+import { ManufacturingScreen } from "./ui/ManufacturingScreen";
 import { PCBEditor } from "./ui/PCBEditor";
 import { ProjectDashboard } from "./ui/ProjectDashboard";
 import { SchematicViewer } from "./ui/SchematicViewer";
+import { SettingsScreen } from "./ui/SettingsScreen";
 import { useTheme } from "./ui/theme";
+
+type EditorOrigin = "editor" | "schematic";
 
 type View =
   | { name: "auth" }
   | { name: "dashboard" }
   | { name: "editor"; project: UploadResponse }
-  | { name: "schematic"; project: UploadResponse };
+  | { name: "schematic"; project: UploadResponse }
+  | { name: "manufacturing"; project: UploadResponse; from: EditorOrigin | "dashboard" }
+  | { name: "settings"; project: UploadResponse; from: EditorOrigin }
+  | { name: "import" };
 
 /**
  * Top-level view state machine: auth gate -> project dashboard -> placement
@@ -21,6 +30,11 @@ type View =
  * §5.5/§4.1), there's a real landing page and a real login gate in front
  * of it. No router dependency is added here -- three views, switched by
  * plain state, is simpler than pulling in a routing library for this.
+ *
+ * Manufacturing/Settings/Import are planned-feature previews (§ui: "show
+ * only, say not implemented" -- the user's own framing for this pass):
+ * real navigation, mostly inert content. See each screen's own doc
+ * comment for exactly what is and isn't real.
  */
 function App() {
   const [view, setView] = useState<View>(() => (isAuthed() ? { name: "dashboard" } : { name: "auth" }));
@@ -34,6 +48,67 @@ function App() {
   const [theme, setTheme] = useTheme();
   const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light");
 
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Assembled fresh per render from whatever the current view actually
+  // supports (CommandPalette's own doc comment) -- always includes theme
+  // toggle and, once authenticated, "Go to Projects"; editor/schematic
+  // views add their own cross-navigation.
+  const commands: Command[] = [
+    {
+      id: "toggle-theme",
+      label: `Switch to ${theme === "light" ? "dark" : "light"} chrome`,
+      group: "View",
+      implemented: true,
+      run: toggleTheme,
+    },
+  ];
+  if (view.name !== "auth" && view.name !== "dashboard") {
+    commands.push({
+      id: "go-dashboard",
+      label: "Go to Projects",
+      group: "Navigate",
+      implemented: true,
+      run: () => setView({ name: "dashboard" }),
+    });
+  }
+  if (view.name === "editor" || view.name === "schematic") {
+    const project = view.project;
+    if (view.name === "editor") {
+      commands.push({
+        id: "go-schematic",
+        label: "Open schematic",
+        group: "Navigate",
+        implemented: true,
+        run: () => setView({ name: "schematic", project }),
+      });
+    } else {
+      commands.push({
+        id: "go-pcb",
+        label: "Open PCB",
+        group: "Navigate",
+        implemented: true,
+        run: () => setView({ name: "editor", project }),
+      });
+    }
+    for (const label of ["Save", "Undo", "Redo", "Run DRC", "Generate netlist"]) {
+      commands.push({ id: `stub-${label}`, label, group: "Editor", implemented: false, run: () => {} });
+    }
+  }
+
+  const palette = <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />;
+
   if (view.name === "auth") {
     return (
       <>
@@ -45,39 +120,105 @@ function App() {
           {theme === "light" ? "☾" : "☀"}
         </IconButton>
         <AuthScreen onAuthenticated={() => setView({ name: "dashboard" })} />
+        {palette}
+        <ToastHost />
       </>
     );
   }
 
   if (view.name === "editor") {
     return (
-      <PCBEditor
-        project={view.project}
-        onExit={() => setView({ name: "dashboard" })}
-        onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
-      />
+      <>
+        <PCBEditor
+          project={view.project}
+          onExit={() => setView({ name: "dashboard" })}
+          onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
+          onOpenManufacturing={() => setView({ name: "manufacturing", project: view.project, from: "editor" })}
+          onOpenSettings={() => setView({ name: "settings", project: view.project, from: "editor" })}
+          onOpenPalette={() => setPaletteOpen(true)}
+        />
+        {palette}
+        <ToastHost />
+      </>
     );
   }
 
   if (view.name === "schematic") {
     return (
-      <SchematicViewer
-        project={view.project}
-        onExit={() => setView({ name: "dashboard" })}
-        onOpenPCB={() => setView({ name: "editor", project: view.project })}
-        onUnauthorized={() => setView({ name: "auth" })}
-      />
+      <>
+        <SchematicViewer
+          project={view.project}
+          onExit={() => setView({ name: "dashboard" })}
+          onOpenPCB={() => setView({ name: "editor", project: view.project })}
+          onOpenManufacturing={() => setView({ name: "manufacturing", project: view.project, from: "schematic" })}
+          onOpenSettings={() => setView({ name: "settings", project: view.project, from: "schematic" })}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onUnauthorized={() => setView({ name: "auth" })}
+        />
+        {palette}
+        <ToastHost />
+      </>
+    );
+  }
+
+  if (view.name === "manufacturing") {
+    const back = () =>
+      setView(
+        view.from === "dashboard"
+          ? { name: "dashboard" }
+          : view.from === "schematic"
+            ? { name: "schematic", project: view.project }
+            : { name: "editor", project: view.project },
+      );
+    return (
+      <>
+        <ManufacturingScreen onExit={back} theme={theme} onToggleTheme={toggleTheme} />
+        {palette}
+        <ToastHost />
+      </>
+    );
+  }
+
+  if (view.name === "settings") {
+    const back = () =>
+      setView(view.from === "schematic" ? { name: "schematic", project: view.project } : { name: "editor", project: view.project });
+    return (
+      <>
+        <SettingsScreen onExit={back} theme={theme} onSetTheme={setTheme} from={view.from} />
+        {palette}
+        <ToastHost />
+      </>
+    );
+  }
+
+  if (view.name === "import") {
+    return (
+      <>
+        <ImportScreen
+          onExit={() => setView({ name: "dashboard" })}
+          onImported={(project) => setView({ name: "editor", project })}
+          onUnauthorized={() => setView({ name: "auth" })}
+        />
+        {palette}
+        <ToastHost />
+      </>
     );
   }
 
   return (
-    <ProjectDashboard
-      theme={theme}
-      onToggleTheme={toggleTheme}
-      onOpenProject={(project) => setView({ name: "editor", project })}
-      onOpenSchematic={(project) => setView({ name: "schematic", project })}
-      onUnauthorized={() => setView({ name: "auth" })}
-    />
+    <>
+      <ProjectDashboard
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenProject={(project) => setView({ name: "editor", project })}
+        onOpenSchematic={(project) => setView({ name: "schematic", project })}
+        onOpenManufacturing={(project) => setView({ name: "manufacturing", project, from: "dashboard" })}
+        onOpenImport={() => setView({ name: "import" })}
+        onUnauthorized={() => setView({ name: "auth" })}
+      />
+      {palette}
+      <ToastHost />
+    </>
   );
 }
 
