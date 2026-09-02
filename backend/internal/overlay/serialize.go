@@ -117,6 +117,12 @@ func (c *ctx) writeNode(sb *strings.Builder, n kicad.Node, depth int, activePatc
 		}
 		c.writeNode(sb, child, depth+1, nil, 0)
 	}
+	// Note: a Tombstone can only remove a node already present in Base --
+	// it is never checked against createsFor here, so a CreatedSubtree
+	// whose identity also appears in Deletes is still written. Tombstoning
+	// a same-pass create isn't a real use case today (undoing a create
+	// before it's merged just means omitting that CreatedSubtree, not
+	// tombstoning it), but this is worth knowing if that ever changes.
 	for _, cr := range c.createsFor[id] {
 		sb.WriteString(c.indent(depth + 1))
 		writeVerbatim(sb, cr.Build(), true)
