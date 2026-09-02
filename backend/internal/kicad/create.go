@@ -113,11 +113,7 @@ func isQuotedRaw(raw string) bool {
 // identityChild builds the (uuid "...") or (tstamp ...) node for a newly
 // created object, matching style.
 func (d *Document) identityChild(style IdentityStyle, identity string) Node {
-	raw := identity
-	if style.Quoted {
-		raw = `"` + identity + `"`
-	}
-	return d.List(" ", d.Atom("", style.FieldName), d.Atom(" ", raw))
+	return d.identityChildField(" ", style, identity)
 }
 
 // NewIdentityNode builds the (uuid "...") or (tstamp ...) node for a newly
@@ -148,19 +144,45 @@ func (d *Document) NewAtNode(x, y, angle float64) Node {
 	)
 }
 
-// xyPair builds a two-number child list like (start X Y) or (at X Y).
-func (d *Document) xyPair(head string, x, y float64) Node {
-	return d.List(" ",
+// xyPairField is xyPair with the resulting list's own Leading (how it
+// attaches to its parent) taken as a parameter instead of xyPair's
+// hardcoded " " -- the shared implementation NewVia/NewSegment's
+// version-aware multi-line branch calls directly. xyPair itself (used
+// elsewhere, including every schematic-side constructor in create_sch.go)
+// is unchanged and keeps calling this with " ".
+func (d *Document) xyPairField(leading, head string, x, y float64) Node {
+	return d.List(leading,
 		d.Atom("", head),
 		d.Atom(" ", formatNumber(x)),
 		d.Atom(" ", formatNumber(y)),
 	)
 }
 
+// xyPair builds a two-number child list like (start X Y) or (at X Y).
+func (d *Document) xyPair(head string, x, y float64) Node {
+	return d.xyPairField(" ", head, x, y)
+}
+
+// fieldList is singleValue with the resulting list's own Leading taken as
+// a parameter -- see xyPairField's doc comment for why this split exists.
+func (d *Document) fieldList(leading, head, value string) Node {
+	return d.List(leading, d.Atom("", head), d.Atom(" ", value))
+}
+
 // singleValue builds a one-value child list like (width W) or (net N).
 // value is used verbatim (already formatted/quoted by the caller).
 func (d *Document) singleValue(head, value string) Node {
-	return d.List(" ", d.Atom("", head), d.Atom(" ", value))
+	return d.fieldList(" ", head, value)
+}
+
+// netFieldLeading is netField with the resulting list's own Leading taken
+// as a parameter -- see xyPairField's doc comment for why this split
+// exists.
+func (d *Document) netFieldLeading(leading string, net int, netName string, namedNets bool) Node {
+	if namedNets {
+		return d.fieldList(leading, "net", QuoteString(netName))
+	}
+	return d.fieldList(leading, "net", strconv.Itoa(net))
 }
 
 // netField builds the (net ...) child for a newly created segment/via/zone,
@@ -170,57 +192,166 @@ func (d *Document) singleValue(head, value string) Node {
 // namedNets is NetTable.Synthesized(), decided once per document at
 // session load, never guessed per call.
 func (d *Document) netField(net int, netName string, namedNets bool) Node {
-	if namedNets {
-		return d.singleValue("net", QuoteString(netName))
-	}
-	return d.singleValue("net", strconv.Itoa(net))
+	return d.netFieldLeading(" ", net, netName, namedNets)
 }
 
-// layersPair builds a (layers "L1" "L2") child list, as used by via nodes.
-func (d *Document) layersPair(layer1, layer2 string) Node {
-	return d.List(" ",
+// layersPairField builds a (layers "L1" "L2") child list, as used by via
+// nodes, with the resulting list's own Leading taken as a parameter -- see
+// xyPairField's doc comment for why this split exists. Unlike
+// xyPair/singleValue/etc., no other caller needs a hardcoded-" " variant
+// (layersPair), since via is the only constructor that builds one.
+func (d *Document) layersPairField(leading, layer1, layer2 string) Node {
+	return d.List(leading,
 		d.Atom("", "layers"),
 		d.Atom(" ", `"`+layer1+`"`),
 		d.Atom(" ", `"`+layer2+`"`),
 	)
 }
 
+// flatShapeKinds are the top-level kinds DetectNodeShape inspects: via and
+// segment only. Every other fullyIndexedTopLevelKinds member
+// (footprint/zone/gr_line/gr_text) has real, verified internal structure
+// that does NOT follow a simple single-line/one-field-per-line split --
+// e.g. medium.kicad_pcb's own real gr_line breaks onto a second line right
+// after "(end X Y)" even though it belongs to the pre-8.0/"single-line"
+// family via/segment/via use, because it has a nested compound child
+// (stroke) that via/segment's own fields don't. Extending version-aware
+// shape to those kinds needs its own, separately-verified corpus pass
+// (flagged in the Track 4 checklist, not guessed here) -- see NodeShape's
+// doc comment.
+var flatShapeKinds = map[string]bool{"via": true, "segment": true}
+
+// NodeShape describes whether a newly created via/segment should render as
+// a single space-separated line (KiCad's pre-8.0 convention) or one field
+// per line (KiCad 8.0+), and the document's own real per-depth
+// indentation unit either way -- detected from real content
+// (DetectNodeShape), never assumed, mirroring DetectIdentityStyle's own
+// discipline. Deliberately scoped to via/segment only -- see
+// flatShapeKinds.
+type NodeShape struct {
+	Multiline bool
+	Unit      string
+}
+
+// fieldLeading returns the Leading a version-aware constructor's own
+// direct field should carry: unchanged " " for the single-line
+// convention, or a newline plus depth indentation units for one-field-
+// per-line (depth is the field's nesting depth relative to the document
+// root -- 2 for a top-level via/segment's own direct fields).
+func (s NodeShape) fieldLeading(depth int) string {
+	if !s.Multiline {
+		return " "
+	}
+	return "\n" + strings.Repeat(s.Unit, depth)
+}
+
+// closeLeading returns the Leading a version-aware constructor's own
+// closing paren (its Trailing) should carry: "" for single-line (closes
+// immediately after the last field, matching real medium.kicad_pcb vias),
+// or a newline plus depth indentation units for one-field-per-line (depth
+// is the node's own depth, so its ")" lines up with its own opening
+// "(kind" line, matching real bitaxeGamma.kicad_pcb vias).
+func (s NodeShape) closeLeading(depth int) string {
+	if !s.Multiline {
+		return ""
+	}
+	return "\n" + strings.Repeat(s.Unit, depth)
+}
+
+// detectDepthUnit reads the document's own real per-depth indentation unit
+// from root's own last top-level child's Leading (e.g. "\n\t" or "\n  "),
+// stripped of its leading newline -- the same corpus-verified mechanism
+// Track 1's overlay spike validated (docs/spikes/
+// track1_overlay_formatting_spike.md §4.2): every 20221018-family board
+// indents 2 spaces per depth, every 20240108-and-newer board indents one
+// tab, with zero exceptions across the full corpus. Falls back to two
+// spaces only when root has no real child at all to sniff from (a
+// brand-new/empty board).
+func detectDepthUnit(root Node) string {
+	last := root.LastChild()
+	if last.IsNil() {
+		return "  "
+	}
+	return strings.TrimPrefix(last.Leading(), "\n")
+}
+
+// DetectNodeShape inspects one real via or segment node (flatShapeKinds)
+// to determine which of the two real shapes this document's own content
+// uses. Falls back to the single-line convention only if the document has
+// no via or segment at all to check -- an edge case (a brand-new/empty
+// board, or one with neither object type yet), not the common path.
+func DetectNodeShape(root Node) NodeShape {
+	unit := detectDepthUnit(root)
+	for c := range root.Children() {
+		if c.Kind() != KindList || !flatShapeKinds[c.Head()] {
+			continue
+		}
+		first := c.ChildAt(1) // ChildAt(0) is the head atom itself
+		if first.IsNil() {
+			continue
+		}
+		return NodeShape{Multiline: strings.HasPrefix(first.Leading(), "\n"), Unit: unit}
+	}
+	return NodeShape{Multiline: false, Unit: unit}
+}
+
+// identityChildField is identityChild with the resulting list's own
+// Leading taken as a parameter -- see xyPairField's doc comment for why
+// this split exists.
+func (d *Document) identityChildField(leading string, style IdentityStyle, identity string) Node {
+	raw := identity
+	if style.Quoted {
+		raw = `"` + identity + `"`
+	}
+	return d.List(leading, d.Atom("", style.FieldName), d.Atom(" ", raw))
+}
+
 // NewSegment constructs a new (segment ...) node, matching the real,
 // verified shape of a copper trace segment (backend/testdata/boards/
-// SOURCES.md, medium.kicad_pcb): "(segment (start X Y) (end X Y) (width W)
-// (layer L) (net N) (tstamp|uuid ID))", single-line -- this platform's own
-// consistent format for newly-created nodes (architecture Δ1: R-DAT-3 only
-// requires this platform's own consecutive-revision diffs stay minimal, not
-// that new nodes match KiCad's own multi-line pretty-printing convention).
+// SOURCES.md): pre-8.0, single-line -- "(segment (start X Y) (end X Y)
+// (width W) (layer L) (net N) (tstamp ID))" (medium.kicad_pcb); 8.0+, one
+// field per line (bitaxeGamma.kicad_pcb) -- shape comes from
+// DetectNodeShape, detected from the document's own real content, not
+// assumed (architecture Δ1: R-DAT-3 only requires this platform's own
+// consecutive-revision diffs stay minimal, which either shape satisfies
+// equally, since neither touches any other node).
 // identity is the server-assigned UUID (Δ1); style comes from
 // DetectIdentityStyle.
 // netName/namedNets select which (net ...) shape to write -- see netField.
-func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, netName string, namedNets bool, identity string, style IdentityStyle) Node {
-	return d.List("",
+func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, netName string, namedNets bool, identity string, style IdentityStyle, shape NodeShape) Node {
+	lead := shape.fieldLeading(2)
+	n := d.List("",
 		d.Atom("", "segment"),
-		d.xyPair("start", startX, startY),
-		d.xyPair("end", endX, endY),
-		d.singleValue("width", formatNumber(width)),
-		d.singleValue("layer", `"`+layer+`"`),
-		d.netField(net, netName, namedNets),
-		d.identityChild(style, identity),
+		d.xyPairField(lead, "start", startX, startY),
+		d.xyPairField(lead, "end", endX, endY),
+		d.fieldList(lead, "width", formatNumber(width)),
+		d.fieldList(lead, "layer", `"`+layer+`"`),
+		d.netFieldLeading(lead, net, netName, namedNets),
+		d.identityChildField(lead, style, identity),
 	)
+	n.SetTrailing(shape.closeLeading(1))
+	return n
 }
 
-// NewVia constructs a new (via ...) node, matching the real, verified shape
-// (medium.kicad_pcb): "(via (at X Y) (size S) (drill D) (layers "F.Cu"
-// "B.Cu") (net N) (tstamp|uuid ID))". netName/namedNets select which
-// (net ...) shape to write -- see netField.
-func (d *Document) NewVia(x, y, size, drill float64, layer1, layer2 string, net int, netName string, namedNets bool, identity string, style IdentityStyle) Node {
-	return d.List("",
+// NewVia constructs a new (via ...) node, matching the real, verified
+// shape: pre-8.0, single-line -- "(via (at X Y) (size S) (drill D) (layers
+// "F.Cu" "B.Cu") (net N) (tstamp ID))" (medium.kicad_pcb); 8.0+, one field
+// per line (bitaxeGamma.kicad_pcb) -- shape comes from DetectNodeShape, see
+// NewSegment's doc comment for the full rationale. netName/namedNets
+// select which (net ...) shape to write -- see netField.
+func (d *Document) NewVia(x, y, size, drill float64, layer1, layer2 string, net int, netName string, namedNets bool, identity string, style IdentityStyle, shape NodeShape) Node {
+	lead := shape.fieldLeading(2)
+	n := d.List("",
 		d.Atom("", "via"),
-		d.xyPair("at", x, y),
-		d.singleValue("size", formatNumber(size)),
-		d.singleValue("drill", formatNumber(drill)),
-		d.layersPair(layer1, layer2),
-		d.netField(net, netName, namedNets),
-		d.identityChild(style, identity),
+		d.xyPairField(lead, "at", x, y),
+		d.fieldList(lead, "size", formatNumber(size)),
+		d.fieldList(lead, "drill", formatNumber(drill)),
+		d.layersPairField(lead, layer1, layer2),
+		d.netFieldLeading(lead, net, netName, namedNets),
+		d.identityChildField(lead, style, identity),
 	)
+	n.SetTrailing(shape.closeLeading(1))
+	return n
 }
 
 // QuoteString encodes s as a KiCad quoted-atom string literal: backslash

@@ -65,8 +65,9 @@ func TestCreateSegmentThenDeleteRoundTripsToOriginal(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	original := Serialize(doc)
 	style := DetectIdentityStyle(doc.Root())
+	shape := DetectNodeShape(doc.Root())
 
-	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, NewUUID(), style)
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, NewUUID(), style, shape)
 	AppendTopLevel(doc.Root(), seg)
 
 	mutated := Serialize(doc)
@@ -106,7 +107,8 @@ func TestCreateSegmentDiffTouchesOnlyTheNewNode(t *testing.T) {
 	originalBeforeRootClose := strings.TrimSuffix(originalUpToRootClose, ")")
 
 	style := DetectIdentityStyle(doc.Root())
-	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, "11111111-1111-1111-1111-111111111111", style)
+	shape := DetectNodeShape(doc.Root())
+	seg := doc.NewSegment(10, 20, 30, 40, 0.25, "F.Cu", 1, "", false, "11111111-1111-1111-1111-111111111111", style, shape)
 	AppendTopLevel(doc.Root(), seg)
 	mutated := Serialize(doc)
 
@@ -136,12 +138,13 @@ func TestNewSegmentUsesDocumentsOwnIdentityConvention(t *testing.T) {
 		t.Run(tt.file, func(t *testing.T) {
 			doc := parseCorpusBoard(t, tt.file)
 			style := DetectIdentityStyle(doc.Root())
+			shape := DetectNodeShape(doc.Root())
 			if style.FieldName != tt.wantField || style.Quoted != tt.wantQuote {
 				t.Errorf("DetectIdentityStyle(%s) = %+v, want field=%s quoted=%v", tt.file, style, tt.wantField, tt.wantQuote)
 			}
 
 			id := NewUUID()
-			seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style)
+			seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style, shape)
 			serialized := SerializeNode(seg)
 			if tt.wantQuote && !strings.Contains(serialized, `"`+id+`"`) {
 				t.Errorf("expected quoted identity %q in %s", id, serialized)
@@ -156,8 +159,9 @@ func TestNewSegmentUsesDocumentsOwnIdentityConvention(t *testing.T) {
 func TestNewSegmentIsIndexedByIdentity(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	style := DetectIdentityStyle(doc.Root())
+	shape := DetectNodeShape(doc.Root())
 	id := NewUUID()
-	seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style)
+	seg := doc.NewSegment(1, 2, 3, 4, 0.2, "F.Cu", 1, "", false, id, style, shape)
 	AppendTopLevel(doc.Root(), seg)
 
 	idx := BuildFullIndex(doc.Root())
@@ -195,8 +199,9 @@ func TestNewViaRoundTripsAfterDelete(t *testing.T) {
 	doc := parseCorpusBoard(t, "medium.kicad_pcb")
 	original := Serialize(doc)
 	style := DetectIdentityStyle(doc.Root())
+	shape := DetectNodeShape(doc.Root())
 
-	via := doc.NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, "", false, NewUUID(), style)
+	via := doc.NewVia(50, 60, 0.6, 0.3, "F.Cu", "B.Cu", 1, "", false, NewUUID(), style, shape)
 	AppendTopLevel(doc.Root(), via)
 	withVia := Serialize(doc)
 	if withVia == original {

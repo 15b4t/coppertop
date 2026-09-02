@@ -52,7 +52,8 @@ func (s *Session) CreateSegment(identity string, p CreateSegmentParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style)
+	shape := kicad.DetectNodeShape(s.Doc.Root())
+	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
@@ -81,7 +82,8 @@ func (s *Session) CreateVia(identity string, p CreateViaParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style)
+	shape := kicad.DetectNodeShape(s.Doc.Root())
+	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 

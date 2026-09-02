@@ -97,6 +97,7 @@ func TestCriterion1OrderIndependence(t *testing.T) {
 			root, src := loadBoard(t, board)
 			base := overlayspike.Base{Root: root}
 			style := kicad.DetectIdentityStyle(root)
+			shape := kicad.DetectNodeShape(root)
 
 			fps := footprintUUIDs(root, 2)
 			if len(fps) < 2 {
@@ -118,7 +119,7 @@ func TestCriterion1OrderIndependence(t *testing.T) {
 			buildVia := func(id string, x, y float64) func() kicad.Node {
 				return func() kicad.Node {
 					d := kicad.NewDocument()
-					return d.NewVia(x, y, 0.6, 0.3, "F.Cu", "B.Cu", 0, "", false, id, style)
+					return d.NewVia(x, y, 0.6, 0.3, "F.Cu", "B.Cu", 0, "", false, id, style, shape)
 				}
 			}
 			buildText := func() kicad.Node {
@@ -193,10 +194,15 @@ func TestCriterion1OrderIndependence(t *testing.T) {
 
 // TestCriterion2IndentUnitMatchesRealFamily is the part of Criterion 2 this
 // spike's own mechanism (detectIndentUnit) actually controls: a created
-// top-level node's indentation must use whichever real convention Base
-// itself already uses -- tab (KiCad 8.0+) or 2-space (pre-8.0) -- confirmed
-// against a direct grep of the whole corpus (see overlayspike.go's own doc
-// comment on detectIndentUnit), not assumed.
+// top-level node's own outer placement indentation must use whichever real
+// convention Base itself already uses -- tab (KiCad 8.0+) or 2-space
+// (pre-8.0) -- confirmed against a direct grep of the whole corpus (see
+// overlayspike.go's own doc comment on detectIndentUnit), not assumed. This
+// checks the via's own outer leading only (where it sits in the tree, e.g.
+// "\n\t(via"), not its internal field layout -- that's
+// TestCriterion2LineShapeGap's concern, and since Track 4.0 the two now
+// legitimately differ on an 8.0+ base (the via itself still opens on one
+// "\n\t(via" line, but its own fields no longer follow inline).
 func TestCriterion2IndentUnitMatchesRealFamily(t *testing.T) {
 	cases := []struct {
 		board    string
@@ -210,7 +216,7 @@ func TestCriterion2IndentUnitMatchesRealFamily(t *testing.T) {
 			root, _ := loadBoard(t, c.board)
 			out := generateOneVia(t, root, 1, 2, "88888888-8888-4888-8888-888888888888")
 			wantLeading := "\n" + c.wantUnit
-			re := regexp.MustCompile(regexp.QuoteMeta(wantLeading) + `\(via \(at 1 2\)`)
+			re := regexp.MustCompile(regexp.QuoteMeta(wantLeading) + `\(via[ \r\n]`)
 			if !re.MatchString(out) {
 				t.Errorf("%s: created via's leading whitespace does not match this file's own real indent unit %q\noutput snippet around via:\n%s",
 					c.board, wantLeading, snippetAround(out, "8888888"))
@@ -221,19 +227,17 @@ func TestCriterion2IndentUnitMatchesRealFamily(t *testing.T) {
 
 // TestCriterion2LineShapeGap documents a real, honest, and important
 // finding this spike's Criterion 2 discipline surfaced: internal/kicad/
-// create.go's NewVia (and its sibling Create* constructors) unconditionally
-// build the older single-line compact node shape ("(via (at X Y) (size S)
-// ...)"), matching every pre-8.0 corpus board (no generator_version field).
-// Every KiCad 8.0-and-newer board instead pretty-prints one field per line
-// (confirmed directly: backend/testdata/boards/small.kicad_pcb's own real
-// vias each span 7 lines, not 1 -- see this package's own git history/PR
-// description for the exact grep). NewSegment's doc comment attributes this
-// to R-DAT-3, but R-DAT-3 (docs/plan/phase_02.md: "any mutation produces a
-// diff touching only the affected nodes") is satisfied equally by either
-// shape -- neither touches sibling nodes -- so this is a real, independently
-// fixable content-generation gap, not a hard constraint, and not something
-// the overlay model itself (Track 1's actual subject) introduces or needs
-// to solve differently. Flagged for a follow-up decision; not fixed here.
+// create.go's NewVia/NewSegment are now version-aware (kicad.NodeShape,
+// kicad.DetectNodeShape, Track 4.0): via matches medium.kicad_pcb's real
+// single-line shape on a pre-8.0 base and small.kicad_pcb's real
+// one-field-per-line shape on an 8.0+ base. This test used to document the
+// gap (both were unconditionally single-line); now it confirms the fix
+// instead. The narrower gap that remains -- gr_line/gr_text/zone, which
+// (confirmed directly against real corpus content, e.g. medium.kicad_pcb's
+// own gr_line breaking onto a second line right after "(end X Y)" even on
+// a pre-8.0/"single-line"-family board) have real internal grouping rules
+// beyond a simple single-line/one-field-per-line split -- is not exercised
+// here; see internal/kicad/create.go's flatShapeKinds doc comment.
 func TestCriterion2LineShapeGap(t *testing.T) {
 	// Matches medium.kicad_pcb's own real via lines exactly (see this
 	// package's Criterion 2 spike report for the grep this was built from).
@@ -242,6 +246,11 @@ func TestCriterion2LineShapeGap(t *testing.T) {
 	// A real via opening on its own line with its fields following on their
 	// own indented lines -- the 8.0+ family's own real convention.
 	multiLineViaOpen := regexp.MustCompile(`\(via\r?\n`)
+	// Matches a real 8.0+ one-field-per-line via body -- each field on its
+	// own line, indented one unit deeper than "(via", closing ")" back at
+	// "(via"'s own depth (verified against small.kicad_pcb/bitaxeGamma.kicad_pcb).
+	multiLineViaFields := regexp.MustCompile(
+		`\(via\r?\n\s+\(at [\d.]+ [\d.]+\)\r?\n\s+\(size [\d.]+\)\r?\n\s+\(drill [\d.]+\)\r?\n\s+\(layers "[^"]+" "[^"]+"\)\r?\n\s+\(net \d+\)\r?\n\s+\((?:uuid|tstamp) "?[0-9a-f-]+"?\)\r?\n\s*\)`)
 
 	t.Run("medium.kicad_pcb (pre-8.0, single-line): generated via matches real shape", func(t *testing.T) {
 		root, src := loadBoard(t, "medium.kicad_pcb")
@@ -254,20 +263,18 @@ func TestCriterion2LineShapeGap(t *testing.T) {
 		}
 	})
 
-	t.Run("small.kicad_pcb (8.0+, multi-line): known gap, generated via does NOT match real shape", func(t *testing.T) {
+	t.Run("small.kicad_pcb (8.0+, multi-line): generated via now matches real shape", func(t *testing.T) {
 		root, src := loadBoard(t, "small.kicad_pcb")
 		if !multiLineViaOpen.MatchString(src) {
 			t.Fatalf("test assumption wrong: small.kicad_pcb's own real vias are not multi-line")
 		}
 		out := generateOneVia(t, root, 74.93, 87.884, "99999999-9999-4999-8999-999999999999")
-		if !legacySingleLine.MatchString(out) {
-			// NewVia produced something other than the old single-line shape
-			// -- maybe it's since become version-aware. Either way this test
-			// no longer documents the gap it was written for.
-			t.Skip("NewVia's output no longer matches the legacy single-line shape -- update this test's own framing")
+		if legacySingleLine.MatchString(out) {
+			t.Errorf("generated via still matches the legacy single-line shape on an 8.0+ base:\n%s", snippetAround(out, "9999999"))
 		}
-		t.Logf("confirmed known gap -- this generated single-line via lands amid this file's real multi-line-per-field vias:\n%s",
-			snippetAround(out, "9999999"))
+		if !multiLineViaFields.MatchString(out) {
+			t.Errorf("generated via does not match this family's real one-field-per-line shape:\n%s", snippetAround(out, "9999999"))
+		}
 	})
 }
 
@@ -275,13 +282,14 @@ func generateOneVia(t *testing.T, root kicad.Node, x, y float64, identity string
 	t.Helper()
 	base := overlayspike.Base{Root: root}
 	style := kicad.DetectIdentityStyle(root)
+	shape := kicad.DetectNodeShape(root)
 	return overlayspike.Serialize(base, overlayspike.Overlay{
 		Creates: []overlayspike.CreatedSubtree{{
 			Parent:           overlayspike.RootIdentity,
 			SequencePosition: "0001",
 			Build: func() kicad.Node {
 				d := kicad.NewDocument()
-				return d.NewVia(x, y, 0.8, 0.4, "F.Cu", "B.Cu", 3, "", false, identity, style)
+				return d.NewVia(x, y, 0.8, 0.4, "F.Cu", "B.Cu", 3, "", false, identity, style, shape)
 			},
 		}},
 	})
