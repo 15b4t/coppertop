@@ -1,10 +1,15 @@
 // Package mail is the outbound-email boundary for account verification and
-// password reset. This phase ships only DevSender (docs/plan/phase_02.md's
-// "stub as a dev transport" decision): it never contacts a real mail
-// provider, it logs the message and records it so callers/tests can inspect
-// exactly what would have been sent. A real provider (SES, Postgres-backed
-// queue, SMTP, ...) implements the same Sender interface later without
-// changing any call site.
+// password reset. DevSender is the dev-transport stub from
+// docs/plan/phase_02.md's "stub as a dev transport" decision: it never
+// contacts a real mail provider, it logs the message and records it so
+// callers/tests can inspect exactly what would have been sent. SMTPSender
+// (backend/internal/mail/smtp.go) is a real provider, speaking actual SMTP
+// over the standard library's net/smtp and crypto/tls -- no third-party
+// mail package, per CLAUDE.md's no-cgo/no-bindings rule. Both implement
+// Sender, so cmd/server selects between them at startup (MAIL_PROVIDER env
+// var) without any call site caring which one it got. A future provider
+// (SES, a Postgres-backed queue, ...) implements the same interface the
+// same way.
 package mail
 
 import (

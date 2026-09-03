@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,11 +38,11 @@ func main() {
 	}
 
 	objStore := &store.LocalDiskStore{Root: envOr("STORAGE_ROOT", "./data")}
-	// mail.NewDevSender is Phase 2's accepted dev-transport stub
-	// (docs/plan/phase_02.md, R-ACC-1): it logs verification/reset links
-	// instead of sending real email. Swapping in a real provider later
-	// means constructing a different mail.Sender here, nothing else.
-	authSvc := auth.New(pool, mail.NewDevSender())
+	mailSender, err := buildMailSender()
+	if err != nil {
+		log.Fatalf("configuring mail sender: %v", err)
+	}
+	authSvc := auth.New(pool, mailSender)
 	batchWorkDir := envOr("BATCH_WORK_DIR", filepath.Join(os.TempDir(), "kicad-batch"))
 	if err := os.MkdirAll(batchWorkDir, 0o700); err != nil {
 		log.Fatalf("creating batch work dir: %v", err)
@@ -170,4 +172,67 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// buildMailSender selects the outbound mail.Sender based on MAIL_PROVIDER
+// (default "dev", preserving today's local-dev behavior). "dev" never
+// contacts a real provider -- it only logs and records messages in memory
+// -- so selecting it logs a loud, unmissable startup warning every time:
+// this is exactly the gap a real deployment could otherwise hit silently
+// (password-reset tokens only ever reaching stdout, never a real inbox).
+// "smtp" wires a real mail.SMTPSender from SMTP_* env vars and fails
+// startup loudly if a required one is missing, rather than silently
+// falling back to DevSender.
+func buildMailSender() (mail.Sender, error) {
+	switch provider := envOr("MAIL_PROVIDER", "dev"); provider {
+	case "dev":
+		log.Printf("WARNING: MAIL_PROVIDER=dev -- password reset emails will NOT be delivered, only logged. Set MAIL_PROVIDER=smtp for real delivery.")
+		return mail.NewDevSender(), nil
+	case "smtp":
+		return buildSMTPSender()
+	default:
+		return nil, fmt.Errorf("unknown MAIL_PROVIDER %q (expected \"dev\" or \"smtp\")", provider)
+	}
+}
+
+func buildSMTPSender() (mail.Sender, error) {
+	host := os.Getenv("SMTP_HOST")
+	portStr := os.Getenv("SMTP_PORT")
+	from := os.Getenv("SMTP_FROM")
+	username := os.Getenv("SMTP_USERNAME")
+	password := os.Getenv("SMTP_PASSWORD")
+
+	var missing []string
+	if host == "" {
+		missing = append(missing, "SMTP_HOST")
+	}
+	if portStr == "" {
+		missing = append(missing, "SMTP_PORT")
+	}
+	if from == "" {
+		missing = append(missing, "SMTP_FROM")
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("MAIL_PROVIDER=smtp requires %s to be set", strings.Join(missing, ", "))
+	}
+	if (username == "") != (password == "") {
+		return nil, fmt.Errorf("MAIL_PROVIDER=smtp: SMTP_USERNAME and SMTP_PASSWORD must both be set or both be empty")
+	}
+
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid SMTP_PORT %q: %w", portStr, err)
+	}
+
+	implicitTLS := envOr("SMTP_IMPLICIT_TLS", "false") == "true"
+
+	log.Printf("mail: using SMTP provider host=%s port=%d from=%s", host, port, from)
+	return mail.NewSMTPSender(mail.SMTPConfig{
+		Host:        host,
+		Port:        port,
+		Username:    username,
+		Password:    password,
+		From:        from,
+		ImplicitTLS: implicitTLS,
+	}), nil
 }
