@@ -315,6 +315,62 @@ the latest reconstructed file, itself stored content-addressed like everything e
 cost bounded for a project with a long history — standard event-sourcing practice, not a new
 mechanism.
 
+**Replay purity (ISS-05, fixed 2026-09-03).** Everything above assumes that replaying a logged
+command reproduces the *exact* state the original live call produced. That assumption is not free —
+it has to be argued for each command, not just asserted — and one command already violated it
+silently: `internal/session/replay.go`'s `ActionCreateZone` case called `Session.CreateZone`, which
+re-runs the real `internal/zonefill.Fill` computation against whatever vias/segments exist in the
+document at replay time, rather than replaying the exact geometry the original live call computed
+and saved. This worked only incidentally, and only for as long as two things both held: (a)
+`zonefill.Fill` is a pure function of its inputs for a FIXED version of the algorithm, and (b) every
+replay reaches the same intermediate board states in the same order (true for `session_commands`'
+strictly linear log). Neither holds across a real code change to `zonefill.Fill` itself — and this
+project has already shipped exactly that kind of change twice without anything to catch it: commit
+`867d065` (2026-09-01, thermal-relief fallback for small vias) and this session's own boundary-
+clipping/tessellation/raster-noise-floor work (`757091f`/`d0c1f48`/`87a3d43`, 2026-09-03). Either one,
+had this fix not existed at the time, would have made replaying an OLD `CREATE_ZONE` row through the
+NEW code silently produce DIFFERENT `filled_polygon` geometry than what the user's board actually
+contained on save — no error, no warning, nothing.
+
+The general rule this fix establishes, for `CREATE_ZONE` and for any future command with the same
+shape: **a command may be replayed as "re-run the same function" only if that function is provably a
+pure, versioned function of (the row's own logged params, prior document state).** Anything whose
+output can silently change across an ordinary code change — `zonefill.Fill` is the only current
+example, but the same reasoning would apply to, say, a future auto-routing or DRC-derived command —
+must do one of:
+
+- **(a) Version-gate it**, the approach taken here: tag the algorithm with an exported version
+  constant (`zonefill.FillAlgorithmVersion`), persist that tag alongside the row's logged params, and
+  at replay time only recompute when the row's stored version still matches — otherwise reconstruct
+  from stored output instead of trusting a recompute.
+- **(b) Store its own computed result outright** and never recompute at replay time at all.
+
+`CREATE_ZONE` now does effectively both: `internal/ws/router.go`'s `applyLocked` merges a
+`"zone_fill"` field into the logged row — `internal/session.StoredZoneFill`, mirroring
+`zonefill.FilledRegion`'s own outer-ring-plus-holes shape, plus the `zonefill.FillAlgorithmVersion`
+that computed it (extending the same params-augmentation mechanism this file's `degraded` flag
+already used, ISS-02 Fix 3, rather than adding a second one). `internal/session/replay.go`'s
+`ActionCreateZone` case reads that back: version matches (or the row predates this fix and carries no
+`"zone_fill"` at all) → recompute via `Session.CreateZoneWithFillResult` exactly as before, since a
+version match is itself the proof that recomputing reproduces the same result; version differs →
+`Session.createZoneWithGeometry` builds the zone node directly from the STORED geometry, never
+calling `zonefill.Fill`. This makes `CREATE_ZONE`'s stored row bigger — a real, known tradeoff,
+already anticipated by `tmp/reviews/storage_design_proposal.md` §3.2 (which argues a checkpoint-
+promotion trigger for the "Bounding replay cost" caching above must count command log **bytes**, not
+command **count**, specifically because of rows like this one) and §3.6 (which independently names
+this exact `CREATE_ZONE` version-or-store-geometry fix as an example of "making replay
+deterministic"). That document's own checkpoint-promotion/retention design remains a separate,
+not-yet-decided product question — nothing here implements or depends on it.
+
+**Why this matters beyond zone-fill display fidelity.** `UNDO`/`REDO` are correct-by-construction
+only *conditionally*: `replay.go`'s `ActionUndo`/`ActionRedo` cases just pop whatever the freshly-
+rebuilt in-memory undo stack holds at that exact point in replay — correct only as long as every
+forward action replayed so far was itself deterministic. An incorrectly-replayed `CREATE_ZONE` (or
+any future non-pure command that skipped this same version-gating discipline) feeding into a
+subsequent replayed `UNDO` would resurrect the wrong prior state, not just render the wrong fill —
+this is the concrete reason "replay purity" is a documented invariant here rather than an implicit
+assumption left for the next person to rediscover the hard way.
+
 **Multi-file revisioning, otherwise unchanged from the original proposal:**
 
 - The `revisions` table gains a `file_role` column (`pcb`, `pro`, `sch`, …) — a revision row now

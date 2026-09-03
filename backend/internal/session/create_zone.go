@@ -57,6 +57,137 @@ type ZonePoint struct {
 	Y float64 `json:"y"`
 }
 
+// StoredZoneFill is CREATE_ZONE's persisted computed-geometry extension:
+// the zonefill.FillAlgorithmVersion that computed a given CREATE_ZONE row's
+// fill, plus the fill itself. internal/ws/router.go's applyLocked merges
+// this into the session_commands log row's params_json (mirroring the
+// existing "degraded" field's merge convention, ISS-02 Fix 3) under the
+// "zone_fill" key; replay.go's ActionCreateZone case reads it back to
+// decide whether recomputing via zonefill.Fill is safe (version matches --
+// recompute is provably identical) or whether it must instead reconstruct
+// the zone from this stored geometry directly (version differs --
+// recomputing could silently produce different polygons than what the
+// user's board actually contained). See docs/architecture/phase_02.md's
+// "Replay purity" subsection under Δ2 for the general rule this
+// implements.
+//
+// Regions mirrors zonefill.FilledRegion's own outer-ring-plus-holes shape
+// directly, NOT the flattened single-ring keyhole-stitched shape the real
+// (zone ...) node's (filled_polygon ...) actually uses on disk. That's a
+// deliberate choice: stitchKeyholes (this file) is a plain deterministic
+// function of Outer/Holes with no dependency on zonefill's own algorithm
+// version, so storing the pre-stitch shape lets a version-mismatch replay
+// re-run stitchKeyholes itself (cheap, unchanged, exercised identically on
+// every code path) rather than also needing to freeze that step's own
+// output. Storing Outer/Holes is also smaller than a fully flattened,
+// keyhole-slit-duplicated ring.
+//
+// This does make CREATE_ZONE's stored row bigger -- a real, already-
+// anticipated tradeoff, not a new one this fix introduces:
+// tmp/reviews/storage_design_proposal.md §3.2 already argues that a
+// checkpoint-promotion trigger must count command log BYTES, not command
+// COUNT, specifically because rows like this one exist. That document's
+// own promotion-trigger design is out of scope here (blocked on a separate
+// open product decision) and nothing here implements it.
+type StoredZoneFill struct {
+	Version string               `json:"version"`
+	Regions []StoredFilledRegion `json:"regions"`
+}
+
+// StoredFilledRegion mirrors zonefill.FilledRegion's Outer/Holes shape for
+// JSON persistence -- see StoredZoneFill's doc comment for why this shape
+// was chosen over the flattened on-disk one.
+type StoredFilledRegion struct {
+	Outer []ZonePoint   `json:"outer"`
+	Holes [][]ZonePoint `json:"holes,omitempty"`
+}
+
+// ZoneFillLogExtension builds the StoredZoneFill a caller (currently only
+// internal/ws/router.go's applyLocked) should merge into a CREATE_ZONE log
+// row for result, tagged with THIS BUILD's real zonefill.FillAlgorithmVersion
+// -- always the true constant, never the test-only comparison seam
+// currentFillAlgorithmVersion (replay.go) uses, since what gets persisted
+// must always reflect what genuinely computed it.
+func ZoneFillLogExtension(result zonefill.Result) StoredZoneFill {
+	return StoredZoneFill{
+		Version: zonefill.FillAlgorithmVersion,
+		Regions: storedRegionsFrom(result.Regions),
+	}
+}
+
+func storedRegionsFrom(regions []zonefill.FilledRegion) []StoredFilledRegion {
+	if len(regions) == 0 {
+		return nil
+	}
+	out := make([]StoredFilledRegion, len(regions))
+	for i, r := range regions {
+		out[i] = StoredFilledRegion{Outer: zonePointsFromRing(r.Outer), Holes: storedHolesFromRings(r.Holes)}
+	}
+	return out
+}
+
+func zonePointsFromRing(ring zonefill.Ring) []ZonePoint {
+	if len(ring) == 0 {
+		return nil
+	}
+	out := make([]ZonePoint, len(ring))
+	for i, p := range ring {
+		out[i] = ZonePoint{X: p.X, Y: p.Y}
+	}
+	return out
+}
+
+func storedHolesFromRings(holes []zonefill.Ring) [][]ZonePoint {
+	if len(holes) == 0 {
+		return nil
+	}
+	out := make([][]ZonePoint, len(holes))
+	for i, h := range holes {
+		out[i] = zonePointsFromRing(h)
+	}
+	return out
+}
+
+// toResult converts sf back into a zonefill.Result usable directly by
+// insertZoneNodeLocked, for replay.go's version-mismatch path. Only
+// Regions round-trips (the only field insertZoneNodeLocked reads);
+// Warnings/DroppedIslands/Degraded were never stored (see StoredZoneFill's
+// doc comment: this is the geometry, not the whole diagnostic Result) and
+// are left zero, which is fine here since replay does not re-derive or
+// re-report a "degraded" outcome from a version-mismatch reconstruction --
+// the original live call already persisted that fact in this same log
+// row's own "degraded" field, exactly as replay.go's existing comment on
+// the version-MATCH path already documents.
+func (sf StoredZoneFill) toResult() zonefill.Result {
+	regions := make([]zonefill.FilledRegion, len(sf.Regions))
+	for i, r := range sf.Regions {
+		regions[i] = zonefill.FilledRegion{Outer: ringFromZonePoints(r.Outer), Holes: ringsFromStoredHoles(r.Holes)}
+	}
+	return zonefill.Result{Regions: regions}
+}
+
+func ringFromZonePoints(pts []ZonePoint) zonefill.Ring {
+	if len(pts) == 0 {
+		return nil
+	}
+	ring := make(zonefill.Ring, len(pts))
+	for i, p := range pts {
+		ring[i] = zonefill.Point{X: p.X, Y: p.Y}
+	}
+	return ring
+}
+
+func ringsFromStoredHoles(holes [][]ZonePoint) []zonefill.Ring {
+	if len(holes) == 0 {
+		return nil
+	}
+	out := make([]zonefill.Ring, len(holes))
+	for i, h := range holes {
+		out[i] = ringFromZonePoints(h)
+	}
+	return out
+}
+
 // CreateZone creates a new copper pour under identity (the server-assigned
 // UUID, architecture Δ1), computing a real fill via internal/zonefill
 // against this board's own same-layer vias and segments (see
@@ -70,12 +201,29 @@ type ZonePoint struct {
 // applyLocked, ISS-02 Fix 3) so a later manufacturing-readiness check
 // (cmd/server/manufacturing_readiness.go's gateDegradedZones, Fix 4) can
 // block export on a zone whose fill may have a real clearance gap.
+//
+// This is a thin wrapper over CreateZoneWithFillResult, kept as its own
+// entry point with this exact signature so the live/non-replay call sites
+// this project already has (this package's own tests, and any future
+// direct caller) are unaffected by the replay-determinism fix below --
+// see CreateZoneWithFillResult's doc comment.
 func (s *Session) CreateZone(identity string, p CreateZoneParams) (degraded bool, err error) {
+	result, err := s.CreateZoneWithFillResult(identity, p)
+	return result.Degraded, err
+}
+
+// CreateZoneWithFillResult is CreateZone's full-fidelity variant: same
+// behavior, but also returns the zonefill.Result that Fill computed, so a
+// caller that needs to persist it (internal/ws/router.go's applyLocked,
+// alongside zonefill.FillAlgorithmVersion -- see StoredZoneFill below and
+// replay.go's ActionCreateZone case) doesn't have to recompute or guess it
+// from the node afterward.
+func (s *Session) CreateZoneWithFillResult(identity string, p CreateZoneParams) (zonefill.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if len(p.Outline) < 3 {
-		return false, ErrInvalidZoneOutline
+		return zonefill.Result{}, ErrInvalidZoneOutline
 	}
 
 	outline := make(zonefill.Ring, len(p.Outline))
@@ -95,9 +243,42 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) (degraded bool
 		MinIslandArea: p.MinIslandArea,
 	})
 	if err != nil {
-		return false, err
+		return zonefill.Result{}, err
 	}
 
+	if err := s.insertZoneNodeLocked(identity, p, result); err != nil {
+		return zonefill.Result{}, err
+	}
+	return result, nil
+}
+
+// createZoneWithGeometry constructs and inserts a zone node from
+// ALREADY-COMPUTED fill geometry (result), never calling zonefill.Fill --
+// used exclusively by replay.go's ActionCreateZone case when a logged
+// row's stored zonefill.FillAlgorithmVersion no longer matches this
+// build's, so replay reproduces the ORIGINAL saved geometry byte-for-byte
+// instead of silently recomputing different geometry with today's
+// algorithm. See StoredZoneFill's doc comment and
+// docs/architecture/phase_02.md's "Replay purity" subsection.
+func (s *Session) createZoneWithGeometry(identity string, p CreateZoneParams, result zonefill.Result) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(p.Outline) < 3 {
+		return ErrInvalidZoneOutline
+	}
+	return s.insertZoneNodeLocked(identity, p, result)
+}
+
+// insertZoneNodeLocked builds the (zone ...) node from p and an already-
+// computed result (fresh from zonefill.Fill, or a stored one deserialized
+// by replay) and inserts it, updating the index/undo stack/doc version.
+// Must be called with s.mu held. Shared by CreateZoneWithFillResult (the
+// live path) and createZoneWithGeometry (the version-mismatch replay
+// path) so the node-construction logic -- keyhole stitching, identity
+// style detection, undo bookkeeping -- exists exactly once regardless of
+// where result came from.
+func (s *Session) insertZoneNodeLocked(identity string, p CreateZoneParams, result zonefill.Result) error {
 	var filledRings [][]kicad.ZonePoint
 	for _, region := range result.Regions {
 		filledRings = append(filledRings, stitchKeyholes(region))
@@ -118,7 +299,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) (degraded bool
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
 	s.DocVersion++
-	return result.Degraded, nil
+	return nil
 }
 
 // gatherZoneObstacles walks root's top-level via/segment nodes, keeping

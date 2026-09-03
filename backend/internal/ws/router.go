@@ -609,7 +609,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 			outline[i] = session.ZonePoint{X: pt.X, Y: pt.Y}
 		}
 		newUUID := session.NewUUID()
-		degraded, err := r.sess.CreateZone(newUUID, session.CreateZoneParams{
+		result, err := r.sess.CreateZoneWithFillResult(newUUID, session.CreateZoneParams{
 			Layer: p.Layer, Net: p.Net, NetName: p.NetName, Outline: outline,
 			ConnectPadsSolid: p.ConnectPadsSolid, Clearance: p.Clearance, MinThickness: p.MinThickness,
 			ThermalGap: p.ThermalGap, ThermalBridgeWidth: p.ThermalBridgeWidth, MinIslandArea: p.MinIslandArea,
@@ -620,7 +620,24 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
-		if degraded {
+
+		// Persist the fill-algorithm version that computed this fill, plus
+		// the fill itself, into the PERSISTED log row -- unconditionally,
+		// not just when degraded, since ANY CREATE_ZONE's geometry (not
+		// only an already-degraded one) can silently diverge if
+		// zonefill.FillAlgorithmVersion is ever bumped and this row is
+		// later replayed (ISS-05; internal/session/replay.go's
+		// ActionCreateZone case reads this back). Never mirrored into
+		// resolved.Parameters/ACK -- the client already has (or can
+		// re-derive) this geometry from its own view of the created zone,
+		// and it's the largest single addition CREATE_ZONE's log row has
+		// ever carried (see StoredZoneFill's doc comment).
+		if merged, err := mergeJSONField(env.Parameters, "zone_fill", session.ZoneFillLogExtension(result)); err == nil {
+			logParamsOverride = merged
+		} else {
+			log.Printf("ws: could not merge CREATE_ZONE fill geometry into log params: %v", err)
+		}
+		if result.Degraded {
 			// Surface the degraded fill outcome (ISS-02 Fix 3) into the
 			// PERSISTED log row -- cmd/server/manufacturing_readiness.go's
 			// gateDegradedZones (Fix 4) reads this back from
@@ -628,8 +645,14 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 			// into resolved.Parameters (sent in ACK/PATCH) so the client
 			// gets an immediate signal for its own UI -- a reasonable,
 			// separate use of the same fact; env.Parameters itself (the
-			// original client request) is never touched.
-			if merged, err := mergeJSONField(env.Parameters, "degraded", true); err == nil {
+			// original client request) is never touched. Merges onto
+			// logParamsOverride (not env.Parameters) so this doesn't clobber
+			// the zone_fill merge just above when both apply.
+			base := env.Parameters
+			if logParamsOverride != nil {
+				base = logParamsOverride
+			}
+			if merged, err := mergeJSONField(base, "degraded", true); err == nil {
 				logParamsOverride = merged
 				resolved.Parameters = merged
 			} else {

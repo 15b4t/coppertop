@@ -3,7 +3,19 @@ package session
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/zonefill"
 )
+
+// currentFillAlgorithmVersion is a test-only comparison seam: replayOne's
+// ActionCreateZone case compares a logged row's stored zonefill.FillAlgorithmVersion
+// against this variable, not the constant directly, so a test can simulate
+// "the zonefill algorithm has since changed" (TestReplayCreateZoneUsesStoredGeometryOnVersionMismatch,
+// reconstruct_test.go) without needing an actual second Fill implementation
+// -- there's no other way to fake a version bump from outside
+// internal/zonefill. Production code never assigns to this; it always
+// equals zonefill.FillAlgorithmVersion.
+var currentFillAlgorithmVersion = zonefill.FillAlgorithmVersion
 
 // ReplayEntry is one logged command, enough to reapply it deterministically
 // (§5.6). It mirrors store.LoggedCommand but session doesn't import store
@@ -79,23 +91,45 @@ func replayOne(s *Session, e ReplayEntry) error {
 		}
 		return s.CreateFootprint(e.TargetUUID, p)
 	case ActionCreateZone:
-		// Same real, disclosed limitation as CREATE_FOOTPRINT's replay: this
-		// re-runs Fill() against whatever vias/segments exist in the
-		// document AT REPLAY TIME, which is deterministic to the extent
-		// replay always reaches the same intermediate board states in the
-		// same order (true for the linear session_commands log this
-		// replays), but the recomputed filled_polygon is not captured from
-		// -- and therefore cannot verify byte-exact against -- the original
-		// live call's own computed fill the way segment/via fields do.
+		// Replay-determinism fix (ISS-05): a logged CREATE_ZONE row carries
+		// (since internal/ws/router.go's applyLocked started merging it in)
+		// a "zone_fill" extension -- the zonefill.FillAlgorithmVersion that
+		// computed the ORIGINAL live call's fill, plus the fill itself
+		// (StoredZoneFill, create_zone.go). Only when that stored version
+		// still matches THIS build's algorithm is it safe to just re-run
+		// Fill() against whatever vias/segments exist in the document at
+		// replay time (deterministic, because replay always reaches the
+		// same intermediate board states in the same order for this
+		// project's strictly linear session_commands log) -- see
+		// docs/architecture/phase_02.md's "Replay purity" subsection for
+		// why version-gating, not "replay is always linear", is the actual
+		// safety argument. A row logged before this fix existed carries no
+		// "zone_fill" field at all; that's treated the same as a version
+		// match (recompute), since there is no stored geometry to fall
+		// back to for it anyway.
 		var p CreateZoneParams
 		if err := json.Unmarshal(e.Params, &p); err != nil {
 			return err
+		}
+		var ext struct {
+			ZoneFill *StoredZoneFill `json:"zone_fill"`
+		}
+		if err := json.Unmarshal(e.Params, &ext); err != nil {
+			return err
+		}
+		if ext.ZoneFill != nil && ext.ZoneFill.Version != currentFillAlgorithmVersion {
+			// The algorithm has moved on since this row's fill was
+			// computed: recomputing now would silently reproduce DIFFERENT
+			// geometry than what the user's board actually contained.
+			// Reconstruct the zone node directly from the STORED geometry
+			// instead -- zonefill.Fill is never called on this path.
+			return s.createZoneWithGeometry(e.TargetUUID, p, ext.ZoneFill.toResult())
 		}
 		// Replay only needs to reconstruct the document; the degraded flag
 		// this call recomputes is not re-persisted here (the original
 		// live call already recorded it in this same log row's params_json,
 		// see applyLocked/Fix 3) and replay does not append new log rows.
-		_, err := s.CreateZone(e.TargetUUID, p)
+		_, err := s.CreateZoneWithFillResult(e.TargetUUID, p)
 		return err
 	case ActionCreateGraphic:
 		var p CreateGraphicParams
