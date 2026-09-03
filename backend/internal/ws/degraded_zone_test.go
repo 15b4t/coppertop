@@ -118,13 +118,15 @@ func TestCreateZoneDegradedSurfacesInAckAndLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	var found *store.LoggedCommand
+	var found store.LoggedCommand
+	foundOK := false
 	for i := range rows {
 		if rows[i].Action == "CREATE_ZONE" && rows[i].TargetUUID == newUUID {
-			found = &rows[i]
+			found = rows[i]
+			foundOK = true
 		}
 	}
-	if found == nil {
+	if !foundOK {
 		t.Fatalf("no CREATE_ZONE row logged for target_uuid %s (rows: %+v)", newUUID, rows)
 	}
 	var loggedParams map[string]json.RawMessage
