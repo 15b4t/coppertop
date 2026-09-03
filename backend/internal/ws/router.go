@@ -429,6 +429,13 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, uint64, error) {
 	resolved := env
 	logTargetUUID := env.TargetUUID
+	// logParamsOverride, when set, replaces env.Parameters as the value
+	// persisted to session_commands (and mirrored into resolved.Parameters
+	// for ACK/PATCH) -- currently used only by ActionCreateZone to carry a
+	// "degraded" flag (ISS-02 Fix 3) into the log row without ever
+	// mutating env.Parameters itself, which must stay exactly what the
+	// client sent (a client's own optimistic-apply may compare against it).
+	var logParamsOverride json.RawMessage
 	rollbackKind := session.RollbackForward
 	switch env.Action {
 	case ActionUndo:
@@ -514,16 +521,33 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 			outline[i] = session.ZonePoint{X: pt.X, Y: pt.Y}
 		}
 		newUUID := session.NewUUID()
-		if err := r.sess.CreateZone(newUUID, session.CreateZoneParams{
+		degraded, err := r.sess.CreateZone(newUUID, session.CreateZoneParams{
 			Layer: p.Layer, Net: p.Net, NetName: p.NetName, Outline: outline,
 			ConnectPadsSolid: p.ConnectPadsSolid, Clearance: p.Clearance, MinThickness: p.MinThickness,
 			ThermalGap: p.ThermalGap, ThermalBridgeWidth: p.ThermalBridgeWidth, MinIslandArea: p.MinIslandArea,
 			HatchEdge: p.HatchEdge, Priority: p.Priority,
-		}); err != nil {
+		})
+		if err != nil {
 			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
+		if degraded {
+			// Surface the degraded fill outcome (ISS-02 Fix 3) into the
+			// PERSISTED log row -- cmd/server/manufacturing_readiness.go's
+			// gateDegradedZones (Fix 4) reads this back from
+			// session_commands to gate manufacturing export. Also mirrored
+			// into resolved.Parameters (sent in ACK/PATCH) so the client
+			// gets an immediate signal for its own UI -- a reasonable,
+			// separate use of the same fact; env.Parameters itself (the
+			// original client request) is never touched.
+			if merged, err := mergeJSONField(env.Parameters, "degraded", true); err == nil {
+				logParamsOverride = merged
+				resolved.Parameters = merged
+			} else {
+				log.Printf("ws: could not merge degraded flag into CREATE_ZONE params for logging: %v", err)
+			}
+		}
 	case ActionCreateGraphic:
 		var p CreateGraphicParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
@@ -570,6 +594,9 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 	}
 
 	params := env.Parameters
+	if logParamsOverride != nil {
+		params = logParamsOverride
+	}
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
@@ -592,6 +619,28 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 }
 
 var errInvalidParams = errors.New("ws: invalid parameters")
+
+// mergeJSONField returns raw's JSON object with field set to value, leaving
+// every other key untouched. Used only to build the log-row/ACK params
+// variant that additionally carries CREATE_ZONE's "degraded" flag (ISS-02
+// Fix 3) -- never to mutate the original client-sent envelope parameters
+// themselves. raw is expected to already be a valid JSON object (it was
+// just successfully unmarshalled into a params struct by the caller); a nil
+// or empty raw is treated as an empty object.
+func mergeJSONField(raw json.RawMessage, field string, value any) (json.RawMessage, error) {
+	m := map[string]json.RawMessage{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, err
+		}
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	m[field] = encoded
+	return json.Marshal(m)
+}
 
 func (r *SessionRouter) nackForError(c *Conn, seq uint64, err error) {
 	switch {

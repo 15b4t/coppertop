@@ -83,7 +83,7 @@ func TestEditObjectGrTextFields(t *testing.T) {
 func TestEditObjectZoneClearance(t *testing.T) {
 	s := newTestSession(t, zoneTestBoard())
 	id := kicad.NewUUID()
-	if err := s.CreateZone(id, CreateZoneParams{
+	if _, err := s.CreateZone(id, CreateZoneParams{
 		Layer: "F.Cu", Net: 1, NetName: "GND", Outline: squareOutline(),
 		Clearance: 0.2, MinThickness: 0.1, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 	}); err != nil {

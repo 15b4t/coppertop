@@ -83,7 +83,7 @@ func TestV10BoardMutationStillLoadsInRealKiCad10(t *testing.T) {
 	}
 
 	zoneID := "aaaaaaaa-0000-0000-0000-000000000003"
-	if err := s.CreateZone(zoneID, CreateZoneParams{
+	if _, err := s.CreateZone(zoneID, CreateZoneParams{
 		Layer: "F.Cu", Net: 1, NetName: netName, ConnectPadsSolid: true,
 		Outline:   []ZonePoint{{X: 150, Y: 150}, {X: 160, Y: 150}, {X: 160, Y: 160}, {X: 150, Y: 160}},
 		Clearance: 0.2, MinThickness: 0.2, ThermalGap: 0.5, ThermalBridgeWidth: 0.5,

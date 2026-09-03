@@ -91,7 +91,12 @@ func replayOne(s *Session, e ReplayEntry) error {
 		if err := json.Unmarshal(e.Params, &p); err != nil {
 			return err
 		}
-		return s.CreateZone(e.TargetUUID, p)
+		// Replay only needs to reconstruct the document; the degraded flag
+		// this call recomputes is not re-persisted here (the original
+		// live call already recorded it in this same log row's params_json,
+		// see applyLocked/Fix 3) and replay does not append new log rows.
+		_, err := s.CreateZone(e.TargetUUID, p)
+		return err
 	case ActionCreateGraphic:
 		var p CreateGraphicParams
 		if err := json.Unmarshal(e.Params, &p); err != nil {

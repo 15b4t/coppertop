@@ -27,13 +27,16 @@ func TestCreateZoneAssignsIdentityAndIndexesIt(t *testing.T) {
 	s := newTestSession(t, zoneTestBoard())
 
 	id := kicad.NewUUID()
-	err := s.CreateZone(id, CreateZoneParams{
+	degraded, err := s.CreateZone(id, CreateZoneParams{
 		Layer: "F.Cu", Net: 1, NetName: "GND", Outline: squareOutline(),
 		Clearance: 0.2, MinThickness: 0.1, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 		HatchEdge: 0.5, Priority: 0,
 	})
 	if err != nil {
 		t.Fatalf("CreateZone: %v", err)
+	}
+	if degraded {
+		t.Error("plain single-obstacle-free zone should not report degraded")
 	}
 	if s.DocVersion != 1 {
 		t.Errorf("DocVersion = %d, want 1", s.DocVersion)
@@ -60,7 +63,7 @@ func TestCreateZoneClearsRealViaObstacle(t *testing.T) {
 	id := kicad.NewUUID()
 	// Zone net 2 (matches the segment, different from the via's net 1) so
 	// the via is excluded as ConnectNone and the segment is same-net.
-	if err := s.CreateZone(id, CreateZoneParams{
+	if _, err := s.CreateZone(id, CreateZoneParams{
 		Layer: "F.Cu", Net: 2, NetName: "SIG", Outline: squareOutline(),
 		Clearance: 0.2, MinThickness: 0.1, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 	}); err != nil {
@@ -109,7 +112,7 @@ func TestCreateZoneOverSmallSameNetViaSucceedsWithSolidFallback(t *testing.T) {
 	// defaults (thermal_bridge_width 0.4, thermal_gap 0.2) -- exactly the
 	// combination that geometrically cannot fit 4 spokes around a
 	// 0.225mm-radius via without them overlapping.
-	err := s.CreateZone(id, CreateZoneParams{
+	degraded, err := s.CreateZone(id, CreateZoneParams{
 		Layer: "F.Cu", Net: 1, NetName: "GND", Outline: squareOutline(),
 		Clearance: 0.2, MinThickness: 0.15, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 		HatchEdge: 0.5, Priority: 0,
@@ -120,6 +123,9 @@ func TestCreateZoneOverSmallSameNetViaSucceedsWithSolidFallback(t *testing.T) {
 	if node := s.Index[id]; node.Child("filled_polygon").IsNil() {
 		t.Error("created zone has no filled_polygon -- fill did not run or produced nothing")
 	}
+	if !degraded {
+		t.Error("CreateZone should report degraded=true when zonefill.Fill had to fall back for an obstacle")
+	}
 }
 
 func TestCreateZoneThenUndoRemovesItAndRoundTrips(t *testing.T) {
@@ -128,7 +134,7 @@ func TestCreateZoneThenUndoRemovesItAndRoundTrips(t *testing.T) {
 	original := kicad.Serialize(s.Doc)
 
 	id := kicad.NewUUID()
-	if err := s.CreateZone(id, CreateZoneParams{
+	if _, err := s.CreateZone(id, CreateZoneParams{
 		Layer: "F.Cu", Net: 1, NetName: "GND", Outline: squareOutline(),
 		Clearance: 0.2, MinThickness: 0.1, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 	}); err != nil {
@@ -164,7 +170,7 @@ func TestCreateZoneUndoThenRedoRestoresIt(t *testing.T) {
 		Clearance: 0.2, MinThickness: 0.1, ThermalGap: 0.2, ThermalBridgeWidth: 0.4,
 		HatchEdge: 0.5, Priority: 3, ConnectPadsSolid: true,
 	}
-	if err := s.CreateZone(id, params); err != nil {
+	if _, err := s.CreateZone(id, params); err != nil {
 		t.Fatalf("CreateZone: %v", err)
 	}
 
@@ -209,7 +215,7 @@ func TestCreateZoneUndoThenRedoRestoresIt(t *testing.T) {
 
 func TestCreateZoneRejectsDegenerateOutline(t *testing.T) {
 	s := newTestSession(t, zoneTestBoard())
-	err := s.CreateZone(kicad.NewUUID(), CreateZoneParams{
+	_, err := s.CreateZone(kicad.NewUUID(), CreateZoneParams{
 		Layer: "F.Cu", Net: 1, Outline: []ZonePoint{{X: 0, Y: 0}, {X: 1, Y: 1}},
 	})
 	if err != ErrInvalidZoneOutline {
@@ -243,7 +249,7 @@ func TestCreateZoneOverRealisticBoardIsFast(t *testing.T) {
 	s := newTestSession(t, string(src))
 
 	start := time.Now()
-	err = s.CreateZone(kicad.NewUUID(), CreateZoneParams{
+	_, err = s.CreateZone(kicad.NewUUID(), CreateZoneParams{
 		Layer: "F.Cu", Net: 73, NetName: "",
 		Outline: []ZonePoint{
 			{X: -20.9, Y: -0.5}, {X: 146, Y: -0.5}, {X: 146, Y: 125.1}, {X: -20.9, Y: 125.1},

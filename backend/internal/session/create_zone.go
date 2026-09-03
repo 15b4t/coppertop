@@ -60,12 +60,21 @@ type ZonePoint struct {
 // UUID, architecture Δ1), computing a real fill via internal/zonefill
 // against this board's own same-layer vias and segments (see
 // CreateZoneParams's doc comment for this cut's disclosed scope).
-func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
+//
+// The returned degraded flag mirrors zonefill.Result.Degraded: true iff
+// Fill had to fall back somewhere (a non-convex boundary-straddling hole
+// skipped entirely, or a thermal-relief request solid-connected instead of
+// spoked -- see internal/zonefill's package doc). Callers persist this into
+// the session_commands log row for this CREATE_ZONE (internal/ws/router.go's
+// applyLocked, ISS-02 Fix 3) so a later manufacturing-readiness check
+// (cmd/server/manufacturing_readiness.go's gateDegradedZones, Fix 4) can
+// block export on a zone whose fill may have a real clearance gap.
+func (s *Session) CreateZone(identity string, p CreateZoneParams) (degraded bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if len(p.Outline) < 3 {
-		return ErrInvalidZoneOutline
+		return false, ErrInvalidZoneOutline
 	}
 
 	outline := make(zonefill.Ring, len(p.Outline))
@@ -85,7 +94,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 		MinIslandArea: p.MinIslandArea,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	var filledRings [][]kicad.ZonePoint
@@ -108,7 +117,7 @@ func (s *Session) CreateZone(identity string, p CreateZoneParams) error {
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
 	s.DocVersion++
-	return nil
+	return result.Degraded, nil
 }
 
 // gatherZoneObstacles walks root's top-level via/segment nodes, keeping
