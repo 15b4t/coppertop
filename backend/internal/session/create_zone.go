@@ -2,6 +2,7 @@ package session
 
 import (
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -215,30 +216,217 @@ func stitchKeyholes(region zonefill.FilledRegion) []kicad.ZonePoint {
 		return out
 	}
 
-	grid := newStitchGrid(region.Outer)
+	// Fix 1 (ISS-02) made a genuinely new hole shape reachable: a
+	// ClipConvex-produced hole that shares one whole edge with the outline
+	// itself (the clipped-away straight boundary segment -- see fill.go's
+	// own comment on why that edge exists). Stitching such a hole with the
+	// keyhole-SLIT approach below (built for strictly-interior holes) draws
+	// a slit into a hole whose own boundary already runs exactly along an
+	// outer edge -- the result is a degenerate ring with a coincident
+	// double edge (the slit's target outer edge, and the hole's own
+	// touching edge, literally overlapping) that real KiCad zone-fill
+	// rendering does not reliably resolve as "no copper here." Verified
+	// directly, not assumed: this produced a real 0.0mm-clearance DRC
+	// violation before this splice path existed
+	// (create_zone_drc_test.go's TestCreateZoneOverBoundaryStraddlingObstaclePassesRealDRC).
+	//
+	// spliceBoundaryTouchingHoles carves any such hole directly into the
+	// outer ring's own point sequence at the shared edge, before the slit
+	// algorithm ever runs -- no slit needed, since the hole already reaches
+	// the boundary on its own. Only holes with EXACTLY one whole shared
+	// edge are handled this way (the shape ClipConvex actually produces
+	// when a convex obstacle hole is clipped against one straight outline
+	// edge); every other hole (the common case: fully interior) still goes
+	// through the unchanged slit path below.
+	expandedOuter, slitHoles := spliceBoundaryTouchingHoles(region.Outer, region.Holes)
+
+	if len(slitHoles) == 0 {
+		out := make([]kicad.ZonePoint, len(expandedOuter))
+		for i, p := range expandedOuter {
+			out[i] = kicad.ZonePoint{X: p.X, Y: p.Y}
+		}
+		return out
+	}
+
+	grid := newStitchGrid(expandedOuter)
 	type stitchedHole struct {
 		startAt int // index into hole where the slit starts (bestHole)
 		hole    zonefill.Ring
 	}
-	byOuterIdx := make(map[int][]stitchedHole, len(region.Holes))
-	for _, hole := range region.Holes {
+	byOuterIdx := make(map[int][]stitchedHole, len(slitHoles))
+	for _, hole := range slitHoles {
 		outerIdx, holeIdx := grid.nearestOuterIndex(hole)
 		byOuterIdx[outerIdx] = append(byOuterIdx[outerIdx], stitchedHole{startAt: holeIdx, hole: hole})
 	}
 
-	out := make([]kicad.ZonePoint, 0, len(region.Outer)+len(region.Holes)*4)
-	for i, p := range region.Outer {
+	out := make([]kicad.ZonePoint, 0, len(expandedOuter)+len(slitHoles)*4)
+	for i, p := range expandedOuter {
 		out = append(out, kicad.ZonePoint{X: p.X, Y: p.Y})
 		for _, sh := range byOuterIdx[i] {
 			n := len(sh.hole)
+			// Walk the hole BACKWARDS (decreasing index) from startAt, not
+			// forwards. A keyhole slit only correctly SUBTRACTS the hole's
+			// area from the combined single-ring polygon (rather than
+			// ADDING it) when the hole is traversed opposite to the outer
+			// ring's own winding -- every hole zonefill produces (Expand,
+			// ThermalReliefHoles, ClipConvex) is CCW, same as outer, so
+			// walking it forward here was wrong. Verified directly, not
+			// just reasoned about: a real interior via hole's stitched
+			// polygon measured signed area 400+16.5 (outer PLUS the hole)
+			// instead of 400-16.5 (outer minus the hole) before this fix,
+			// and a real kicad-cli DRC run against that same polygon
+			// reported 0.0mm actual clearance around the via it was
+			// supposed to exclude -- the hole wasn't excluding anything.
+			// This was a real, pre-existing, project-wide bug in every
+			// zone this project has ever created with any interior
+			// clearance hole, found while building ISS-02 Fix 5's real DRC
+			// regression test (create_zone_drc_test.go), not something
+			// specific to Fix 1's own boundary-clip/splice code (which
+			// splices holes in directly and was never affected).
 			for k := 0; k <= n; k++ {
-				hp := sh.hole[(sh.startAt+k)%n]
+				hp := sh.hole[(((sh.startAt-k)%n)+n)%n]
 				out = append(out, kicad.ZonePoint{X: hp.X, Y: hp.Y})
 			}
 			out = append(out, kicad.ZonePoint{X: p.X, Y: p.Y}) // close the slit back at outer[i]
 		}
 	}
 	return out
+}
+
+// boundaryStitchEpsilon is the tolerance used to decide whether a hole
+// point lies exactly on an outer-ring edge, for spliceBoundaryTouchingHoles
+// below. Looser than zonefill's own 1e-9 internal epsilon (that package's
+// own ClipConvex output can accumulate a little more floating-point noise
+// through the line-intersection formula than a single comparison would),
+// but still far below any KiCad-meaningful distance (KiCad itself formats
+// coordinates to at most 6 decimal places).
+const boundaryStitchEpsilon = 1e-6
+
+// spliceBoundaryTouchingHoles partitions holes into those that share
+// exactly one whole edge with outer (spliced directly into the returned
+// ring) and the rest (returned unchanged, for the caller's existing
+// keyhole-slit path). See stitchKeyholes' own doc comment for why this
+// split exists.
+func spliceBoundaryTouchingHoles(outer zonefill.Ring, holes []zonefill.Ring) (zonefill.Ring, []zonefill.Ring) {
+	type splice struct {
+		outerIdx int // outer's edge index: outer[outerIdx] -> outer[outerIdx+1]
+		arc      []zonefill.Point
+		entryT   float64 // parametric position of arc[0] along that edge, for ordering multiple splices on the same edge
+	}
+	var splices []splice
+	var slitHoles []zonefill.Ring
+	for _, hole := range holes {
+		outerIdx, holeIdx, ok := sharedEdgeWithOuter(outer, hole)
+		if !ok {
+			slitHoles = append(slitHoles, hole)
+			continue
+		}
+		n, m := len(outer), len(hole)
+		a, b := outer[outerIdx], outer[(outerIdx+1)%n]
+		p, q := hole[holeIdx], hole[(holeIdx+1)%m]
+
+		// The hole's full boundary, minus the shared edge (p -> q) itself,
+		// walked the "long way" starting right after p -- i.e. from q
+		// around through every other hole vertex back to p. This is the
+		// detour that replaces the plain outer edge a->b.
+		arc := make([]zonefill.Point, m)
+		for k := 0; k < m; k++ {
+			arc[k] = hole[(holeIdx+1+k)%m] // q, ..., p
+		}
+		paramP := paramAlongSegment(p, a, b)
+		paramQ := paramAlongSegment(q, a, b)
+		if paramP < paramQ {
+			// arc is built q..p; the a->b direction reaches p first, so
+			// reverse to p..q to match.
+			for i, j := 0, len(arc)-1; i < j; i, j = i+1, j-1 {
+				arc[i], arc[j] = arc[j], arc[i]
+			}
+		}
+		splices = append(splices, splice{outerIdx: outerIdx, arc: arc, entryT: math.Min(paramP, paramQ)})
+	}
+
+	if len(splices) == 0 {
+		return outer, slitHoles
+	}
+
+	byEdge := make(map[int][]splice, len(splices))
+	for _, sp := range splices {
+		byEdge[sp.outerIdx] = append(byEdge[sp.outerIdx], sp)
+	}
+	for idx := range byEdge {
+		edge := byEdge[idx]
+		sort.Slice(edge, func(a, b int) bool { return edge[a].entryT < edge[b].entryT })
+		byEdge[idx] = edge
+	}
+
+	expanded := make(zonefill.Ring, 0, len(outer)+len(splices)*4)
+	for i, p := range outer {
+		expanded = append(expanded, p)
+		for _, sp := range byEdge[i] {
+			expanded = append(expanded, sp.arc...)
+		}
+	}
+	return expanded, slitHoles
+}
+
+// sharedEdgeWithOuter reports whether exactly one edge of hole (the
+// segment hole[holeIdx] -> hole[holeIdx+1]) lies, within
+// boundaryStitchEpsilon, entirely along one edge of outer (outerIdx ->
+// outerIdx+1) -- the shape a ClipConvex-produced hole has when the
+// obstacle it excludes straddled a single straight stretch of the outline
+// boundary (fill.go's own Fix 1 comment: the clip's two computed
+// intersection points become one hole edge lying exactly on the clipped
+// outer edge). Returns ok=false for any hole that doesn't have this exact
+// shape (in practice: every fully-interior hole, the overwhelming common
+// case, and the rarer case of a hole clipped across an outline CORNER
+// spanning two outer edges at once -- not specially handled here, and left
+// to the caller's existing slit-based stitching, same as before this fix).
+func sharedEdgeWithOuter(outer, hole zonefill.Ring) (outerIdx, holeIdx int, ok bool) {
+	n, m := len(outer), len(hole)
+	for hi := 0; hi < m; hi++ {
+		p, q := hole[hi], hole[(hi+1)%m]
+		for oi := 0; oi < n; oi++ {
+			a, b := outer[oi], outer[(oi+1)%n]
+			if pointOnSegment(p, a, b) && pointOnSegment(q, a, b) {
+				return oi, hi, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// paramAlongSegment returns pt's projection parameter along a->b (0 at a, 1
+// at b), via the standard dot-product projection. Only meaningful for a pt
+// already known (via pointOnSegment) to lie on the segment.
+func paramAlongSegment(pt, a, b zonefill.Point) float64 {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	lenSq := dx*dx + dy*dy
+	if lenSq < boundaryStitchEpsilon*boundaryStitchEpsilon {
+		return 0
+	}
+	return ((pt.X-a.X)*dx + (pt.Y-a.Y)*dy) / lenSq
+}
+
+// pointOnSegment reports whether pt lies within boundaryStitchEpsilon of
+// the segment a-b (not the infinite line through it -- t is clamped to
+// [0,1] first, so a point beyond either endpoint is never reported on the
+// segment even if it's on the line).
+func pointOnSegment(pt, a, b zonefill.Point) bool {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	lenSq := dx*dx + dy*dy
+	if lenSq < boundaryStitchEpsilon*boundaryStitchEpsilon {
+		return math.Hypot(pt.X-a.X, pt.Y-a.Y) <= boundaryStitchEpsilon
+	}
+	t := ((pt.X-a.X)*dx + (pt.Y-a.Y)*dy) / lenSq
+	// Tiny slack on the [0,1] bound: a point exactly at (or a hair past, by
+	// floating-point noise) one of the segment's own endpoints must still
+	// count as on-segment.
+	const tSlack = 1e-9
+	if t < -tSlack || t > 1+tSlack {
+		return false
+	}
+	projX, projY := a.X+t*dx, a.Y+t*dy
+	return math.Hypot(pt.X-projX, pt.Y-projY) <= boundaryStitchEpsilon
 }
 
 // stitchGrid buckets a FilledRegion's own outer-boundary vertices into a
