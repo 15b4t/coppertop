@@ -6,6 +6,8 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -21,4 +23,17 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 	return pool, nil
+}
+
+// DBTX is the subset of *pgxpool.Pool's query surface that this package's
+// stores actually use. Both *pgxpool.Pool and pgx.Tx satisfy it with
+// identical method signatures, so a store built on DBTX can run either
+// standalone (bare pool, each call its own implicit transaction) or bound to
+// a caller-supplied pgx.Tx via a store's WithTx method -- which is how two
+// stores' writes (e.g. RevisionStore.ClearCheckpoint and
+// QuotaStore.ReleaseStorage) are made atomic with each other: bind both to
+// the same tx, run both, then commit once.
+type DBTX interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }

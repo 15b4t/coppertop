@@ -27,7 +27,7 @@ func randomHex(t *testing.T) string {
 func insertQuotaTestAccount(t *testing.T, q *QuotaStore, quotaBytes int64, projectLimit int) string {
 	t.Helper()
 	var id string
-	err := q.pool.QueryRow(context.Background(), `
+	err := q.db.QueryRow(context.Background(), `
 		INSERT INTO accounts (email, password_hash, storage_quota_bytes, project_count_limit)
 		VALUES ($1, 'unusable', $2, $3)
 		RETURNING id
@@ -36,7 +36,7 @@ func insertQuotaTestAccount(t *testing.T, q *QuotaStore, quotaBytes int64, proje
 		t.Fatalf("insert test account: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = q.pool.Exec(context.Background(), `DELETE FROM accounts WHERE id = $1`, id)
+		_, _ = q.db.Exec(context.Background(), `DELETE FROM accounts WHERE id = $1`, id)
 	})
 	return id
 }

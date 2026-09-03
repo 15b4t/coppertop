@@ -123,3 +123,118 @@ func TestCurrentCheckpointNoneYet(t *testing.T) {
 		t.Error("CurrentCheckpoint found one for a project with no revisions")
 	}
 }
+
+// --- ISS-08: crash-injection coverage for handleSave's step-3 demote -----
+//
+// handleSave demotes a superseded checkpoint with two plain DB writes --
+// RevisionStore.ClearCheckpoint and QuotaStore.ReleaseStorage -- run inside
+// one pgx.Tx via their WithTx methods, plus one genuinely external side
+// effect, BlobStore.Release, run only after that transaction commits. The
+// two tests below exercise exactly that boundary: the first proves the two
+// DB writes are truly atomic (a forced failure partway through leaves
+// neither applied), the second proves -- and documents -- that a failure in
+// the external side effect afterward does NOT and cannot undo the
+// already-committed DB writes, matching what handlers.go's handleSave
+// actually does (it swallows BlobStore.Release's error with `_ =`, exactly
+// as this test does).
+
+func TestClearCheckpointAndReleaseStorageAtomicOnFailure(t *testing.T) {
+	rs, projectID := testRevisionStore(t)
+	ctx := context.Background()
+
+	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1"); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	pool := openTestPool(t)
+	qs := NewQuotaStore(pool)
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+
+	if err := rs.WithTx(tx).ClearCheckpoint(ctx, projectID, 1); err != nil {
+		t.Fatalf("ClearCheckpoint: %v", err)
+	}
+
+	// Force a real error on the second write, standing in for whatever
+	// makes Quota.ReleaseStorage fail mid-save in production (e.g. a lost
+	// connection): an invalid UUID literal for accounts.id, which Postgres
+	// rejects with a type error -- deterministic, no mock DB layer needed.
+	if err := qs.WithTx(tx).ReleaseStorage(ctx, "not-a-valid-uuid", 10); err == nil {
+		t.Fatal("ReleaseStorage with an invalid account id unexpectedly succeeded")
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+
+	// The point of the test: ClearCheckpoint's write must NOT have survived
+	// just because it ran first and, in isolation, succeeded -- before
+	// ClearCheckpoint/ReleaseStorage shared a transaction, these were two
+	// independent, unwrapped pool.Exec calls with no such guarantee.
+	rev, found, err := rs.Get(ctx, projectID, 1)
+	if err != nil || !found {
+		t.Fatalf("Get: found=%v err=%v", found, err)
+	}
+	if rev.URI != "blobs/hash1" {
+		t.Errorf("revision 1 URI = %q after rollback, want unchanged blobs/hash1 -- ClearCheckpoint's write leaked out of a rolled-back transaction", rev.URI)
+	}
+}
+
+func TestBlobReleaseFailureDoesNotUndoCommittedDemote(t *testing.T) {
+	rs, projectID := testRevisionStore(t)
+	ctx := context.Background()
+
+	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1"); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	pool := openTestPool(t)
+	qs := NewQuotaStore(pool)
+	accountID := insertQuotaTestAccount(t, qs, 1<<30, 50)
+	if err := qs.ReserveStorage(ctx, accountID, 10); err != nil {
+		t.Fatalf("ReserveStorage: %v", err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if err := rs.WithTx(tx).ClearCheckpoint(ctx, projectID, 1); err != nil {
+		t.Fatalf("ClearCheckpoint: %v", err)
+	}
+	if err := qs.WithTx(tx).ReleaseStorage(ctx, accountID, 10); err != nil {
+		t.Fatalf("ReleaseStorage: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	// Both DB writes are now durable. Simulate BlobStore.Release failing
+	// afterward (a hash with no blob_refs row -- e.g. the process crashed
+	// before Release ever ran, or Release itself hit an error): this is
+	// the disclosed, accepted gap -- Release runs strictly after commit, so
+	// nothing can roll the DB writes back at this point even if Release
+	// fails. handleSave itself discards this error with `_ =`, same as here.
+	b := testBlobStore(t)
+	if err := b.Release(ctx, "hash-with-no-blob-refs-row"); err == nil {
+		t.Fatal("Release for a nonexistent blob_refs row unexpectedly succeeded")
+	}
+
+	// The already-committed demote must stand regardless.
+	rev, found, err := rs.Get(ctx, projectID, 1)
+	if err != nil || !found {
+		t.Fatalf("Get: found=%v err=%v", found, err)
+	}
+	if rev.URI != "" {
+		t.Errorf("revision 1 URI = %q, want empty -- the committed ClearCheckpoint must stand even though the later BlobStore.Release failed", rev.URI)
+	}
+	usage, err := qs.GetUsage(ctx, accountID)
+	if err != nil {
+		t.Fatalf("GetUsage: %v", err)
+	}
+	if usage.StorageBytesUsed != 0 {
+		t.Errorf("StorageBytesUsed = %d, want 0 -- the committed ReleaseStorage must stand even though the later BlobStore.Release failed", usage.StorageBytesUsed)
+	}
+}

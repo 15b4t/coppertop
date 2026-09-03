@@ -241,11 +241,59 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 			// account should no longer be charged for a full copy of it
 			// (architecture Δ2: storage tracking reflects unique bytes
 			// actually held, not a naive sum of every save ever made).
-			if err := revisions.ClearCheckpoint(r.Context(), projectID, prevCheckpoint.N); err != nil {
+			//
+			// ISS-08: this step is two plain DB writes (ClearCheckpoint's
+			// UPDATE and Quota.ReleaseStorage's UPDATE) plus one external
+			// side effect (blobStore.Release, which itself does a DB
+			// refcount decrement *and*, at refcount zero, an object-store
+			// delete -- not a plain DB write, and not safe to run inside a
+			// transaction that might still roll back after the delete has
+			// already happened). The two plain DB writes run in one
+			// transaction so a crash between them can never leave the
+			// checkpoint demoted with the quota not yet given back, or vice
+			// versa -- either both apply or neither does. blobStore.Release
+			// runs after that transaction commits, deliberately outside it:
+			//
+			//   - Commit succeeds, then the process dies before Release
+			//     runs (or Release itself fails): the old blob's ref count
+			//     stays one higher than reality. Harmless and self-correcting
+			//     -- it costs one extra blob's worth of storage until the
+			//     next save of this project demotes another checkpoint (this
+			//     window doesn't grow unbounded), or a future GC sweep for
+			//     over-retained blobs reclaims it. It is never served as
+			//     live data, and no data is lost.
+			//   - The transaction fails/rolls back: Release is never called
+			//     (it's only reached after a successful commit below), so
+			//     the old checkpoint stays exactly as it was -- still a
+			//     live checkpoint, quota still charged for it. Also
+			//     harmless: the new revision this save
+			//     just inserted is already durable and correct; only the
+			//     bookkeeping cleanup for the *previous* one didn't happen
+			//     yet, and it will on the next successful save.
+			//
+			// This matches the two failure windows this project already
+			// analyzed and accepted as recoverable (tmp/reviews/
+			// storage_design_proposal.md §7): "crashing between 1 and 2
+			// orphans a blob -- recoverable by GC" and "crashing between 2
+			// and 3 leaves two live checkpoints -- harmless, self-corrects
+			// on the next save." What changes here is that the checkpoint
+			// demote and its quota release -- both real DB rows -- can no
+			// longer land in a half-applied state relative to *each other*;
+			// only the external, non-transactional blob release can still
+			// trail behind, which was already the accepted, documented risk.
+			tx, err := pool.Begin(r.Context())
+			if err != nil {
+				log.Printf("ClearCheckpoint (revision %d superseded but not demoted): begin tx: %v", prevCheckpoint.N, err)
+			} else if err := revisions.WithTx(tx).ClearCheckpoint(r.Context(), projectID, prevCheckpoint.N); err != nil {
+				_ = tx.Rollback(r.Context())
 				log.Printf("ClearCheckpoint (revision %d superseded but not demoted): %v", prevCheckpoint.N, err)
+			} else if err := limits.Quota.WithTx(tx).ReleaseStorage(r.Context(), accountID, int64(prevCheckpoint.Bytes)); err != nil {
+				_ = tx.Rollback(r.Context())
+				log.Printf("ReleaseStorage for superseded checkpoint %d (checkpoint demoted, quota not released -- rolled back, will retry as if not demoted): %v", prevCheckpoint.N, err)
+			} else if err := tx.Commit(r.Context()); err != nil {
+				log.Printf("ClearCheckpoint (revision %d superseded but not demoted): commit: %v", prevCheckpoint.N, err)
 			} else {
 				_ = blobStore.Release(r.Context(), prevCheckpoint.SHA256Hex)
-				_ = limits.Quota.ReleaseStorage(r.Context(), accountID, int64(prevCheckpoint.Bytes))
 			}
 		}
 

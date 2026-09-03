@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,13 +24,23 @@ var ErrProjectCountExceeded = errors.New("project count limit exceeded")
 // at all (S2-7: rejected *before* any counter is incremented, not rejected
 // after an increment is rolled back).
 type QuotaStore struct {
-	pool *pgxpool.Pool
+	db DBTX
 }
 
 // NewQuotaStore wraps an existing pool; it does not own the pool's
 // lifecycle.
 func NewQuotaStore(pool *pgxpool.Pool) *QuotaStore {
-	return &QuotaStore{pool: pool}
+	return &QuotaStore{db: pool}
+}
+
+// WithTx returns a QuotaStore whose writes run on tx instead of the
+// underlying pool, so a call made through it commits or rolls back together
+// with anything else run on the same tx -- e.g. ReleaseStorage bound to the
+// same tx as RevisionStore.WithTx's ClearCheckpoint, so demoting a
+// superseded checkpoint and giving back the storage it held either both
+// apply or neither does (ISS-08).
+func (q *QuotaStore) WithTx(tx pgx.Tx) *QuotaStore {
+	return &QuotaStore{db: tx}
 }
 
 // ReserveStorage atomically increments accountID's storage_bytes_used by n,
@@ -41,7 +52,7 @@ func (q *QuotaStore) ReserveStorage(ctx context.Context, accountID string, n int
 	if n <= 0 {
 		return nil
 	}
-	tag, err := q.pool.Exec(ctx, `
+	tag, err := q.db.Exec(ctx, `
 		UPDATE accounts
 		SET storage_bytes_used = storage_bytes_used + $2
 		WHERE id = $1 AND storage_bytes_used + $2 <= storage_quota_bytes
@@ -62,7 +73,7 @@ func (q *QuotaStore) ReleaseStorage(ctx context.Context, accountID string, n int
 	if n <= 0 {
 		return nil
 	}
-	_, err := q.pool.Exec(ctx, `
+	_, err := q.db.Exec(ctx, `
 		UPDATE accounts SET storage_bytes_used = storage_bytes_used - $2 WHERE id = $1
 	`, accountID, n)
 	return err
@@ -73,7 +84,7 @@ func (q *QuotaStore) ReleaseStorage(ctx context.Context, accountID string, n int
 // inserting a new projects row; call ReleaseProjectSlot if the insert (or
 // anything downstream of it) ends up failing.
 func (q *QuotaStore) ReserveProjectSlot(ctx context.Context, accountID string) error {
-	tag, err := q.pool.Exec(ctx, `
+	tag, err := q.db.Exec(ctx, `
 		UPDATE accounts
 		SET project_count = project_count + 1
 		WHERE id = $1 AND project_count + 1 <= project_count_limit
@@ -92,7 +103,7 @@ func (q *QuotaStore) ReserveProjectSlot(ctx context.Context, accountID string) e
 // or (once project deletion exists) freeing a slot when a project is
 // deleted.
 func (q *QuotaStore) ReleaseProjectSlot(ctx context.Context, accountID string) error {
-	_, err := q.pool.Exec(ctx, `
+	_, err := q.db.Exec(ctx, `
 		UPDATE accounts SET project_count = project_count - 1 WHERE id = $1
 	`, accountID)
 	return err
@@ -112,7 +123,7 @@ type Usage struct {
 // GetUsage returns accountID's current quota usage.
 func (q *QuotaStore) GetUsage(ctx context.Context, accountID string) (Usage, error) {
 	var u Usage
-	err := q.pool.QueryRow(ctx, `
+	err := q.db.QueryRow(ctx, `
 		SELECT storage_bytes_used, storage_quota_bytes, project_count, project_count_limit
 		FROM accounts WHERE id = $1
 	`, accountID).Scan(&u.StorageBytesUsed, &u.StorageQuotaBytes, &u.ProjectCount, &u.ProjectCountLimit)
