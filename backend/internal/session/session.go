@@ -161,6 +161,14 @@ func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err
 func (s *Session) ClearUndoHistory() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.clearUndoHistoryLocked()
+}
+
+// clearUndoHistoryLocked is ClearUndoHistory's body, factored out so
+// Compact (compact.go) -- which already holds s.mu for its whole call --
+// can share it without a second, reentrant lock attempt on the
+// non-reentrant s.mu.
+func (s *Session) clearUndoHistoryLocked() {
 	s.undoStack = nil
 	s.redoStack = nil
 }

@@ -15,6 +15,28 @@ import (
 
 const rateLimitPerSecond = 20 // §7.3
 
+// compactionNodeGrowthThreshold is how many nodes a session's arena may
+// grow (internal/kicad/arena.go's nodeRec allocations from CREATE_*/
+// DELETE_OBJECT/EDIT_OBJECT -- DELETE_OBJECT in particular leaves the
+// deleted subtree's records resident forever, per RemoveChild's own doc
+// comment: "Only the links change") since the session was created or last
+// compacted, before applyLocked triggers Session.Compact to reclaim them.
+//
+// arena.go pins nodeRec at exactly 24 bytes, so 1,000,000 nodes of pure
+// growth is ~24MB of dead nodeRec alone -- before counting whatever those
+// dead subtrees' own interned strings added to pool on top, which only
+// makes the real avoidable cost higher, never lower. That's a
+// conservative, bounded amount of wasted resident memory we're willing to
+// let one session accumulate in exchange for keeping Compact rare: a
+// single structural mutation typically leaves behind on the order of a
+// few to a few dozen dead nodes (one deleted footprint's whole subtree,
+// say), so crossing this threshold takes on the order of tens of
+// thousands of mutations, not a handful -- "periodic, not per-mutation"
+// (see Compact's own doc comment), same as Reconstruct's re-materialize
+// cost (373ms/~483MB on testdata/boards/large.kicad_pcb,
+// internal/overlay/rematerialize_bench_test.go) explicitly requires.
+const compactionNodeGrowthThreshold = 1_000_000
+
 // rateLimiter is a fixed-window limiter: coarser than a sliding window or
 // token bucket, but enough to enforce "20 mutations/sec/connection" (§7.3)
 // for Phase 1.
@@ -93,17 +115,26 @@ type SessionRouter struct {
 	// store.LeaseInfo.FenceToken's doc comment for exactly when this value
 	// changes.
 	currentFenceToken uint64
+
+	// lastCompactNodes is this session's Doc.NumNodes() as of session
+	// construction or its last successful Compact, whichever is more
+	// recent -- the baseline maybeCompactLocked measures growth against.
+	// Only ever read/written from applyLocked, which already holds mu for
+	// the whole request (see handleEnvelopeLocked), so it needs no lock of
+	// its own beyond that.
+	lastCompactNodes int
 }
 
 // NewSessionRouter builds a router around an already-parsed session.
 func NewSessionRouter(sess *session.Session, lease *store.LeaseStore, log *store.CommandLog, leaseTTL time.Duration) *SessionRouter {
 	return &SessionRouter{
-		ProjectID: sess.ProjectID,
-		LeaseTTL:  leaseTTL,
-		sess:      sess,
-		lease:     lease,
-		log:       log,
-		conns:     make(map[*Conn]*connState),
+		ProjectID:        sess.ProjectID,
+		LeaseTTL:         leaseTTL,
+		sess:             sess,
+		lease:            lease,
+		log:              log,
+		conns:            make(map[*Conn]*connState),
+		lastCompactNodes: sess.Doc.NumNodes(),
 	}
 }
 
@@ -727,7 +758,49 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		return Envelope{}, 0, err
 	}
 	r.incrementCommandRows(ctx)
+	r.maybeCompactLocked(ctx)
 	return resolved, commandID, nil
+}
+
+// maybeCompactLocked runs Session.Compact if the arena has grown by at
+// least compactionNodeGrowthThreshold nodes since the session was created
+// or last compacted. Called from applyLocked, at the very end of a
+// mutation that has already been durably logged and is about to be
+// ACK'd/broadcast -- if Compact were to fail, the mutation itself must not
+// be affected, which is exactly what happens here: a failure is logged and
+// otherwise ignored, leaving the (uncompacted, but still fully correct)
+// document in place for the next attempt.
+//
+// Synchronous, not async: compaction runs on this same call, inside the
+// same r.mu critical section every other mutation on this router already
+// serializes through. That is a deliberate choice, not an oversight --
+// see compactionNodeGrowthThreshold's doc comment for why this triggers
+// rarely, and Compact's own doc comment for why splitting its lock (to let
+// it run outside of it) would risk silently losing a concurrent mutation.
+// Worst case, per internal/overlay/rematerialize_bench_test.go, is 373ms
+// on testdata/boards/large.kicad_pcb (56MB source, ~5.9M nodes) -- the
+// single largest, most expensive board in the corpus and therefore this
+// call's ceiling. At a once-per-~1,000,000-node cadence, every other
+// connection on this router blocks for that one stall at most once per
+// several thousand mutations even on that board; smaller, more typical
+// boards cost proportionally less and cross the threshold far less often
+// per session besides. Moving this off the hot path would need either a
+// second, larger snapshot of s.Doc taken before releasing the lock (on top
+// of the one Compact itself already makes via Serialize), or blocking new
+// mutations for the async pass's entire duration anyway to keep its read
+// of s.Doc consistent -- neither is simpler or cheaper than paying the
+// cost inline, this rarely. Revisit only if real usage shows this cadence
+// tighter than assumed here.
+func (r *SessionRouter) maybeCompactLocked(ctx context.Context) {
+	n := r.sess.Doc.NumNodes()
+	if n-r.lastCompactNodes < compactionNodeGrowthThreshold {
+		return
+	}
+	if err := r.sess.Compact(ctx); err != nil {
+		log.Printf("ws: compaction failed for project %s (continuing uncompacted, will retry on the next qualifying mutation): %v", r.ProjectID, err)
+		return
+	}
+	r.lastCompactNodes = r.sess.Doc.NumNodes()
 }
 
 var errInvalidParams = errors.New("ws: invalid parameters")
