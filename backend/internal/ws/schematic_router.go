@@ -37,7 +37,7 @@ type SchematicRouter struct {
 	ForceReadOnly bool
 
 	sess  *schsession.Session
-	lease *store.SchematicLeaseStore
+	lease *store.LeaseStore
 	log   *store.SchematicCommandLog
 
 	mu    sync.Mutex
@@ -45,8 +45,9 @@ type SchematicRouter struct {
 }
 
 // NewSchematicRouter builds a router around an already-parsed schematic
-// session.
-func NewSchematicRouter(sess *schsession.Session, lease *store.SchematicLeaseStore, log *store.SchematicCommandLog, leaseTTL time.Duration) *SchematicRouter {
+// session. lease must have been built with store.NewSchematicLeaseStore so
+// it acts against the schematic's own lease columns, not the board's.
+func NewSchematicRouter(sess *schsession.Session, lease *store.LeaseStore, log *store.SchematicCommandLog, leaseTTL time.Duration) *SchematicRouter {
 	return &SchematicRouter{
 		ProjectID: sess.ProjectID,
 		LeaseTTL:  leaseTTL,

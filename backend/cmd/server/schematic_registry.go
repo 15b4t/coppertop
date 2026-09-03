@@ -27,7 +27,7 @@ type SchematicRegistry struct {
 
 	pool      *pgxpool.Pool
 	blobStore *store.BlobStore
-	leases    *store.SchematicLeaseStore
+	leases    *store.LeaseStore
 	log       *store.SchematicCommandLog
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,16 +21,29 @@ type LeaseInfo struct {
 }
 
 // LeaseStore implements the write-lease state machine (§5.4) against the
-// projects table's write_lease_session_id/write_lease_expires_at columns,
-// so lease state survives a process restart and is correct across
-// replicas.
+// projects table. The board and the schematic each get their own lease
+// row (write_lease_session_id/write_lease_expires_at and
+// sch_write_lease_session_id/sch_write_lease_expires_at, the latter added
+// by migration 0007_schematic_session.sql) so a user can hold both at
+// once, since they're two independent documents -- but the state machine
+// itself is identical, so one struct backs both, parameterised on which
+// column pair to act against.
 type LeaseStore struct {
-	pool *pgxpool.Pool
+	pool       *pgxpool.Pool
+	holderCol  string
+	expiresCol string
 }
 
-// NewLeaseStore wraps an existing pool; it does not own the pool's lifecycle.
+// NewLeaseStore wraps an existing pool for the board's write lease; it
+// does not own the pool's lifecycle.
 func NewLeaseStore(pool *pgxpool.Pool) *LeaseStore {
-	return &LeaseStore{pool: pool}
+	return &LeaseStore{pool: pool, holderCol: "write_lease_session_id", expiresCol: "write_lease_expires_at"}
+}
+
+// NewSchematicLeaseStore wraps an existing pool for the schematic's write
+// lease -- same contract as NewLeaseStore, scoped to the sch_ columns.
+func NewSchematicLeaseStore(pool *pgxpool.Pool) *LeaseStore {
+	return &LeaseStore{pool: pool, holderCol: "sch_write_lease_session_id", expiresCol: "sch_write_lease_expires_at"}
 }
 
 // Acquire claims projectID's write lease for sessionID if the lease is
@@ -38,15 +52,16 @@ func NewLeaseStore(pool *pgxpool.Pool) *LeaseStore {
 // failure it returns the current holder's info alongside ErrLeaseHeld.
 func (s *LeaseStore) Acquire(ctx context.Context, projectID, sessionID string, ttl time.Duration) (LeaseInfo, error) {
 	expiresAt := time.Now().Add(ttl)
-	row := s.pool.QueryRow(ctx, `
+	query := fmt.Sprintf(`
 		UPDATE projects
-		SET write_lease_session_id = $2, write_lease_expires_at = $3
+		SET %[1]s = $2, %[2]s = $3
 		WHERE id = $1
-		  AND (write_lease_session_id IS NULL
-		       OR write_lease_expires_at < now()
-		       OR write_lease_session_id = $2)
-		RETURNING write_lease_session_id, write_lease_expires_at
-	`, projectID, sessionID, expiresAt)
+		  AND (%[1]s IS NULL
+		       OR %[2]s < now()
+		       OR %[1]s = $2)
+		RETURNING %[1]s, %[2]s
+	`, s.holderCol, s.expiresCol)
+	row := s.pool.QueryRow(ctx, query, projectID, sessionID, expiresAt)
 
 	var info LeaseInfo
 	if err := row.Scan(&info.Holder, &info.ExpiresAt); err != nil {
@@ -59,11 +74,9 @@ func (s *LeaseStore) Acquire(ctx context.Context, projectID, sessionID string, t
 }
 
 func (s *LeaseStore) current(ctx context.Context, projectID string) (LeaseInfo, error) {
+	query := fmt.Sprintf(`SELECT %[1]s, %[2]s FROM projects WHERE id = $1`, s.holderCol, s.expiresCol)
 	var info LeaseInfo
-	err := s.pool.QueryRow(ctx,
-		`SELECT write_lease_session_id, write_lease_expires_at FROM projects WHERE id = $1`,
-		projectID,
-	).Scan(&info.Holder, &info.ExpiresAt)
+	err := s.pool.QueryRow(ctx, query, projectID).Scan(&info.Holder, &info.ExpiresAt)
 	if err != nil {
 		return LeaseInfo{}, err
 	}
@@ -74,10 +87,11 @@ func (s *LeaseStore) current(ctx context.Context, projectID string) (LeaseInfo, 
 // clean disconnect, so a waiting session doesn't have to wait out the full
 // TTL.
 func (s *LeaseStore) Release(ctx context.Context, projectID, sessionID string) error {
-	_, err := s.pool.Exec(ctx, `
+	query := fmt.Sprintf(`
 		UPDATE projects
-		SET write_lease_session_id = NULL, write_lease_expires_at = NULL
-		WHERE id = $1 AND write_lease_session_id = $2
-	`, projectID, sessionID)
+		SET %[1]s = NULL, %[2]s = NULL
+		WHERE id = $1 AND %[1]s = $2
+	`, s.holderCol, s.expiresCol)
+	_, err := s.pool.Exec(ctx, query, projectID, sessionID)
 	return err
 }
