@@ -359,8 +359,9 @@ already anticipated by `tmp/reviews/storage_design_proposal.md` §3.2 (which arg
 promotion trigger for the "Bounding replay cost" caching above must count command log **bytes**, not
 command **count**, specifically because of rows like this one) and §3.6 (which independently names
 this exact `CREATE_ZONE` version-or-store-geometry fix as an example of "making replay
-deterministic"). That document's own checkpoint-promotion/retention design remains a separate,
-not-yet-decided product question — nothing here implements or depends on it.
+deterministic"). That document's own checkpoint-promotion/retention design is now implemented — see
+"Retained checkpoints (ISS-03" below — built on top of this replay-purity fix exactly as §3.7
+required ("land `command_id` first, or land both together").
 
 **Why this matters beyond zone-fill display fidelity.** `UNDO`/`REDO` are correct-by-construction
 only *conditionally*: `replay.go`'s `ActionUndo`/`ActionRedo` cases just pop whatever the freshly-
@@ -370,6 +371,68 @@ any future non-pure command that skipped this same version-gating discipline) fe
 subsequent replayed `UNDO` would resurrect the wrong prior state, not just render the wrong fill —
 this is the concrete reason "replay purity" is a documented invariant here rather than an implicit
 assumption left for the next person to rediscover the hard way.
+
+**Retained checkpoints (ISS-03, implemented 2026-09-03).** `revisions` gained three columns
+(migration `0012_retained_checkpoints.sql`): `retained` (bool — exempt from the demotion `handleSave`
+otherwise performs unconditionally on the previous checkpoint), `command_id` (this checkpoint's own
+`session_commands` high-water mark at save time), and `engine_versions` (jsonb — the versioned-engine
+tags, currently just `{"zonefill": zonefill.FillAlgorithmVersion}`, that produced this checkpoint's
+content). The migration backfills every existing project's current checkpoint as retained (costs
+nothing — the blob already exists) with `command_id` derived from `session_commands`, giving every
+pre-existing project an immediate prune floor (storage_design_proposal.md §8 step 3).
+
+*Promotion* (`store.ShouldPromote`, called from `handleSave` before its `revisions.Insert`): a save
+becomes a retained checkpoint when there is no retained checkpoint yet for this project (bootstrap —
+the very first checkpoint of a project's life is always retained, guaranteeing pruning always has a
+floor going forward), when accumulated `session_commands.params_json` bytes since the last retained
+checkpoint reach `CHECKPOINT_PROMOTION_BYTES` (default 3 MiB), or when the current build's
+`engine_versions` differ from the last retained checkpoint's (§3.6's correctness trigger — a version
+boundary always gets a fresh checkpoint). A non-promoting save behaves exactly as before ISS-03:
+the previous checkpoint (if not itself retained) is demoted and its storage released.
+
+*Logarithmic thinning* (`store.RetainedCheckpointsToKeep`, a pure function, called from `handleSave`
+only on a promoting save): keeps the new head, the single oldest currently-retained checkpoint (the
+prune floor — pinned permanently, per storage_design_proposal.md §3.3, so it never itself gets
+un-retained by a later round), and whichever existing checkpoint is nearest each power-of-two
+distance back from head (1, 2, 4, ... 2^(depth-1) saves back, `CHECKPOINT_RETENTION_DEPTH` default
+10). Everything else gets un-retained (`revisions.Demote`) in the same ISS-08 transactional
+shape (`Demote` + `Quota.ReleaseStorage` in one tx, `BlobStore.Release` after commit) already used for
+ordinary supersession. **Because the oldest retained checkpoint is pinned forever, in practice the
+prune floor barely advances past a project's very first checkpoint** — `CommandLog.PruneBelow` only
+ever deletes `session_commands` rows older than that permanent floor (mainly pre-first-save history).
+The unbounded-log-growth problem this task set out to bound is therefore only partially closed by
+deletion; what actually bounds cost going forward is that `reconstructRevision` never again replays
+from doc_version 0 (see below), so **replay depth**, not table row count, is what stays small. Flagged
+here explicitly since it's a real, load-bearing property of the shipped design, not an oversight —
+see the ISS-03 test suite (`cmd/server/checkpoint_retention_test.go`) for the reasoning traced
+through a concrete example.
+
+*Pruning's guardrail* (`handleSave`, after a promoting save's thinning): before calling
+`CommandLog.PruneBelow`, the new prune floor's own blob is re-read and passed through a T-1-style
+self-consistency check (parse → serialize → compare byte-for-byte against itself,
+`verifyCheckpointSelfConsistent`). A floor that fails this is never trusted as a replay base — pruning
+is skipped for that save (loudly logged) without failing the save request itself, which already
+succeeded and must not be jeopardized by best-effort cleanup.
+
+*The `reconstructRevision` base-switch* (`cmd/server/handlers.go`) is the correctness-critical
+counterpart: it now finds the nearest checkpoint with a real stored blob at or before the target
+`doc_version` (`revisions.NearestCheckpointAtOrBefore`) and replays only `CommandLog.FetchBetween`
+that checkpoint and the target, instead of always re-parsing the original upload and replaying
+`FetchUpTo` from `doc_version` 0. `session.Reconstruct` gained a `baseDocVersion` parameter for
+this — a fresh `Session` always zero-values `DocVersion`, so replaying a delta against a non-zero-doc-
+version checkpoint needs that seeded explicitly or the returned `doc_version` undercounts by exactly
+the base's own value. A project with no retained checkpoint yet (pre-ISS-03 history, or one that has
+literally never been saved) falls back to exactly the original from-source behavior. This is what
+makes pruning *safe*, not merely an optimization: once rows are pruned, the old always-from-source
+path would silently reconstruct the wrong content (or fail its own doc_version check) for any
+revision at or after the pruned floor —
+`TestReconstructionAfterPruningUsesNearestCheckpoint` reproduces this exact failure mode directly
+against the old-style replay path to prove the fix is load-bearing, not cosmetic.
+
+Deliberately **not implemented**: `storage_design_proposal.md` §6's "make retention depth a plan
+attribute" — this codebase has no billing/plan/tier concept anywhere, and inventing one to support
+only this feature would be scope this project's own CLAUDE.md "Scope guard" rules out.
+`CHECKPOINT_RETENTION_DEPTH` is one global, env-configurable value for every account.
 
 **Multi-file revisioning, otherwise unchanged from the original proposal:**
 

@@ -47,7 +47,7 @@ func main() {
 	if err := os.MkdirAll(batchWorkDir, 0o700); err != nil {
 		log.Fatalf("creating batch work dir: %v", err)
 	}
-	mux := newMux(pool, objStore, allowedOrigins(), authSvc, batchWorkDir)
+	mux := newMux(pool, objStore, allowedOrigins(), authSvc, batchWorkDir, retentionConfigFromEnv())
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -74,7 +74,7 @@ func main() {
 
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
-func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string) http.Handler {
+func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string, retentionCfg RetentionConfig) http.Handler {
 	registry := newProjectRegistry(pool, objStore)
 	hub := ws.NewHub(origins, registry, authSvc)
 	limits := newLimits(pool)
@@ -110,7 +110,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/projects/{id}/archive", handleSetArchived(pool, authSvc, true))
 	mux.HandleFunc("POST /api/projects/{id}/unarchive", handleSetArchived(pool, authSvc, false))
 	mux.HandleFunc("POST /api/projects/{id}/duplicate", handleDuplicateProject(pool, blobStore, limits, authSvc, registry))
-	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, blobStore, registry, authSvc, limits))
+	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, blobStore, registry, authSvc, limits, retentionCfg))
 	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
 	mux.HandleFunc("GET /api/projects/{id}/export/svg", handleExportSVG(sandbox, pool, registry, authSvc, limits))
 	mux.HandleFunc("GET /api/projects/{id}/export/gerbers", handleExportGerbers(sandbox, pool, registry, authSvc, limits))
@@ -172,6 +172,47 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// Defaults for ISS-03's checkpoint promotion/retention policy
+// (RetentionConfig, handlers.go), overridable via CHECKPOINT_PROMOTION_BYTES
+// / CHECKPOINT_RETENTION_DEPTH (retentionConfigFromEnv below) so an operator
+// can retune them without a redeploy -- both numbers were decided from real
+// measurements against this project's own Postgres/corpus
+// (tmp/planning/architecture_review_fix_plan.md's ISS-03 section):
+// defaultCheckpointPromotionBytes is the middle of a measured 2-5MB
+// reasonable range, defaultCheckpointRetentionDepth is the proposal's own
+// R≈10 logarithmic-retention example.
+const (
+	defaultCheckpointPromotionBytes = 3 * 1024 * 1024 // 3 MiB
+	defaultCheckpointRetentionDepth = 10
+)
+
+// retentionConfigFromEnv reads CHECKPOINT_PROMOTION_BYTES and
+// CHECKPOINT_RETENTION_DEPTH, falling back to the defaults above when unset
+// or unparsable (a malformed override is logged and ignored rather than
+// crashing startup -- consistent with this file's other envOr-based config,
+// none of which fails startup on a bad value either).
+func retentionConfigFromEnv() RetentionConfig {
+	cfg := RetentionConfig{
+		PromotionBytes: defaultCheckpointPromotionBytes,
+		RetentionDepth: defaultCheckpointRetentionDepth,
+	}
+	if v := os.Getenv("CHECKPOINT_PROMOTION_BYTES"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			cfg.PromotionBytes = n
+		} else {
+			log.Printf("CHECKPOINT_PROMOTION_BYTES=%q invalid, using default %d", v, defaultCheckpointPromotionBytes)
+		}
+	}
+	if v := os.Getenv("CHECKPOINT_RETENTION_DEPTH"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.RetentionDepth = n
+		} else {
+			log.Printf("CHECKPOINT_RETENTION_DEPTH=%q invalid, using default %d", v, defaultCheckpointRetentionDepth)
+		}
+	}
+	return cfg
 }
 
 // buildMailSender selects the outbound mail.Sender based on MAIL_PROVIDER

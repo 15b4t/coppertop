@@ -36,4 +36,9 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 type DBTX interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	// Query is used by RevisionStore.RetainedCheckpointNumbers (ISS-03), the
+	// first DBTX caller needing a multi-row result set. *pgxpool.Pool and
+	// pgx.Tx both already satisfy this with an identical signature, same as
+	// Exec/QueryRow above.
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }

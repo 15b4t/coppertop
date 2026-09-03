@@ -28,7 +28,7 @@ func testRevisionStore(t *testing.T) (*RevisionStore, string) {
 func TestRevisionInsertAndGet(t *testing.T) {
 	rs, projectID := testRevisionStore(t)
 
-	if err := rs.Insert(context.Background(), projectID, 1, "blobs/abc", 3, 42, "abc"); err != nil {
+	if err := rs.Insert(context.Background(), projectID, 1, "blobs/abc", 3, 42, "abc", false, 0, nil); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestRevisionGetNotFound(t *testing.T) {
 
 func TestRevisionEmptyURIStoredAsNull(t *testing.T) {
 	rs, projectID := testRevisionStore(t)
-	if err := rs.Insert(context.Background(), projectID, 1, "", 1, 10, "hash1"); err != nil {
+	if err := rs.Insert(context.Background(), projectID, 1, "", 1, 10, "hash1", false, 0, nil); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 	rev, found, err := rs.Get(context.Background(), projectID, 1)
@@ -75,13 +75,13 @@ func TestCurrentCheckpointIsMostRecentNonNullURI(t *testing.T) {
 	// Mirrors the real save flow: each new checkpoint clears the previous
 	// one before (or as part of) being written, so at most one revision
 	// ever has a non-null uri at a time.
-	if err := rs.Insert(context.Background(), projectID, 1, "blobs/hash1", 1, 10, "hash1"); err != nil {
+	if err := rs.Insert(context.Background(), projectID, 1, "blobs/hash1", 1, 10, "hash1", false, 0, nil); err != nil {
 		t.Fatalf("Insert 1: %v", err)
 	}
 	if err := rs.ClearCheckpoint(context.Background(), projectID, 1); err != nil {
 		t.Fatalf("ClearCheckpoint 1: %v", err)
 	}
-	if err := rs.Insert(context.Background(), projectID, 2, "blobs/hash2", 2, 12, "hash2"); err != nil {
+	if err := rs.Insert(context.Background(), projectID, 2, "blobs/hash2", 2, 12, "hash2", false, 0, nil); err != nil {
 		t.Fatalf("Insert 2: %v", err)
 	}
 
@@ -142,7 +142,7 @@ func TestClearCheckpointAndReleaseStorageAtomicOnFailure(t *testing.T) {
 	rs, projectID := testRevisionStore(t)
 	ctx := context.Background()
 
-	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1"); err != nil {
+	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1", false, 0, nil); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 
@@ -186,7 +186,7 @@ func TestBlobReleaseFailureDoesNotUndoCommittedDemote(t *testing.T) {
 	rs, projectID := testRevisionStore(t)
 	ctx := context.Background()
 
-	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1"); err != nil {
+	if err := rs.Insert(ctx, projectID, 1, "blobs/hash1", 1, 10, "hash1", false, 0, nil); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 

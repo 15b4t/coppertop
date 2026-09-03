@@ -155,3 +155,96 @@ func (c *CommandLog) MaxCommandID(ctx context.Context, projectID string) (uint64
 	).Scan(&maxCommandID)
 	return maxCommandID, err
 }
+
+// SumParamsBytesSince returns the total size, in bytes, of every logged
+// command's params_json for projectID with command_id > sinceCommandID --
+// the accumulated-bytes-since-last-retained-checkpoint figure ISS-03's
+// promotion trigger (retention.ShouldPromote, storage_design_proposal.md
+// §3.2) compares against CHECKPOINT_PROMOTION_BYTES. Counting bytes rather
+// than row count is deliberate (§3.2's own rationale): a CREATE_ZONE row
+// carrying stored fill geometry (ISS-05) can be orders of magnitude larger
+// than a MOVE_COMPONENT row, so row count is a poor proxy for what's
+// actually being bounded.
+func (c *CommandLog) SumParamsBytesSince(ctx context.Context, projectID string, sinceCommandID uint64) (int64, error) {
+	var total int64
+	err := c.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(octet_length(params_json::text)), 0)
+		FROM session_commands
+		WHERE project_id = $1 AND command_id > $2
+	`, projectID, sinceCommandID).Scan(&total)
+	return total, err
+}
+
+// FetchBetween returns every logged command for projectID with
+// sinceDocVersion < doc_version <= uptoDocVersion, ordered by command_id --
+// the delta needed to replay forward from a checkpoint at sinceDocVersion up
+// to uptoDocVersion (reconstructRevision's base-switch, ISS-03's correctness
+// fix: replay from the nearest retained checkpoint instead of always from
+// the original source). When sinceDocVersion is 0 (no nearer checkpoint than
+// the original source itself) this returns exactly what FetchUpTo(ctx,
+// projectID, uptoDocVersion) already returns.
+func (c *CommandLog) FetchBetween(ctx context.Context, projectID string, sinceDocVersion, uptoDocVersion uint64) ([]LoggedCommand, error) {
+	rows, err := c.pool.Query(ctx, `
+		SELECT command_id, seq, action, COALESCE(target_uuid::text, ''), params_json, doc_version
+		FROM session_commands
+		WHERE project_id = $1 AND doc_version > $2 AND doc_version <= $3
+		ORDER BY command_id
+	`, projectID, sinceDocVersion, uptoDocVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []LoggedCommand
+	for rows.Next() {
+		var lc LoggedCommand
+		if err := rows.Scan(&lc.CommandID, &lc.Seq, &lc.Action, &lc.TargetUUID, &lc.Params, &lc.DocVersion); err != nil {
+			return nil, err
+		}
+		out = append(out, lc)
+	}
+	return out, rows.Err()
+}
+
+// PruneBelow deletes every session_commands row for projectID with
+// command_id < belowCommandID (the oldest retained checkpoint's CommandID --
+// the prune floor, §3.4), in bounded batches of batchSize rows at a time
+// until a batch affects zero rows, returning the total number of rows
+// deleted. Postgres DELETE has no direct LIMIT, so this uses the standard
+// bounded-batch-delete idiom: DELETE ... WHERE ctid IN (SELECT ctid ... LIMIT
+// n).
+//
+// This runs synchronously, in the request path, immediately after the save
+// that triggered a promotion -- not via a separate async job queue, which is
+// what storage_design_proposal.md §3.4 guardrail 3 describes for the general
+// case ("large DELETEs on a hot table are their own outage"). That guardrail
+// is about an unbounded backlog; it doesn't apply here by construction: the
+// byte-threshold promotion trigger (ShouldPromote) already caps how large a
+// single project's prunable backlog can grow between two retained
+// checkpoints to roughly CHECKPOINT_PROMOTION_BYTES worth of params_json --
+// a few thousand rows at most for any real project, not the large-hot-table
+// scenario the guardrail warns about. Building a full async job-queue
+// subsystem (which this codebase has no other instance of) for a bounded,
+// already-rare (only fires on a promoting save), already-cheap operation
+// would be scope this task doesn't need; this is a deliberate, disclosed
+// simplification, not an oversight.
+func (c *CommandLog) PruneBelow(ctx context.Context, projectID string, belowCommandID uint64, batchSize int) (totalDeleted int64, err error) {
+	for {
+		tag, err := c.pool.Exec(ctx, `
+			DELETE FROM session_commands
+			WHERE ctid IN (
+				SELECT ctid FROM session_commands
+				WHERE project_id = $1 AND command_id < $2
+				LIMIT $3
+			)
+		`, projectID, belowCommandID, batchSize)
+		if err != nil {
+			return totalDeleted, err
+		}
+		n := tag.RowsAffected()
+		totalDeleted += n
+		if n == 0 {
+			return totalDeleted, nil
+		}
+	}
+}

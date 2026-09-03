@@ -45,7 +45,27 @@ func newTestServerWithAuth(t *testing.T) (*httptest.Server, *auth.Service) {
 // columns (there is no HTTP endpoint for that yet -- account self-service
 // quota changes aren't in this phase's scope) to exercise S2-7 against a
 // real over-quota attempt rather than just reading the enforcement code.
+// Uses the production-default ISS-03 retention policy -- tests that need to
+// force promotion/thinning/pruning behavior without hundreds of real saves
+// use newTestServerWithRetentionConfig instead, with a small
+// CHECKPOINT_PROMOTION_BYTES override.
 func newTestServerWithPool(t *testing.T) (*httptest.Server, *auth.Service, *pgxpool.Pool) {
+	t.Helper()
+	srv, authSvc, pool, _ := newTestServerWithRetentionConfig(t, RetentionConfig{
+		PromotionBytes: defaultCheckpointPromotionBytes,
+		RetentionDepth: defaultCheckpointRetentionDepth,
+	})
+	return srv, authSvc, pool
+}
+
+// newTestServerWithRetentionConfig is newTestServerWithPool but with an
+// explicit, test-chosen ISS-03 RetentionConfig -- e.g. a tiny
+// PromotionBytes so a checkpoint-retention test can force promotion after a
+// handful of real commands instead of needing to cross the real 3 MiB
+// production default -- plus the raw objStore, for tests that need to
+// corrupt a stored blob directly (checkpoint_retention_test.go's
+// verify-before-delete guardrail test).
+func newTestServerWithRetentionConfig(t *testing.T, retentionCfg RetentionConfig) (*httptest.Server, *auth.Service, *pgxpool.Pool, store.ObjectStore) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -63,10 +83,10 @@ func newTestServerWithPool(t *testing.T) (*httptest.Server, *auth.Service, *pgxp
 
 	authSvc := auth.New(pool, mail.NewDevSender())
 	objStore := &store.LocalDiskStore{Root: t.TempDir()}
-	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc, t.TempDir())
+	mux := newMux(pool, objStore, []string{"http://allowed.example"}, authSvc, t.TempDir(), retentionCfg)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, authSvc, pool
+	return srv, authSvc, pool, objStore
 }
 
 // signupAndLogin creates a fresh account against authSvc (bypassing HTTP,
@@ -581,12 +601,19 @@ func moveAndAwaitAck(t *testing.T, conn *websocket.Conn, seq int, docVersion int
 }
 
 // TestSecondSaveSupersedesCheckpointAndRemainsDownloadable is architecture
-// Δ2's core mechanism end to end: the first save's revision starts as the
-// project's checkpoint (a real stored blob); a second save (after a real
-// mutation, so the content actually differs) supersedes it -- revision 1's
-// uri is nulled out in the DB, and only revision 2 is now a checkpoint --
-// yet downloading revision 1 still reproduces its exact original bytes, via
-// replay-from-source reconstruction rather than a stored copy.
+// Δ2's core mechanism end to end, updated for ISS-03's retained-checkpoint
+// behavior (storage_design_proposal.md §3.1): a project's very FIRST save
+// always becomes a retained checkpoint (the bootstrap rule,
+// store.ShouldPromote's !hasRetainedFloor case) -- so it is exempt from
+// demotion and a second save no longer supersedes it the way the pre-ISS-03
+// version of this test asserted. What DOES still supersede in the original
+// sense is a later, non-promoting checkpoint: revision 2 (small, doesn't
+// cross the byte threshold, so not itself retained) IS demoted by a third
+// save, while revision 1 (retained) survives untouched throughout. This
+// exercises both halves of ISS-03 in one real end-to-end flow: a retained
+// checkpoint surviving supersession, and reconstructRevision's base-switch
+// correctly replaying revision 2 forward from revision 1's blob (not the
+// original source) once revision 2's own uri is gone.
 func TestSecondSaveSupersedesCheckpointAndRemainsDownloadable(t *testing.T) {
 	srv, authSvc, pool := newTestServerWithPool(t)
 	token := signupAndLogin(t, authSvc)
@@ -605,53 +632,79 @@ func TestSecondSaveSupersedesCheckpointAndRemainsDownloadable(t *testing.T) {
 	conn := dialAndDrainBoardLoad(t, srv, token, upload.ID)
 	moveAndAwaitAck(t, conn, 1, 0, 55, 66)
 
-	save1Req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
-	save1Resp, err := http.DefaultClient.Do(save1Req)
-	if err != nil {
-		t.Fatal(err)
+	doSave := func() {
+		t.Helper()
+		req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			t.Fatalf("save status = %d, body = %s", resp.StatusCode, body)
+		}
 	}
-	defer func() { _ = save1Resp.Body.Close() }()
-	if save1Resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(save1Resp.Body)
-		t.Fatalf("save 1 status = %d, body = %s", save1Resp.StatusCode, body)
-	}
+
+	doSave() // revision 1: bootstrap -- always becomes retained (ISS-03)
 	download1 := downloadRevision(t, srv, token, upload.ID, 1)
 
 	moveAndAwaitAck(t, conn, 2, 1, 77, 88)
-
-	save2Req := authedRequest(t, token, http.MethodPost, srv.URL+"/api/projects/"+upload.ID+"/save", nil)
-	save2Resp, err := http.DefaultClient.Do(save2Req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = save2Resp.Body.Close() }()
-	if save2Resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(save2Resp.Body)
-		t.Fatalf("save 2 status = %d, body = %s", save2Resp.StatusCode, body)
-	}
+	doSave() // revision 2: small, not retained
+	download2 := downloadRevision(t, srv, token, upload.ID, 2)
 
 	rs := store.NewRevisionStore(pool)
 	rev1, found, err := rs.Get(context.Background(), upload.ID, 1)
 	if err != nil || !found {
 		t.Fatalf("Get revision 1: found=%v err=%v", found, err)
 	}
-	if rev1.URI != "" {
-		t.Errorf("revision 1's URI = %q, want empty -- it should be superseded", rev1.URI)
+	if rev1.URI == "" {
+		t.Error("revision 1's URI is empty, want non-empty -- ISS-03's bootstrap checkpoint must stay retained (never demoted by a later save)")
 	}
-	checkpoint, found, err := rs.CurrentCheckpoint(context.Background(), upload.ID)
-	if err != nil || !found || checkpoint.N != 2 {
-		t.Fatalf("CurrentCheckpoint = %+v,%v, want revision 2", checkpoint, found)
+	if !rev1.Retained {
+		t.Error("revision 1's Retained = false, want true -- the very first checkpoint of a project's life always becomes retained")
 	}
 
-	// Revision 1 must still download correctly -- reconstructed by replay,
-	// not served from a stored copy, since its checkpoint was just released.
+	moveAndAwaitAck(t, conn, 3, 2, 99, 11)
+	doSave() // revision 3: small, not retained -- this is what actually supersedes revision 2
+
+	rev1After, found, err := rs.Get(context.Background(), upload.ID, 1)
+	if err != nil || !found {
+		t.Fatalf("Get revision 1 (after save 3): found=%v err=%v", found, err)
+	}
+	if rev1After.URI == "" {
+		t.Error("revision 1's URI is empty after a third save -- a retained checkpoint must never be demoted by ANY later save")
+	}
+
+	rev2, found, err := rs.Get(context.Background(), upload.ID, 2)
+	if err != nil || !found {
+		t.Fatalf("Get revision 2: found=%v err=%v", found, err)
+	}
+	if rev2.URI != "" {
+		t.Errorf("revision 2's URI = %q, want empty -- it should be superseded by revision 3 (revision 2 was never retained)", rev2.URI)
+	}
+
+	checkpoint, found, err := rs.CurrentCheckpoint(context.Background(), upload.ID)
+	if err != nil || !found || checkpoint.N != 3 {
+		t.Fatalf("CurrentCheckpoint = %+v,%v, want revision 3", checkpoint, found)
+	}
+
+	// Revision 1 (still a live, retained checkpoint) downloads unchanged.
 	download1Again := downloadRevision(t, srv, token, upload.ID, 1)
 	if download1Again != download1 {
-		t.Errorf("revision 1 download after supersession:\n  want: %q\n  got:  %q", download1, download1Again)
+		t.Errorf("revision 1 download after later saves:\n  want: %q\n  got:  %q", download1, download1Again)
 	}
 
-	download2 := downloadRevision(t, srv, token, upload.ID, 2)
-	if download2 == download1 {
+	// Revision 2 must still download correctly even though its own
+	// checkpoint blob is gone -- this is reconstructRevision's ISS-03
+	// base-switch: replay forward from revision 1's still-live blob (the
+	// nearest retained checkpoint at or before revision 2's doc_version),
+	// not from the original source.
+	download2Again := downloadRevision(t, srv, token, upload.ID, 2)
+	if download2Again != download2 {
+		t.Errorf("revision 2 download after supersession:\n  want: %q\n  got:  %q", download2, download2Again)
+	}
+	if download2Again == download1Again {
 		t.Error("revision 2's content is identical to revision 1's, want the moved position reflected")
 	}
 }
@@ -691,7 +744,7 @@ func TestCORSPreflightAllowsListedOrigin(t *testing.T) {
 	}
 
 	authSvc := auth.New(pool, mail.NewDevSender())
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir())
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir(), RetentionConfig{PromotionBytes: defaultCheckpointPromotionBytes, RetentionDepth: defaultCheckpointRetentionDepth})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -730,7 +783,7 @@ func TestCORSRejectsUnlistedOrigin(t *testing.T) {
 	}
 
 	authSvc := auth.New(pool, mail.NewDevSender())
-	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir())
+	mux := newMux(pool, &store.LocalDiskStore{Root: t.TempDir()}, []string{"http://allowed.example"}, authSvc, t.TempDir(), RetentionConfig{PromotionBytes: defaultCheckpointPromotionBytes, RetentionDepth: defaultCheckpointRetentionDepth})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
