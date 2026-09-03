@@ -139,12 +139,24 @@ type Result struct {
 	// computed and then discarded for falling below MinIslandArea.
 	DroppedIslands int
 
-	// Warnings records obstacles this package could not precisely
-	// exclude (partially outside the outline — see the package doc) or
-	// thermal-relief requests it fell back on (non-circular shape).
-	// Fill never fails outright for these; it degrades conservatively
-	// (skips the exclusion, or excludes without spokes) and reports why.
+	// Warnings records obstacles this package could not precisely exclude
+	// at all (a non-convex hole straddling the outline boundary — rare,
+	// see the package doc) or thermal-relief requests it fell back on
+	// (non-circular shape solid-connected instead, or a circular
+	// obstacle too small for the configured spoke count). Fill never
+	// fails outright for these; it degrades conservatively and reports
+	// why. A convex hole straddling the boundary is now clipped exactly
+	// (see ClipConvex) and does NOT add a warning — that path is no
+	// longer a degraded outcome, just ordinary precise geometry.
 	Warnings []string
+
+	// Degraded is true iff Warnings is non-empty: a real, disclosed
+	// precision or connectivity compromise was made somewhere in this
+	// fill (as opposed to Warnings simply being unset because nothing
+	// unusual happened). Callers that persist or gate on fill quality
+	// (see internal/session.CreateZone and cmd/server's manufacturing
+	// readiness gates) should use this rather than re-deriving it.
+	Degraded bool
 }
 
 // Fill computes the filled copper geometry for one zone on one layer: the
@@ -186,8 +198,36 @@ func Fill(in Input) (Result, error) {
 				if name == "" {
 					name = "<unnamed>"
 				}
-				warnings = append(warnings, fmt.Sprintf(
-					"obstacle %q exclusion is not fully contained in the outline; skipped (conservative: extra copper, never a wrong hole)", name))
+				if h.IsConvex() {
+					// The common case: a plain clearance ring or a thermal
+					// pad disc straddling the outline boundary. Every hole
+					// shape this package builds other than a thermal
+					// spoke-gap wedge is convex (see IsConvex's own doc
+					// comment), so Sutherland-Hodgman gives the EXACT
+					// in-bounds portion — not an approximation — and this
+					// is no longer a degraded outcome worth warning about.
+					clipped := ClipConvex(outer, h)
+					if clipped.AbsArea() > epsilon {
+						holes = append(holes, clipped)
+					}
+					// Else: after exact clipping there's no real overlap
+					// left (e.g. the two shapes only touched at a single
+					// point/edge) -- nothing to exclude.
+				} else {
+					// Last-resort conservative path: a non-convex hole
+					// (only a ThermalReliefHoles spoke-gap wedge can be
+					// non-convex — see IsConvex) straddling the outline
+					// boundary. Sutherland-Hodgman requires a convex clip
+					// polygon, so exact clipping isn't available here; skip
+					// the exclusion entirely rather than risk an incorrect
+					// clip (conservative: extra copper, never a wrong
+					// hole). This should be rare in practice: it only hits
+					// when a thermal spoke's own gap wedge -- not the pad
+					// disc itself, which is always convex -- straddles the
+					// zone's own outline boundary, an exotic combination.
+					warnings = append(warnings, fmt.Sprintf(
+						"obstacle %q thermal spoke-gap exclusion is not fully contained in the outline and is not convex; skipped as a last-resort conservative fallback (extra copper, never a wrong hole) -- this is rare and not the general answer for boundary-straddling holes", name))
+				}
 			default:
 				// Fully outside the outline: no interaction.
 			}
@@ -200,6 +240,7 @@ func Fill(in Input) (Result, error) {
 		Regions:        regions,
 		DroppedIslands: dropped,
 		Warnings:       warnings,
+		Degraded:       len(warnings) > 0,
 	}, nil
 }
 
@@ -227,8 +268,16 @@ func obstacleHoles(obs Obstacle, thermal ThermalStyle, arcSeg int) ([]Ring, stri
 		if name == "" {
 			name = "<unnamed>"
 		}
-		warn := fmt.Sprintf("obstacle %q requested thermal relief on a non-circular/oval shape; falling back to a plain clearance ring (no spokes)", name)
-		return []Ring{Expand(base, obs.Clearance, arcSeg)}, warn, nil
+		// Real rect/round-rect thermal spokes aren't modeled (see the
+		// package doc's disclosed gaps). The old fallback here (a plain
+		// clearance ring with no spokes) was wrong in the dangerous
+		// direction: it isolated the pad from the pour it was supposed to
+		// connect to, the opposite of what ConnectThermal means. No hole
+		// at all -- the pad's own footprint IS the pour at that point --
+		// is solid-connected instead: manufacturable, and electrically
+		// correct where an open circuit is not.
+		warn := fmt.Sprintf("obstacle %q requested thermal relief on a non-circular/oval shape; solid-connected instead (no clearance hole) since spoke geometry isn't modeled for this shape", name)
+		return nil, warn, nil
 	}
 	holes, err := ThermalReliefHoles(obs.Center, radius, obs.Clearance, thermal.SpokeWidth, thermal.SpokeCount, thermal.SpokeAngleDeg+obs.RotationDeg, arcSeg)
 	if err != nil {

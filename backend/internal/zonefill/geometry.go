@@ -333,6 +333,128 @@ func collinearOverlapLength(p1, p2, p3, p4 Point) float64 {
 	return (hi - lo) * length
 }
 
+// IsConvex reports whether r is a convex simple polygon: walking its
+// vertices in order, every turn (the cross product of consecutive edge
+// vectors) has the same sign, allowing collinear points (a zero cross
+// product, within epsilon) anywhere. A ring with fewer than 3 points, or
+// one whose every turn is collinear (degenerate, zero-area), is reported as
+// not convex.
+//
+// This is the test Fill uses to decide whether a boundary-straddling
+// obstacle hole can be clipped exactly (ClipConvex, valid only for a convex
+// clip polygon) or must fall back to the conservative skip-and-warn path.
+// Every hole shape this package's own shapes.go/Expand produce for a plain
+// clearance ring or a thermal pad disc is convex; ThermalReliefHoles'
+// annulus-sector spoke-gap wedges are the one shape this package builds
+// that is generally NOT convex — verified directly (not assumed): a wedge
+// bounded by two concentric arcs and two radial edges has its inner
+// (pad-radius) arc curving toward the excluded interior, so the chord
+// between two non-adjacent points on that arc passes outside the wedge,
+// which flips the turn sign at the arc-to-radial-edge junctions for any
+// wedge tessellated with more than one segment on the inner arc (the
+// common case for any non-trivial spoke angle). IsConvex is a general
+// per-ring test, not special-cased to any particular caller's shape.
+func (r Ring) IsConvex() bool {
+	n := len(r)
+	if n < 3 {
+		return false
+	}
+	sign := 0.0
+	for i := 0; i < n; i++ {
+		a := r[i]
+		b := r[(i+1)%n]
+		c := r[(i+2)%n]
+		cross := orientation(a, b, c)
+		if math.Abs(cross) <= epsilon {
+			continue // collinear turn: doesn't disqualify convexity either way.
+		}
+		turn := 1.0
+		if cross < 0 {
+			turn = -1.0
+		}
+		switch {
+		case sign == 0:
+			sign = turn
+		case sign != turn:
+			return false
+		}
+	}
+	return sign != 0
+}
+
+// ClipConvex returns subject ∩ convexClip via Sutherland–Hodgman polygon
+// clipping: subject is clipped successively against each edge of
+// convexClip, each edge treated as an infinite half-plane boundary (interior
+// to the left, matching this package's CCW-is-interior-on-the-left
+// convention — see Expand's own doc comment). convexClip is normalized to
+// CCW internally, so callers don't need to pre-wind it.
+//
+// subject may be ANY simple polygon, convex or not (this package's zone
+// outlines usually aren't) — Sutherland–Hodgman only requires the *clip*
+// polygon to be convex, which is exactly the case IsConvex exists to
+// establish before calling this. Only the exact overlap is returned, never
+// an approximation.
+//
+// Returns nil if subject and convexClip don't overlap, or if either input
+// has fewer than 3 points. Callers must not assume the result has any
+// particular minimum point count — check AbsArea() > 0 before treating it
+// as a real hole, exactly like any other Ring this package produces.
+func ClipConvex(subject, convexClip Ring) Ring {
+	if len(subject) < 3 || len(convexClip) < 3 {
+		return nil
+	}
+	clip := convexClip.CCW()
+	output := subject
+	n := len(clip)
+	for i := 0; i < n && len(output) > 0; i++ {
+		edgeA, edgeB := clip[i], clip[(i+1)%n]
+		input := output
+		output = nil
+		m := len(input)
+		for j := 0; j < m; j++ {
+			cur := input[j]
+			prev := input[(j-1+m)%m]
+			curInside := orientation(edgeA, edgeB, cur) >= -epsilon
+			prevInside := orientation(edgeA, edgeB, prev) >= -epsilon
+			switch {
+			case curInside && prevInside:
+				output = append(output, cur)
+			case curInside && !prevInside:
+				output = append(output, lineIntersect(prev, cur, edgeA, edgeB), cur)
+			case !curInside && prevInside:
+				output = append(output, lineIntersect(prev, cur, edgeA, edgeB))
+			default:
+				// Both outside this edge's half-plane: contributes nothing.
+			}
+		}
+	}
+	return output
+}
+
+// lineIntersect returns the intersection point of the infinite line through
+// p1-p2 with the infinite line through a-b, using the standard two-point
+// line-intersection formula. Callers (ClipConvex) only ever invoke this
+// when the two segments are already known to straddle the line (one
+// endpoint inside, one outside its half-plane), so the lines are
+// guaranteed non-parallel in every real call; the parallel fallback below
+// only guards against floating-point degeneracy at that boundary.
+func lineIntersect(p1, p2, a, b Point) Point {
+	x1, y1 := p1.X, p1.Y
+	x2, y2 := p2.X, p2.Y
+	x3, y3 := a.X, a.Y
+	x4, y4 := b.X, b.Y
+	denom := (x1-x2)*(y3-y4) - (y1-y2)*(x3-x4)
+	if math.Abs(denom) < epsilon {
+		return p2
+	}
+	pre := x1*y2 - y1*x2
+	post := x3*y4 - y3*x4
+	return Point{
+		X: (pre*(x3-x4) - (x1-x2)*post) / denom,
+		Y: (pre*(y3-y4) - (y1-y2)*post) / denom,
+	}
+}
+
 // Expand returns r offset outward by distance d — a Minkowski sum with a
 // disc of radius d, using round joins: each edge is translated outward
 // along its outward normal, and consecutive offset edges are joined by a

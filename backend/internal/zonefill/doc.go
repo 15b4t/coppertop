@@ -28,22 +28,35 @@
 // corpus outlines aren't, see fill_corpus_test.go) and are not offset by
 // this package at all — only obstacles are.
 //
-// Two things are deliberately NOT attempted, and are surfaced here rather
-// than silently approximated:
+// Two things are deliberately NOT attempted in full generality, and are
+// surfaced here rather than silently approximated:
 //
 //  1. An obstacle whose clearance/gap ring is not fully contained within
-//     the zone outline (straddles or exits the outline boundary) is skipped
-//     with a warning rather than clipped — precise boolean clipping of a
-//     convex hole against a non-convex outline is a real Weiler–Atherton-
-//     shaped problem this package does not implement. In practice this is
-//     rare: obstacles are normally drawn well inside the pour they
-//     interact with. Skipping means the computed fill is *conservative*
-//     (a bit more copper than KiCad would produce), never a hole in the
-//     wrong place.
+//     the zone outline (straddles or exits the outline boundary) is clipped
+//     EXACTLY via Sutherland–Hodgman polygon clipping (see IsConvex/
+//     ClipConvex in geometry.go) whenever the hole itself is convex — which
+//     covers the overwhelming majority of real cases, since every plain
+//     clearance ring and every thermal pad disc this package ever builds is
+//     convex (only a ThermalReliefHoles spoke-gap wedge can be non-convex).
+//     Only a non-convex hole straddling the boundary — in practice limited
+//     to an exotic thermal spoke-gap wedge landing right on the outline
+//     edge — still falls back to the old conservative skip-with-warning:
+//     precise boolean clipping of a non-convex clip polygon against a
+//     non-convex outline is a real Weiler–Atherton-shaped problem this
+//     package does not implement, so that rare case is skipped rather than
+//     risking an incorrect clip (conservative: a bit more copper than
+//     KiCad would produce, never a hole in the wrong place).
 //  2. Thermal-relief spokes are only modeled for circular/oval obstacles
 //     (the common case for THT pads and vias). A thermally-relieved
-//     rectangular/custom-shaped pad falls back to a full (spoke-less)
-//     clearance hole, with a warning — see ThermalReliefHoles.
+//     rectangular/custom-shaped pad — where spoke geometry isn't modeled —
+//     is solid-connected instead (no clearance hole at all), with a
+//     warning: the pad's own footprint becomes part of the pour, which is
+//     manufacturable and electrically correct, unlike this package's
+//     earlier behavior (a spoke-less clearance ring), which isolated the
+//     pad from the pour it was supposed to connect to — see
+//     ThermalReliefHoles and the ConnectThermal fallback in fill.go. Real
+//     rect/round-rect thermal spokes remain unimplemented; solid-connect is
+//     an interim, disclosed substitute, not the general answer.
 //
 // Island connectivity (whether clearance holes collectively pinch a pour
 // into two or more disconnected copper regions) is resolved with a bounded

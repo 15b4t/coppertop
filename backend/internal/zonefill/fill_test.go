@@ -88,27 +88,112 @@ func TestFillObstacleOutsideOutlineIsIgnored(t *testing.T) {
 	}
 }
 
-// TestFillObstacleStraddlingBoundaryIsSkippedWithWarning checks the
-// disclosed, deliberate scope boundary: an obstacle whose exclusion isn't
-// fully inside the outline is skipped (conservative: more copper, never a
-// wrong hole) rather than approximately clipped, and this is surfaced as a
-// warning, not silently swallowed.
-func TestFillObstacleStraddlingBoundaryIsSkippedWithWarning(t *testing.T) {
+// TestFillObstacleStraddlingBoundaryIsClippedExactly is the regression test
+// for the fixed boundary-skip bug: a convex clearance-ring hole that only
+// partially overlaps the outline is now clipped to the exact in-bounds
+// portion (Sutherland-Hodgman via ClipConvex) rather than dropped entirely.
+// This is the actual electrical-short scenario the old behavior created --
+// a point that sits inside BOTH the outline and the obstacle's clearance
+// ring must now be excluded from the fill (not silently left as copper).
+func TestFillObstacleStraddlingBoundaryIsClippedExactly(t *testing.T) {
+	// Circle centered exactly on the outline's left edge (x=0), radius 1,
+	// clearance 0.2 -- expanded radius 1.2, so roughly half the clearance
+	// ring sits outside the outline (x<0) and half sits inside (x in
+	// [0,1.2]). Old behavior: entire hole dropped, "wrongly filled" region
+	// (0, 5) is a real point that would have been reported as copper even
+	// though it's within 0.2mm of the obstacle's own edge.
+	outline := rectOutline(0, 0, 10, 10)
+	obstacle := Obstacle{
+		Name: "edge pad", Shape: ShapeCircle, Center: Point{0, 5}, Radius: 1,
+		Connection: ConnectNone, Clearance: 0.2,
+	}
 	res, err := Fill(Input{
-		Outline: rectOutline(0, 0, 10, 10),
-		Obstacles: []Obstacle{{
-			Name: "edge pad", Shape: ShapeCircle, Center: Point{0, 5}, Radius: 1,
-			Connection: ConnectNone, Clearance: 0.2,
-		}},
+		Outline:   outline,
+		Obstacles: []Obstacle{obstacle},
 	})
 	if err != nil {
 		t.Fatalf("Fill: %v", err)
 	}
-	if len(res.Regions) != 1 || len(res.Regions[0].Holes) != 0 {
-		t.Fatalf("straddling obstacle should not produce a hole, got %+v", res.Regions)
+	if len(res.Warnings) != 0 {
+		t.Fatalf("a convex boundary-straddling hole should clip exactly with no warning, got %v", res.Warnings)
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "edge pad") {
-		t.Fatalf("expected exactly one warning naming the obstacle, got %v", res.Warnings)
+	if res.Degraded {
+		t.Fatal("an exactly-clipped convex hole is not a degraded outcome")
+	}
+	if len(res.Regions) != 1 || len(res.Regions[0].Holes) != 1 {
+		t.Fatalf("expected exactly 1 region with 1 (clipped) hole, got %+v", res.Regions)
+	}
+	hole := res.Regions[0].Holes[0]
+
+	// The dangerous point: well inside the obstacle's own clearance ring
+	// (distance ~0.7mm from center (0,5), less than the 1.2mm expanded
+	// radius) and well inside the outline. Before this fix, Fill's holes
+	// list was empty here, so this point would have been reported as
+	// filled copper -- a real copper-to-copper short if this obstacle is
+	// on a different net. It must now be excluded.
+	dangerPoint := Point{0.5, 5}
+	if !hole.Contains(dangerPoint) {
+		t.Fatalf("clipped hole should contain the danger point %v (this is the exact bug the boundary-skip fix closes), hole=%v", dangerPoint, hole)
+	}
+	region := res.Regions[0]
+	if region.Outer.Contains(dangerPoint) && hole.Contains(dangerPoint) {
+		// Confirms the point really would be "filled" (inside Outer) if
+		// holes were ignored -- i.e. this is a real exclusion, not a
+		// vacuous check against a point already outside the outer ring.
+	} else {
+		t.Fatalf("danger point %v must be inside Outer (so ignoring the hole would wrongly report it as filled)", dangerPoint)
+	}
+
+	// Sanity: the clipped hole's area should be roughly half the full
+	// expanded-circle area (the half that falls inside x>=0), not the full
+	// circle (that would mean clipping did nothing) and not zero (that
+	// would mean it was wrongly dropped).
+	fullCircle := CircleRing(obstacle.Center, obstacle.Radius, 64)
+	fullExpandedArea := fullCircle.AbsArea() + fullCircle.Perimeter()*obstacle.Clearance + math.Pi*obstacle.Clearance*obstacle.Clearance
+	gotArea := hole.AbsArea()
+	if gotArea <= fullExpandedArea*0.3 || gotArea >= fullExpandedArea*0.7 {
+		t.Fatalf("clipped hole area = %v, want roughly half of the full expanded circle area %v", gotArea, fullExpandedArea)
+	}
+}
+
+// TestFillObstacleStraddlingBoundaryNonConvexStillSkipped checks the one
+// remaining last-resort conservative path: a NON-convex hole (only a
+// ThermalReliefHoles spoke-gap wedge can be non-convex -- see IsConvex's
+// doc comment) that straddles the outline boundary still falls back to the
+// old skip-and-warn behavior, since Sutherland-Hodgman requires a convex
+// clip polygon. This is deliberately positioned so the via's own thermal
+// pad disc (always convex, always fully inside the outline here) clips/
+// contains fine, but one spoke-gap wedge pokes outside the outline.
+func TestFillObstacleStraddlingBoundaryNonConvexStillSkipped(t *testing.T) {
+	// Outline is a 10x10 square from (0,0); the via sits near the right
+	// edge so its thermal annulus (padRadius+gap) straddles x=10 and at
+	// least one spoke-gap wedge (non-convex) crosses the boundary.
+	outline := rectOutline(0, 0, 10, 10)
+	res, err := Fill(Input{
+		Outline: outline,
+		Obstacles: []Obstacle{{
+			Name: "edge via", Shape: ShapeCircle, Center: Point{9.5, 5}, Radius: 0.5,
+			Connection: ConnectThermal, Clearance: 0.3,
+		}},
+		Thermal: ThermalStyle{SpokeCount: 4, SpokeWidth: 0.3, SpokeAngleDeg: 45},
+	})
+	if err != nil {
+		t.Fatalf("Fill: %v", err)
+	}
+	if len(res.Warnings) == 0 {
+		t.Fatal("expected at least one warning for the non-convex boundary-straddling wedge")
+	}
+	found := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "edge via") && strings.Contains(w, "not convex") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected a warning naming the obstacle and explaining the non-convex fallback, got %v", res.Warnings)
+	}
+	if !res.Degraded {
+		t.Fatal("a non-convex boundary-straddling skip is a real degraded outcome")
 	}
 }
 
@@ -138,11 +223,16 @@ func TestFillThermalObstacleProducesSpokeFragments(t *testing.T) {
 	}
 }
 
-// TestFillThermalOnRectFallsBackWithWarning checks the other disclosed
-// gap: thermal relief requested on a non-circular/oval obstacle degrades
-// to a plain clearance ring (still correct, just without spokes) with a
-// warning, rather than failing outright.
-func TestFillThermalOnRectFallsBackWithWarning(t *testing.T) {
+// TestFillThermalOnRectFallsBackToSolidConnect checks the other disclosed
+// gap, and the fix for it: thermal relief requested on a non-circular/oval
+// obstacle (real rect/round-rect spokes aren't modeled) now solid-connects
+// -- zero exclusion holes, the pad's own footprint merges into the pour --
+// rather than the old, dangerous fallback (a spoke-less clearance ring,
+// which fully isolated the pad from the pour it was supposed to connect
+// to). A warning still names the obstacle and shape, since real thermal
+// spokes remain unimplemented for this shape -- that's a disclosed
+// precision gap, not a silent one.
+func TestFillThermalOnRectFallsBackToSolidConnect(t *testing.T) {
 	res, err := Fill(Input{
 		Outline: rectOutline(0, 0, 20, 20),
 		Obstacles: []Obstacle{{
@@ -154,11 +244,14 @@ func TestFillThermalOnRectFallsBackWithWarning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fill: %v", err)
 	}
-	if len(res.Regions[0].Holes) != 1 {
-		t.Fatalf("Holes = %d, want 1 (spoke-less fallback)", len(res.Regions[0].Holes))
+	if len(res.Regions[0].Holes) != 0 {
+		t.Fatalf("Holes = %d, want 0 (solid-connect fallback: pad merges into the pour, no exclusion at all)", len(res.Regions[0].Holes))
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "rect pad") {
-		t.Fatalf("expected a fallback warning naming the obstacle, got %v", res.Warnings)
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "rect pad") || !strings.Contains(res.Warnings[0], "solid-connected") {
+		t.Fatalf("expected a fallback warning naming the obstacle and mentioning solid-connect, got %v", res.Warnings)
+	}
+	if !res.Degraded {
+		t.Fatal("a shape thermal relief can't model is a real degraded outcome")
 	}
 }
 

@@ -188,6 +188,96 @@ func TestExpandZeroOrNegativeIsNoOp(t *testing.T) {
 	}
 }
 
+func TestIsConvex(t *testing.T) {
+	sq := squareRing()
+	if !sq.IsConvex() {
+		t.Fatal("square should be convex")
+	}
+	if !sq.CW().IsConvex() {
+		t.Fatal("winding direction shouldn't affect convexity")
+	}
+	circle := CircleRing(Point{0, 0}, 5, 32)
+	if !circle.IsConvex() {
+		t.Fatal("regular polygon approximation of a circle should be convex")
+	}
+	// L-shape: a genuinely non-convex polygon (a reflex vertex).
+	lShape := Ring{{0, 0}, {10, 0}, {10, 5}, {5, 5}, {5, 10}, {0, 10}}
+	if lShape.IsConvex() {
+		t.Fatal("L-shape should not be convex")
+	}
+	// Degenerate: fewer than 3 points.
+	if (Ring{{0, 0}, {1, 1}}).IsConvex() {
+		t.Fatal("a 2-point ring should not be reported convex")
+	}
+	// A single wedge from ThermalReliefHoles -- verified non-convex (its
+	// inner arc curves toward the excluded interior; see IsConvex's own
+	// doc comment and this package's doc.go for the full reasoning).
+	holes, err := ThermalReliefHoles(Point{0, 0}, 1, 1, 0.3, 4, 45, 32)
+	if err != nil {
+		t.Fatalf("ThermalReliefHoles: %v", err)
+	}
+	if len(holes) < 2 {
+		t.Fatal("expected the pad disc plus at least one spoke-gap wedge")
+	}
+	padDisc := holes[0]
+	if !padDisc.IsConvex() {
+		t.Fatal("the pad's own footprint disc should be convex (it's a plain circle)")
+	}
+	wedge := holes[1]
+	if wedge.IsConvex() {
+		t.Fatalf("a thermal spoke-gap wedge should NOT be convex (its inner arc curves the wrong way), got convex: %v", wedge)
+	}
+}
+
+func TestClipConvexHoleHalfOutsideOutline(t *testing.T) {
+	// Outline: 0,0 to 10,10. Clip (hole): 5,5 to 15,15 -- half in, half out.
+	outline := squareRing()
+	hole := Ring{{5, 5}, {15, 5}, {15, 15}, {5, 15}}
+	clipped := ClipConvex(outline, hole)
+	// Exact overlap is the square 5,5 to 10,10 -- area 25.
+	wantArea := 25.0
+	if got := clipped.AbsArea(); math.Abs(got-wantArea) > 1e-9 {
+		t.Fatalf("ClipConvex area = %v, want %v", got, wantArea)
+	}
+}
+
+func TestClipConvexCirclePartiallyOverlapping(t *testing.T) {
+	outline := squareRing() // 0,0 - 10,10
+	circle := CircleRing(Point{0, 5}, 3, 128)
+	clipped := ClipConvex(outline, circle)
+	got := clipped.AbsArea()
+	fullArea := circle.AbsArea()
+	// Circle centered exactly on the left edge: exactly half should
+	// overlap the outline (x >= 0 half of the circle).
+	wantArea := fullArea / 2
+	tol := fullArea * 0.02
+	if math.Abs(got-wantArea) > tol {
+		t.Fatalf("ClipConvex(circle straddling edge) area = %v, want ~%v (half of %v)", got, wantArea, fullArea)
+	}
+}
+
+func TestClipConvexFullyOutsideIsEmpty(t *testing.T) {
+	outline := squareRing() // 0,0 - 10,10
+	outside := Ring{{100, 100}, {110, 100}, {110, 110}, {100, 110}}
+	clipped := ClipConvex(outline, outside)
+	if clipped.AbsArea() > epsilon {
+		t.Fatalf("ClipConvex(fully outside) area = %v, want ~0", clipped.AbsArea())
+	}
+}
+
+func TestClipConvexFullyInsideReturnsHoleUnchanged(t *testing.T) {
+	outline := squareRing() // 0,0 - 10,10
+	inner := Ring{{2, 2}, {8, 2}, {8, 8}, {2, 8}}
+	if !outline.ContainsRing(inner) {
+		t.Fatal("test fixture sanity: inner should be fully contained (cross-check against ContainsRing)")
+	}
+	clipped := ClipConvex(outline, inner)
+	wantArea := inner.AbsArea()
+	if got := clipped.AbsArea(); math.Abs(got-wantArea) > 1e-9 {
+		t.Fatalf("ClipConvex(fully inside) area = %v, want %v (the hole unchanged)", got, wantArea)
+	}
+}
+
 func TestDistToSegment(t *testing.T) {
 	a, b := Point{0, 0}, Point{10, 0}
 	if got := distToSegment(Point{5, 3}, a, b); math.Abs(got-3) > 1e-9 {
