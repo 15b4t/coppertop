@@ -169,7 +169,21 @@ func Fill(in Input) (Result, error) {
 	outer := in.Outline.CCW()
 	arcSeg := in.ArcSegments
 	if arcSeg <= 0 {
-		arcSeg = 16
+		// 32 (was 16 before ISS-02 Fix 5's real-DRC investigation): a
+		// boundary-clipped convex hole's clip-line endpoints land exactly
+		// on the outline edge (fill.go's own boundary-clip branch, Fix 1)
+		// and everything else is a tessellated arc -- at 16 segments/circle,
+		// a real kicad-cli DRC run against a via positioned at exactly the
+		// theoretical minimum clearance measured ~0.0014mm LESS than the
+		// intended offset (a real, verified chord-sagitta shortfall, not
+		// tessellation in the abstract: create_zone_drc_test.go's
+		// TestCreateZoneOverBoundaryStraddlingObstaclePassesRealDRC
+		// reproduced this directly). 32 segments/circle cuts that sagitta
+		// error roughly 4x, closing it in that exact real-DRC test, for a
+		// cheap doubling of vertex count on what's usually a small circle
+		// (a via or pad) -- not the zone outline itself, which this
+		// function never re-tessellates.
+		arcSeg = 32
 	}
 
 	var holes []Ring
