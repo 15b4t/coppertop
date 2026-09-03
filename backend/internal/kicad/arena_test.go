@@ -2,6 +2,7 @@ package kicad
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"runtime"
@@ -98,6 +99,105 @@ func TestCorpusMemoryFootprint(t *testing.T) {
 			}
 			runtime.KeepAlive(doc)
 		})
+	}
+}
+
+// TestInternLRUDedupsRepeatedStrings is the direct, white-box proof for
+// intern's dedup cache (see Document.internCache, this file's package):
+// interning the same small set of distinct strings many times -- the real
+// shape of a user repeatedly moving the same handful of footprints among
+// the same handful of coordinates -- must not grow the pool once every
+// distinct value has already been seen. Contrasted against genuinely
+// distinct values, which must each still get their own entry: the cache
+// dedups repeats, it does not silently drop or merge unrelated content.
+func TestInternLRUDedupsRepeatedStrings(t *testing.T) {
+	d := NewDocument()
+
+	const distinctValues = 4
+	const repeats = 5000
+	values := make([]string, distinctValues)
+	for i := range values {
+		values[i] = fmt.Sprintf("%d.5", i)
+	}
+
+	for i := 0; i < repeats; i++ {
+		d.intern(values[i%distinctValues])
+	}
+	if got := len(d.pool); got != distinctValues {
+		t.Fatalf("pool has %d entries after %d repeats of only %d distinct strings, want exactly %d (bounded, not linear in interning count)",
+			got, repeats, distinctValues, distinctValues)
+	}
+
+	// Every offset for a given string must still resolve back to that
+	// exact string -- a dedup cache that returned the wrong offset would
+	// silently corrupt unrelated node text.
+	seen := map[string]uint32{}
+	for i := 0; i < repeats; i++ {
+		s := values[i%distinctValues]
+		start, end := d.intern(s)
+		if prev, ok := seen[s]; ok && prev != start {
+			t.Fatalf("intern(%q) returned offset %d, want the same offset %d it returned before", s, start, prev)
+		}
+		seen[s] = start
+		if got := d.text(start, end); got != s {
+			t.Fatalf("d.text(intern(%q)) = %q", s, got)
+		}
+	}
+
+	d2 := NewDocument()
+	for i := 0; i < repeats; i++ {
+		d2.intern(fmt.Sprintf("%d.999", i))
+	}
+	if got := len(d2.pool); got != repeats {
+		t.Fatalf("pool has %d entries after %d genuinely distinct interns, want %d (every distinct value must still get its own entry)",
+			got, repeats, repeats)
+	}
+}
+
+// TestInternLRUBoundsRepeatedMoveGrowth exercises the same cache through a
+// realistic mutation path (kicad.SetPosition against a real footprint on a
+// real corpus board, not intern() called directly): dragging the same
+// footprint back and forth between the same two coordinate pairs many
+// times must not grow the pool by one entry per drag.
+func TestInternLRUBoundsRepeatedMoveGrowth(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/boards/medium.kicad_pcb")
+	if err != nil {
+		t.Skipf("corpus board not available: %v", err)
+	}
+	doc, err := Parse(context.Background(), string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := doc.Root()
+	var footprint Node
+	for c := range root.ChildrenFrom(1) {
+		if c.Head() == "footprint" {
+			footprint = c
+			break
+		}
+	}
+	if footprint.IsNil() {
+		t.Fatal("board has no footprint")
+	}
+
+	poolBefore := len(doc.pool)
+	const cycles = 5000
+	for i := 0; i < cycles; i++ {
+		x, y := 10.0, 20.0
+		if i%2 == 1 {
+			x, y = 30.0, 40.0
+		}
+		if _, _, err := SetPosition(footprint, x, y); err != nil {
+			t.Fatalf("SetPosition cycle %d: %v", i, err)
+		}
+	}
+	poolGrowth := len(doc.pool) - poolBefore
+
+	t.Logf("medium.kicad_pcb: pool grew by %d entries after %d repeated moves between 2 coordinate pairs (pool before=%d, after=%d)",
+		poolGrowth, cycles, poolBefore, len(doc.pool))
+	if poolGrowth > internLRUSize {
+		t.Fatalf("pool grew by %d entries after %d repeated moves between only 2 coordinate pairs, want <= %d (internLRUSize) -- growth looks linear in mutation count, not bounded",
+			poolGrowth, cycles, internLRUSize)
 	}
 }
 

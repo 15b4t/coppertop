@@ -91,6 +91,11 @@ type Document struct {
 	pool   []string // interned text not present in src, append-only
 	nodes  []nodeRec
 
+	// internCache is a small, recent-window dedup cache in front of pool:
+	// see its type doc comment and intern's below for why it exists and
+	// what it deliberately does not try to be.
+	internCache internLRU
+
 	root                 int32
 	trailStart, trailEnd uint32 // bytes after the root's ")", e.g. a final newline
 }
@@ -140,12 +145,25 @@ func (d *Document) text(start, end uint32) string {
 // empty span, which is also what a zero-length span at the very end of src
 // encodes to. Without the +1, the first interned string would be
 // indistinguishable from it.
+//
+// Checks internCache first: a repeated coordinate/angle string (the same
+// footprint dragged back to the same spot, the same angle re-applied) would
+// otherwise get a brand-new pool entry -- and therefore new resident bytes
+// -- every single time, even though the pool never reclaims anything (see
+// this file's own header comment and Session.Compact for the periodic fix
+// to that). A cache hit reuses the ORIGINAL offset for that string rather
+// than computing a fresh one, so every node whose text is s, however many
+// times s has been interned, shares one pool entry.
 func (d *Document) intern(s string) (start, end uint32) {
 	if s == "" {
 		return d.srcLen, d.srcLen
 	}
+	if off, ok := d.internCache.get(s); ok {
+		return off, off
+	}
 	d.pool = append(d.pool, s)
 	off := d.srcLen + uint32(len(d.pool))
+	d.internCache.add(s, off)
 	return off, off
 }
 
@@ -234,4 +252,55 @@ func (d *Document) SetRoot(n Node) error {
 	}
 	d.root = n.i
 	return nil
+}
+
+// internLRUSize bounds internLRU's dedup window: the number of most
+// recently interned distinct strings intern() will recognize and reuse
+// rather than re-appending to pool.
+//
+// Deliberately small and recency-scoped, not a general dedup table: a real
+// editing session's repeats are a handful of coordinates/angles for
+// whichever few footprints the user is actively nudging, not thousands of
+// distinct values needing a large table to catch. A general table would
+// have to grow with the pool itself to stay useful as a session goes on,
+// which defeats the purpose -- the periodic fix for the pool's own
+// unbounded growth is Session.Compact (internal/session/compact.go), not
+// a bigger cache here. 64 comfortably covers "the last several distinct
+// values touched" at a fixed, negligible cost (a 64-entry map plus a
+// same-size slice) regardless of document size.
+const internLRUSize = 64
+
+// internLRU is intern's fixed-capacity, evict-oldest lookup cache from an
+// already-interned string to the pool offset it was given. See
+// internLRUSize's comment for why this window is intentionally small.
+// Zero value is ready to use.
+type internLRU struct {
+	index map[string]uint32 // interned string -> offset (== start == end; see intern)
+	order []string          // insertion order, oldest first, for eviction
+}
+
+// get reports the offset s was last interned at, if s is still within the
+// cache's recent window.
+func (c *internLRU) get(s string) (off uint32, ok bool) {
+	if c.index == nil {
+		return 0, false
+	}
+	off, ok = c.index[s]
+	return off, ok
+}
+
+// add records that s was interned at off, evicting the oldest entry first
+// if the cache is already at internLRUSize. Callers must not add the same
+// s twice without an intervening get miss for it (intern's own call
+// pattern never does).
+func (c *internLRU) add(s string, off uint32) {
+	if c.index == nil {
+		c.index = make(map[string]uint32, internLRUSize)
+	}
+	if len(c.order) >= internLRUSize {
+		delete(c.index, c.order[0])
+		c.order = c.order[1:]
+	}
+	c.index[s] = off
+	c.order = append(c.order, s)
 }
