@@ -115,7 +115,8 @@ func (s *Session) CreateGraphic(identity string, p CreateGraphicParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style)
+	shape := kicad.DetectNodeShape(s.Doc.Root())
+	node := s.Doc.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 
@@ -148,7 +149,8 @@ func (s *Session) CreateText(identity string, p CreateTextParams) error {
 	defer s.mu.Unlock()
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
-	node := s.Doc.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style)
+	shape := kicad.DetectNodeShape(s.Doc.Root())
+	node := s.Doc.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
 

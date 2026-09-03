@@ -285,13 +285,14 @@ func (s *Session) insertZoneNodeLocked(identity string, p CreateZoneParams, resu
 	}
 
 	style := kicad.DetectIdentityStyle(s.Doc.Root())
+	shape := kicad.DetectNodeShape(s.Doc.Root())
 	kOutline := make([]kicad.ZonePoint, len(p.Outline))
 	for i, pt := range p.Outline {
 		kOutline[i] = kicad.ZonePoint{X: pt.X, Y: pt.Y}
 	}
 	node := s.Doc.NewZone(p.Net, p.NetName, p.Layer, identity, style, p.HatchEdge, p.Priority,
 		p.ConnectPadsSolid, p.Clearance, p.MinThickness, p.ThermalGap, p.ThermalBridgeWidth,
-		kOutline, filledRings, s.NetTable.Synthesized())
+		kOutline, filledRings, s.NetTable.Synthesized(), shape)
 
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node

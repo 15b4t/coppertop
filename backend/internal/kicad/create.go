@@ -131,12 +131,42 @@ func (d *Document) NewIdentityNode(style IdentityStyle, identity string) Node {
 // (backend/testdata/boards/SOURCES.md, medium.kicad_pcb): angle is omitted
 // entirely when 0 rather than written as "(at X Y 0)", matching the real
 // corpus's own convention (most footprints there carry a bare 2-argument
-// (at X Y) when unrotated).
+// (at X Y) when unrotated). Verified this convention still holds for a
+// real 8.0+ footprint's own top-level (at ...) too (not just pre-8.0):
+// bitaxeGamma.kicad_pcb line 254, "(at 108.91 81.12)", omits a zero angle
+// exactly like medium.kicad_pcb's footprints do -- unlike gr_text's own
+// (at ...), see newAtNodeField's alwaysIncludeAngle parameter.
 func (d *Document) NewAtNode(x, y, angle float64) Node {
-	if angle == 0 {
-		return d.xyPair("at", x, y)
+	return d.newAtNodeField(" ", x, y, angle, false)
+}
+
+// newAtNodeField is NewAtNode with the resulting node's own Leading taken
+// as a parameter -- see xyPairField's doc comment for why this split
+// exists. NewText's version-aware shape needs this (its own (at ...)
+// child's leading depends on the target document's detected NodeShape,
+// unlike a footprint's, which stays hardcoded " ").
+//
+// alwaysIncludeAngle overrides the default "omit angle when 0" behavior:
+// a real, node-kind-AND-version-specific fact, not a blanket 8.0+ rule --
+// verified a real 8.0+ footprint's own (at ...) still omits a zero angle
+// (bitaxeGamma.kicad_pcb line 254, "(at 108.91 81.12)"), while that SAME
+// file's gr_text nodes never omit it (verified across all zero-angle
+// gr_text (at ...) nodes in small.kicad_pcb (6), bitaxeGamma.kicad_pcb
+// (5), and small_v10.kicad_pcb (6): all 17 write "(at X Y 0)" explicitly,
+// none omitted) -- and a real footprint's own
+// nested (property "Reference" ... (at -0.03 -1.64 0) ...) sub-field
+// ALSO always writes it explicitly (bitaxeGamma.kicad_pcb line 258),
+// matching gr_text's convention rather than the parent footprint's own.
+// Every real pre-8.0 zero-angle gr_text checked (160 of them, across
+// medium/cynthion/gb_cart256k/olimex_rvpc/openctd/virgo.kicad_pcb) omits
+// the angle instead, matching the pre-8.0 default. So NewText passes
+// shape.Multiline here; NewAtNode (footprint placement, unaffected by
+// this fact) always passes false.
+func (d *Document) newAtNodeField(leading string, x, y, angle float64, alwaysIncludeAngle bool) Node {
+	if angle == 0 && !alwaysIncludeAngle {
+		return d.xyPairField(leading, "at", x, y)
 	}
-	return d.List(" ",
+	return d.List(leading,
 		d.Atom("", "at"),
 		d.Atom(" ", formatNumber(x)),
 		d.Atom(" ", formatNumber(y)),
@@ -175,24 +205,21 @@ func (d *Document) singleValue(head, value string) Node {
 	return d.fieldList(" ", head, value)
 }
 
-// netFieldLeading is netField with the resulting list's own Leading taken
-// as a parameter -- see xyPairField's doc comment for why this split
-// exists.
+// netFieldLeading builds the (net ...) child for a newly created segment/
+// via/zone, matching whichever convention this document's own real
+// content already uses: KiCad's pre-v10 numeric (net N), unchanged from
+// before this existed, or v10's name-only (net "NAME") (see NetField's
+// doc comment) -- namedNets is NetTable.Synthesized(), decided once per
+// document at session load, never guessed per call. The resulting list's
+// own Leading is taken as a parameter -- see xyPairField's doc comment
+// for why this split exists (every caller now needs a version-aware
+// leading, so the hardcoded-" " variant this used to wrap was removed as
+// dead code rather than kept alongside it).
 func (d *Document) netFieldLeading(leading string, net int, netName string, namedNets bool) Node {
 	if namedNets {
 		return d.fieldList(leading, "net", QuoteString(netName))
 	}
 	return d.fieldList(leading, "net", strconv.Itoa(net))
-}
-
-// netField builds the (net ...) child for a newly created segment/via/zone,
-// matching whichever convention this document's own real content already
-// uses: KiCad's pre-v10 numeric (net N), unchanged from before this
-// existed, or v10's name-only (net "NAME") (see NetField's doc comment) --
-// namedNets is NetTable.Synthesized(), decided once per document at
-// session load, never guessed per call.
-func (d *Document) netField(net int, netName string, namedNets bool) Node {
-	return d.netFieldLeading(" ", net, netName, namedNets)
 }
 
 // layersPairField builds a (layers "L1" "L2") child list, as used by via
@@ -208,26 +235,45 @@ func (d *Document) layersPairField(leading, layer1, layer2 string) Node {
 	)
 }
 
-// flatShapeKinds are the top-level kinds DetectNodeShape inspects: via and
-// segment only. Every other fullyIndexedTopLevelKinds member
-// (footprint/zone/gr_line/gr_text) has real, verified internal structure
-// that does NOT follow a simple single-line/one-field-per-line split --
-// e.g. medium.kicad_pcb's own real gr_line breaks onto a second line right
-// after "(end X Y)" even though it belongs to the pre-8.0/"single-line"
-// family via/segment/via use, because it has a nested compound child
-// (stroke) that via/segment's own fields don't. Extending version-aware
-// shape to those kinds needs its own, separately-verified corpus pass
-// (flagged in the Track 4 checklist, not guessed here) -- see NodeShape's
-// doc comment.
-var flatShapeKinds = map[string]bool{"via": true, "segment": true}
+// flatShapeKinds are the top-level kinds DetectNodeShape's own detection
+// loop inspects to decide Multiline: via, segment, gr_line, and zone --
+// gr_text is deliberately excluded (see below). This used to be via/
+// segment only, on the theory that footprint/zone/gr_line/gr_text all have
+// "real, verified internal structure that does NOT follow a simple
+// single-line/one-field-per-line split" (this comment's own prior text,
+// citing medium.kicad_pcb's gr_line wrapping onto a second line right
+// after "(end X Y)" even in the pre-8.0/"single-line" family). That's true
+// of gr_line and zone's *nested* compound children (gr_line's stroke;
+// zone's connect_pads/fill/polygon/filled_polygon) -- NewGraphic/NewZone
+// now handle that with their own "forced" sub-shape, see their doc
+// comments -- but it is NOT true of each kind's *own* first real field
+// (ChildAt(1)): gr_line's (start ...) and zone's (net ...) both flip from
+// single-space-attached to newline-attached in exact lockstep with real
+// via/segment nodes in the same document, verified across the full corpus
+// (medium.kicad_pcb/cynthion/gb_cart256k/olimex_rvpc/openctd/rgb_cbi/virgo,
+// all pre-8.0; bitaxeGamma/small.kicad_pcb/small_v10.kicad_pcb, all 8.0+) --
+// see node_shape_test.go's per-kind corpus sweep. Widening this map makes
+// DetectNodeShape's single document-wide sniff more robust (a document
+// with zones/outlines but no via/segment yet still detects correctly)
+// without changing its detected value for any existing corpus board.
+// gr_text stays excluded: its ChildAt(1) is the inline quoted text atom,
+// which stays single-space-attached in EVERY real gr_text checked
+// regardless of document family (verified: bitaxeGamma's own
+// `(gr_text "BAP"` keeps the text inline exactly like medium.kicad_pcb's
+// `(gr_text "CFG"`, only the *next* field's leading differs) -- sniffing
+// gr_text via this same ChildAt(1) check would always read Multiline as
+// false, an actively wrong signal for an 8.0+ document.
+var flatShapeKinds = map[string]bool{"via": true, "segment": true, "gr_line": true, "zone": true}
 
-// NodeShape describes whether a newly created via/segment should render as
-// a single space-separated line (KiCad's pre-8.0 convention) or one field
+// NodeShape describes whether a newly created node should render as a
+// single space-separated line (KiCad's pre-8.0 convention) or one field
 // per line (KiCad 8.0+), and the document's own real per-depth
 // indentation unit either way -- detected from real content
 // (DetectNodeShape), never assumed, mirroring DetectIdentityStyle's own
-// discipline. Deliberately scoped to via/segment only -- see
-// flatShapeKinds.
+// discipline. Originally scoped to via/segment only; NewGraphic/NewText/
+// NewZone now consume it too (each documenting its own kind's real
+// deviations from the plain binary split -- see their doc comments and
+// flatShapeKinds').
 type NodeShape struct {
 	Multiline bool
 	Unit      string
@@ -275,11 +321,14 @@ func detectDepthUnit(root Node) string {
 	return strings.TrimPrefix(last.Leading(), "\n")
 }
 
-// DetectNodeShape inspects one real via or segment node (flatShapeKinds)
-// to determine which of the two real shapes this document's own content
-// uses. Falls back to the single-line convention only if the document has
-// no via or segment at all to check -- an edge case (a brand-new/empty
-// board, or one with neither object type yet), not the common path.
+// DetectNodeShape inspects one real via, segment, gr_line, or zone node
+// (flatShapeKinds) to determine which of the two real shapes this
+// document's own content uses -- see flatShapeKinds' doc comment for why
+// those four kinds (and not gr_text) are safe to sniff interchangeably.
+// Falls back to the single-line convention only if the document has none
+// of those four kinds at all to check -- an edge case (a brand-new/empty
+// board, or one with none of those object types yet), not the common
+// path.
 func DetectNodeShape(root Node) NodeShape {
 	unit := detectDepthUnit(root)
 	for c := range root.Children() {
@@ -371,54 +420,116 @@ func QuoteString(s string) string {
 }
 
 // NewGraphic constructs a new (gr_line ...) board-level graphic node,
-// matching the real, verified shape (backend/testdata/boards/
-// medium.kicad_pcb): "(gr_line (start X Y) (end X Y) (stroke (width W)
-// (type solid)) (layer L) (tstamp|uuid ID))". Board outline editing
-// (Edge.Cuts) uses this same constructor -- an outline segment is just a
-// gr_line on that layer, the same real file-format fact this project's own
-// architecture doc already establishes for the read path (architecture
-// §6.3). Curved outlines (gr_arc) are a disclosed, not-yet-built gap here.
-func (d *Document) NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle) Node {
-	stroke := d.List(" ",
+// version-aware like NewSegment/NewVia: pre-8.0, "(gr_line (start X Y)
+// (end X Y)\n<unit*2>(stroke (width W) (type solid)) (layer L)
+// (tstamp|uuid ID))" -- verified against SEVEN independent pre-8.0 corpus
+// boards (medium/cynthion/gb_cart256k/olimex_rvpc/openctd/virgo.kicad_pcb,
+// plus rgb_cbi.kicad_pcb's own gr_line -- all five wrap onto a second line
+// starting at "(stroke ...)" immediately after "(end X Y)", identically);
+// 8.0+, fully one field per line including stroke's own children
+// (verified against bitaxeGamma.kicad_pcb's real gr_line nodes, e.g.
+// lines 31646-31655). shape comes from DetectNodeShape. Unlike via/
+// segment, gr_line's own (stroke ...) child is ALWAYS attached on its own
+// line at depth 2 -- true in BOTH real conventions, not just the 8.0+ one
+// -- so its leading is computed from a forced-Multiline copy of shape
+// rather than shape.fieldLeading directly; only stroke's own internal
+// content (width/type) and its own closing paren follow shape's real
+// Multiline bit, which is where the two conventions actually diverge.
+// Board outline editing (Edge.Cuts) uses this same constructor -- an
+// outline segment is just a gr_line on that layer, the same real file-
+// format fact this project's own architecture doc already establishes for
+// the read path (architecture §6.3). Curved outlines (gr_arc) are a
+// disclosed, not-yet-built gap here.
+func (d *Document) NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle, shape NodeShape) Node {
+	fieldLead := shape.fieldLeading(2)
+	innerLead := shape.fieldLeading(3)
+	forced := NodeShape{Multiline: true, Unit: shape.Unit}
+	strokeLead := forced.fieldLeading(2)
+
+	stroke := d.List(strokeLead,
 		d.Atom("", "stroke"),
-		d.singleValue("width", formatNumber(width)),
-		d.List(" ", d.Atom("", "type"), d.Atom(" ", "solid")),
+		d.fieldList(innerLead, "width", formatNumber(width)),
+		d.List(innerLead, d.Atom("", "type"), d.Atom(" ", "solid")),
 	)
-	return d.List("",
+	stroke.SetTrailing(shape.closeLeading(2))
+
+	n := d.List("",
 		d.Atom("", "gr_line"),
-		d.xyPair("start", startX, startY),
-		d.xyPair("end", endX, endY),
+		d.xyPairField(fieldLead, "start", startX, startY),
+		d.xyPairField(fieldLead, "end", endX, endY),
 		stroke,
-		d.singleValue("layer", `"`+layer+`"`),
-		d.identityChild(style, identity),
+		d.fieldList(fieldLead, "layer", `"`+layer+`"`),
+		d.identityChildField(fieldLead, style, identity),
 	)
+	n.SetTrailing(shape.closeLeading(1))
+	return n
 }
 
-// NewText constructs a new (gr_text ...) board-level text node, matching
-// the real, verified shape (medium.kicad_pcb): "(gr_text "TEXT" (at X Y
-// [ANGLE]) (layer L) (tstamp|uuid ID) (effects (font (size H H) (thickness
-// T))))". text is escaped via QuoteString.
-func (d *Document) NewText(text string, x, y, angle float64, layer string, height, thickness float64, identity string, style IdentityStyle) Node {
-	effects := d.List(" ",
-		d.Atom("", "effects"),
-		d.List(" ",
-			d.Atom("", "font"),
-			d.List(" ",
-				d.Atom("", "size"),
-				d.Atom(" ", formatNumber(height)),
-				d.Atom(" ", formatNumber(height)),
-			),
-			d.singleValue("thickness", formatNumber(thickness)),
+// NewText constructs a new (gr_text ...) board-level text node, version-
+// aware like NewGraphic: pre-8.0, "(gr_text "TEXT" (at X Y [ANGLE])
+// (layer L) (tstamp|uuid ID)\n<unit*2>(effects (font (size H H)
+// (thickness T))))\n<unit*1>)" -- verified against SIX independent
+// pre-8.0 corpus boards (cynthion/gb_cart256k/medium/olimex_rvpc/openctd/
+// virgo.kicad_pcb: every one wraps (effects ...) onto its own second line
+// at depth 2 -- the SAME forced depth gr_line's stroke uses, one deeper
+// than gr_text's own depth-1 attach to root -- and closes its own final
+// paren on a third line back at depth 1, matching gr_text's own opening);
+// 8.0+, fully one field per line, with (effects ...) landing at that same
+// depth 2 (now simply the natural fieldLeading(2), since Multiline is
+// true) alongside (at .../(layer .../(uuid ..., and recursing into
+// (font ...) and (size ...) each on their own line too (verified against
+// bitaxeGamma.kicad_pcb, e.g. lines 31762-31773) -- so effects's own
+// attach point is a single forced-depth-2 leading in BOTH conventions,
+// the same "forced" pattern as gr_line's stroke, not actually asymmetric
+// between the two conventions as an earlier draft of this comment
+// (wrongly) claimed. The quoted text atom itself stays inline with a
+// plain " " leading in BOTH conventions (also verified against
+// bitaxeGamma: `(gr_text "BAP"` keeps the text on the (gr_text line,
+// only what follows moves) -- this is why gr_text is excluded from
+// DetectNodeShape's own sniff set, see flatShapeKinds.
+//
+// angle also gets a real, gr_text-specific override of NewAtNode's
+// default "omit when 0" rule: EVERY real 8.0+ gr_text (at ...) node with
+// a zero angle across small.kicad_pcb/bitaxeGamma.kicad_pcb/
+// small_v10.kicad_pcb (17 of them) writes it explicitly as "(at X Y 0)",
+// never omitted -- unlike a footprint's own (at ...), which still omits
+// it even in an 8.0+ file (bitaxeGamma.kicad_pcb line 254). Every real
+// pre-8.0 gr_text checked (160 zero-angle nodes across six boards) omits
+// it, matching NewAtNode's existing default -- see newAtNodeField's
+// alwaysIncludeAngle parameter for the full citation.
+//
+// text is escaped via QuoteString.
+func (d *Document) NewText(text string, x, y, angle float64, layer string, height, thickness float64, identity string, style IdentityStyle, shape NodeShape) Node {
+	fieldLead := shape.fieldLeading(2)
+	innerLead := shape.fieldLeading(3)
+	sizeLead := shape.fieldLeading(4)
+	forced := NodeShape{Multiline: true, Unit: shape.Unit}
+	effectsLead := forced.fieldLeading(2)
+
+	font := d.List(innerLead,
+		d.Atom("", "font"),
+		d.List(sizeLead,
+			d.Atom("", "size"),
+			d.Atom(" ", formatNumber(height)),
+			d.Atom(" ", formatNumber(height)),
 		),
+		d.fieldList(sizeLead, "thickness", formatNumber(thickness)),
 	)
-	return d.List("",
+	font.SetTrailing(shape.closeLeading(3))
+
+	effects := d.List(effectsLead, d.Atom("", "effects"), font)
+	effects.SetTrailing(shape.closeLeading(2))
+
+	n := d.List("",
 		d.Atom("", "gr_text"),
 		d.Atom(" ", QuoteString(text)),
-		d.NewAtNode(x, y, angle),
-		d.singleValue("layer", `"`+layer+`"`),
-		d.identityChild(style, identity),
+		d.newAtNodeField(fieldLead, x, y, angle, shape.Multiline),
+		d.fieldList(fieldLead, "layer", `"`+layer+`"`),
+		d.identityChildField(fieldLead, style, identity),
 		effects,
 	)
+	n.SetTrailing(forced.closeLeading(1))
+	return n
 }
 
 // ZonePoint is one (xy X Y) vertex of a zone outline or filled-polygon ring.
@@ -426,75 +537,125 @@ type ZonePoint struct{ X, Y float64 }
 
 // ptsNode builds a (pts (xy X Y) ...) child list, the real shape both
 // (polygon ...) and (filled_polygon ...) use for their point list
-// (backend/testdata/boards/medium.kicad_pcb).
-func (d *Document) ptsNode(points []ZonePoint) Node {
-	pts := d.List("\n      ", d.Atom("", "pts"))
+// (backend/testdata/boards/medium.kicad_pcb: depth 3 relative to zone,
+// one (xy X Y) per line at depth 4, matching NewZone's own "forced"
+// block-field convention -- pts is always structured this way regardless
+// of shape.Multiline, in both real conventions, so it takes a forced-
+// Multiline shape unconditionally rather than shape itself.
+//
+// OQ-1: real 8.0+ zones (verified: bitaxeGamma.kicad_pcb) do NOT put one
+// (xy X Y) per line -- they pack multiple points per line up to some real
+// KiCad line-width budget (mostly 4 points/line, occasionally 3, 5, or 6
+// depending on how many characters the coordinates take -- confirmed NOT
+// a fixed point count: 3408 lines carry exactly 4 points, but 586 carry 5
+// and 10 carry 6). The exact packing rule (column width? some other
+// metric?) was not independently pinned down against the corpus, so this
+// project deliberately does NOT replicate it -- newly created zones keep
+// one point per line in BOTH conventions. This is not a round-trip
+// concern (T-1 only covers files this project didn't create the pts list
+// for) and real KiCad reads one-point-per-line back correctly, but it is
+// a disclosed, deliberate gap versus a byte-for-byte KiCad-authored 8.0+
+// zone. Do not guess the packing rule; verify it independently first if
+// this ever needs closing.
+func (d *Document) ptsNode(shape NodeShape, points []ZonePoint) Node {
+	forced := NodeShape{Multiline: true, Unit: shape.Unit}
+	pts := d.List(forced.fieldLeading(3), d.Atom("", "pts"))
+	ptLead := forced.fieldLeading(4)
 	for _, pt := range points {
-		pts.AppendChild(d.List("\n        ",
-			d.Atom("", "xy"),
-			d.Atom(" ", formatNumber(pt.X)),
-			d.Atom(" ", formatNumber(pt.Y)),
-		))
+		pts.AppendChild(d.xyPairField(ptLead, "xy", pt.X, pt.Y))
 	}
-	pts.SetTrailing("\n      ")
+	pts.SetTrailing(forced.closeLeading(3))
 	return pts
 }
 
-// NewZone constructs a new (zone ...) node matching the real, verified
-// shape (backend/testdata/boards/medium.kicad_pcb): "(zone (net N)
-// (net_name "NAME") (layer "L") (tstamp|uuid ID) (hatch edge H) (priority P)
-// (connect_pads MODE (clearance C)) (min_thickness T)
-// (filled_areas_thickness no) (fill yes (thermal_gap G)
-// (thermal_bridge_width W)) (polygon (pts ...)) (filled_polygon (layer "L")
-// (pts ...))*)". connectPadsSolid selects "yes" vs. thermal-relief-default
-// (omitted mode atom) for connect_pads, matching the two real forms this
-// project's corpus contains. filledRings is zero or more already-stitched
-// (keyhole, single-ring) fill regions -- see internal/session's zone
-// wiring for how a zonefill.Result's outer+holes regions become these.
-// namedNets selects the (net ...) shape: pre-v10's separate (net N) +
-// (net_name "NAME") sibling pair (unchanged from before this existed), or
-// v10's single collapsed (net "NAME") (verified 2026-08-31 -- v10 drops
-// zone's separate net_name field too, not just the numeric code; see
-// NetField's doc comment).
-func (d *Document) NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint, namedNets bool) Node {
-	connectMode := d.List("\n    ", d.Atom("", "connect_pads"))
+// NewZone constructs a new (zone ...) node, version-aware like NewGraphic/
+// NewText: pre-8.0, "(zone (net N) (net_name "NAME") (layer "L")
+// (tstamp|uuid ID) (hatch edge H)\n<unit*2>(priority P)\n<unit*2>
+// (connect_pads MODE (clearance C))\n<unit*2>(min_thickness T)
+// (filled_areas_thickness no)\n<unit*2>(fill yes (thermal_gap G)
+// (thermal_bridge_width W))\n<unit*2>(polygon (pts ...))\n<unit*2>
+// (filled_polygon (layer "L") (pts ...))*\n<unit*1>)" -- verified against
+// backend/testdata/boards/medium.kicad_pcb (lines 18304-18364) and
+// gb_cart256k.kicad_pcb (lines 2599-2609, a connectPadsSolid=false
+// example); 8.0+, the same field ordering but net/net_name/layer/
+// identity/hatch/filled_areas_thickness ALSO break onto their own line,
+// and connect_pads/fill's own children (clearance/thermal_gap/
+// thermal_bridge_width) recurse onto their own line too -- verified
+// against bitaxeGamma.kicad_pcb (lines 40194-40224), small.kicad_pcb, and
+// small_v10.kicad_pcb's own real zones (all three 8.0+ boards agree).
+// Concretely: priority/connect_pads/min_thickness/fill/polygon/
+// filled_polygon are attached to zone on their OWN line in BOTH real
+// conventions (confirmed identically in all of medium/gb_cart256k
+// pre-8.0 and bitaxeGamma/small/small_v10 8.0+) -- that's why this
+// function threads a forced-Multiline sub-shape for those specifically,
+// the same "forced" pattern NewGraphic/NewText use, while net/net_name/
+// layer/identity/hatch/filled_areas_thickness (and connect_pads/fill's
+// own inner children) follow shape's real Multiline bit, which is where
+// the two conventions actually diverge. filled_polygon's own (layer ...)
+// child is ALSO forced (own line in both conventions, verified in the
+// same citations above) -- unlike zone's own top-level (layer ...),
+// which is conditional. See ptsNode's doc comment for polygon/
+// filled_polygon's own (pts ...) list, including OQ-1.
+//
+// connectPadsSolid selects "yes" vs. thermal-relief-default (omitted mode
+// atom) for connect_pads, matching the two real forms this project's
+// corpus contains (see gb_cart256k.kicad_pcb line 2600 for a
+// connectPadsSolid=false example). filledRings is zero or more already-
+// stitched (keyhole, single-ring) fill regions -- see internal/session's
+// zone wiring for how a zonefill.Result's outer+holes regions become
+// these. namedNets selects the (net ...) shape: pre-v10's separate
+// (net N) + (net_name "NAME") sibling pair (unchanged from before this
+// existed), or v10's single collapsed (net "NAME") (verified 2026-08-31 --
+// v10 drops zone's separate net_name field too, not just the numeric
+// code; see NetField's doc comment).
+func (d *Document) NewZone(net int, netName, layer string, identity string, style IdentityStyle, hatchEdge float64, priority int, connectPadsSolid bool, clearance, minThickness, thermalGap, thermalBridgeWidth float64, outline []ZonePoint, filledRings [][]ZonePoint, namedNets bool, shape NodeShape) Node {
+	topLead := shape.fieldLeading(2)
+	innerLead := shape.fieldLeading(3)
+	innerClose := shape.closeLeading(2)
+	forced := NodeShape{Multiline: true, Unit: shape.Unit}
+	blockLead := forced.fieldLeading(2)
+	blockClose := forced.closeLeading(2)
+
+	connectMode := d.List(blockLead, d.Atom("", "connect_pads"))
 	if connectPadsSolid {
 		connectMode.AppendChild(d.Atom(" ", "yes"))
 	}
-	connectMode.AppendChild(d.singleValue("clearance", formatNumber(clearance)))
+	connectMode.AppendChild(d.fieldList(innerLead, "clearance", formatNumber(clearance)))
+	connectMode.SetTrailing(innerClose)
 
-	fill := d.List("\n    ",
+	fill := d.List(blockLead,
 		d.Atom("", "fill"),
 		d.Atom(" ", "yes"),
-		d.singleValue("thermal_gap", formatNumber(thermalGap)),
-		d.singleValue("thermal_bridge_width", formatNumber(thermalBridgeWidth)),
+		d.fieldList(innerLead, "thermal_gap", formatNumber(thermalGap)),
+		d.fieldList(innerLead, "thermal_bridge_width", formatNumber(thermalBridgeWidth)),
 	)
+	fill.SetTrailing(innerClose)
 
-	polygon := d.List("\n    ", d.Atom("", "polygon"), d.ptsNode(outline))
-	polygon.SetTrailing("\n    ")
+	polygon := d.List(blockLead, d.Atom("", "polygon"), d.ptsNode(shape, outline))
+	polygon.SetTrailing(blockClose)
 
 	zoneChildren := []Node{
 		d.Atom("", "zone"),
 	}
 	if namedNets {
-		zoneChildren = append(zoneChildren, d.netField(net, netName, true))
+		zoneChildren = append(zoneChildren, d.netFieldLeading(topLead, net, netName, true))
 	} else {
 		zoneChildren = append(zoneChildren,
-			d.singleValue("net", strconv.Itoa(net)),
-			d.singleValue("net_name", `"`+netName+`"`),
+			d.fieldList(topLead, "net", strconv.Itoa(net)),
+			d.fieldList(topLead, "net_name", `"`+netName+`"`),
 		)
 	}
 	zoneChildren = append(zoneChildren,
-		d.singleValue("layer", `"`+layer+`"`),
-		d.identityChild(style, identity),
-		d.List(" ",
+		d.fieldList(topLead, "layer", `"`+layer+`"`),
+		d.identityChildField(topLead, style, identity),
+		d.List(topLead,
 			d.Atom("", "hatch"),
 			d.Atom(" ", "edge"),
 			d.Atom(" ", formatNumber(hatchEdge)),
 		),
-		d.List("\n    ", d.Atom("", "priority"), d.Atom(" ", strconv.Itoa(priority))),
+		d.List(blockLead, d.Atom("", "priority"), d.Atom(" ", strconv.Itoa(priority))),
 		connectMode,
-		d.List("\n    ", d.Atom("", "min_thickness"), d.Atom(" ", formatNumber(minThickness))),
+		d.List(blockLead, d.Atom("", "min_thickness"), d.Atom(" ", formatNumber(minThickness))),
 		// filled_areas_thickness is always "no" in every real zone this
 		// project's corpus contains (testdata/boards/medium.kicad_pcb and
 		// every other corpus board, verified: grep never finds "yes")
@@ -511,25 +672,31 @@ func (d *Document) NewZone(net int, netName, layer string, identity string, styl
 		// node present (create_zone_drc_test.go's own investigation notes,
 		// ISS-02 Fix 5) -- a real, silent clearance-verification gap for
 		// EVERY zone this project has ever created, not specific to any
-		// one obstacle shape. Sits on the same line as min_thickness (a
-		// single leading space, not its own "\n    " line), matching the
-		// corpus's own real pretty-printing exactly.
-		d.List(" ", d.Atom("", "filled_areas_thickness"), d.Atom(" ", "no")),
+		// one obstacle shape. Shares min_thickness's own line in the
+		// pre-8.0 shape (a single leading space, matching the corpus's
+		// own real pretty-printing exactly); gets its own line in 8.0+
+		// (verified against bitaxeGamma/small/small_v10, all three).
+		// OQ-2: real KiCad 10 (small_v10.kicad_pcb) omits this node
+		// entirely for a v10-native zone rather than emitting "no" -- not
+		// fixed here (a field-presence question, not this function's
+		// single-line-vs-multiline scope); flagged since namedNets==true
+		// is the same signal that would gate it.
+		d.List(topLead, d.Atom("", "filled_areas_thickness"), d.Atom(" ", "no")),
 		fill,
 		polygon,
 	)
 	zone := d.List("", zoneChildren...)
 
 	for _, ring := range filledRings {
-		fp := d.List("\n    ",
+		fp := d.List(blockLead,
 			d.Atom("", "filled_polygon"),
-			d.singleValue("layer", `"`+layer+`"`),
+			d.fieldList(forced.fieldLeading(3), "layer", `"`+layer+`"`),
 		)
-		fp.AppendChild(d.ptsNode(ring))
-		fp.SetTrailing("\n    ")
+		fp.AppendChild(d.ptsNode(shape, ring))
+		fp.SetTrailing(blockClose)
 		zone.AppendChild(fp)
 	}
-	zone.SetTrailing("\n  ")
+	zone.SetTrailing(forced.closeLeading(1))
 	return zone
 }
 

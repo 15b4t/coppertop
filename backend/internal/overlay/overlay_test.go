@@ -156,7 +156,7 @@ func TestCriterion1OrderIndependence(t *testing.T) {
 			}
 			buildText := func() kicad.Node {
 				d := kicad.NewDocument()
-				return d.NewText(quotedText, 1, 2, 0, "F.SilkS", 1, 0.15, textID, style)
+				return d.NewText(quotedText, 1, 2, 0, "F.SilkS", 1, 0.15, textID, style, shape)
 			}
 			// A depth-2 create: a brand new child appended inside an
 			// existing, already-identified footprint (not a top-level
