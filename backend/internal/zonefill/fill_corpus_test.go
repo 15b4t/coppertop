@@ -230,13 +230,22 @@ func TestCorpusGNDPourIsManyDisjointFragments(t *testing.T) {
 //
 // Real-file surprise, surfaced rather than hidden: 2 of the 4 real vias
 // sit close enough to this outline's own (slanted, non-rectangular) edge
-// that their clearance-expanded hole pokes very slightly outside it,
-// which this package's disclosed conservative-skip policy (see the
-// package doc) correctly catches and reports as a warning rather than
-// emitting wrong geometry — real board data hits this package's own
-// documented boundary-straddling gap directly, it isn't just a
-// theoretical corner case. The other 2 vias are comfortably interior and
-// do get excluded.
+// that their clearance-expanded hole pokes very slightly outside it --
+// exactly the ISS-02 Fix 1 boundary-clip case, exercised here by real board
+// data, not just synthetic fixtures. Also a real regression guard for a
+// second bug Fix 1 surfaced (not by introducing it, but by being the first
+// caller to ever reach this exact code path against real geometry):
+// clipping these boundary-adjacent holes reveals a corner where this
+// outline pinches close to one via, and the raster-based island
+// connectivity check (islands.go's splitIntoRegions) used to report that as
+// a genuine second "region" -- a single isolated 1-cell raster artifact
+// with area ~9e-5mm² (verified: exactly one cellArea for this zone's
+// auto-derived resolution), not a real electrically-isolated fragment.
+// islands.go's minNoiseFloorCells now drops any component below a handful
+// of cells before it's ever traced into a boundary, independent of
+// MinIslandArea (which legitimately can be 0). Asserting exactly 1 region
+// below is this exact regression's proof.
+// The other 2 vias are comfortably interior and do get excluded.
 func TestFillAgainstRealVCCDDRZone(t *testing.T) {
 	root := mustParseCorpus(t)
 	zone := findZone(root, "VCC-DDR", "F.Cu")
@@ -264,13 +273,16 @@ func TestFillAgainstRealVCCDDRZone(t *testing.T) {
 		t.Fatalf("Fill: %v", err)
 	}
 	for _, w := range res.Warnings {
-		t.Logf("Fill warning (expected for the 2 boundary-adjacent vias): %s", w)
+		t.Logf("Fill warning: %s", w)
 	}
-	if len(res.Warnings) > len(obstacles) {
-		t.Fatalf("more warnings (%d) than obstacles (%d), that shouldn't be possible", len(res.Warnings), len(obstacles))
+	if len(res.Warnings) != 0 {
+		// Post-Fix-1: the 2 boundary-adjacent vias' holes are convex
+		// circles, so they're clipped exactly rather than skipped -- no
+		// warning is expected anymore for this real scenario.
+		t.Fatalf("unexpected warnings (want 0, both boundary-adjacent holes are convex and clip exactly now): %v", res.Warnings)
 	}
 	if len(res.Regions) != 1 {
-		t.Fatalf("Regions = %d, want 1 (4 small vias shouldn't split this zone)", len(res.Regions))
+		t.Fatalf("Regions = %d, want 1 (4 small vias shouldn't split this zone -- see this test's own doc comment on the raster-noise-floor regression this guards)", len(res.Regions))
 	}
 
 	outlineArea := outline.AbsArea()

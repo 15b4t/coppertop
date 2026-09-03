@@ -135,12 +135,11 @@ func TestFillObstacleStraddlingBoundaryIsClippedExactly(t *testing.T) {
 	if !hole.Contains(dangerPoint) {
 		t.Fatalf("clipped hole should contain the danger point %v (this is the exact bug the boundary-skip fix closes), hole=%v", dangerPoint, hole)
 	}
+	// Confirms the point really would be "filled" (inside Outer) if holes
+	// were ignored -- i.e. this is a real exclusion, not a vacuous check
+	// against a point already outside the outer ring.
 	region := res.Regions[0]
-	if region.Outer.Contains(dangerPoint) && hole.Contains(dangerPoint) {
-		// Confirms the point really would be "filled" (inside Outer) if
-		// holes were ignored -- i.e. this is a real exclusion, not a
-		// vacuous check against a point already outside the outer ring.
-	} else {
+	if !region.Outer.Contains(dangerPoint) {
 		t.Fatalf("danger point %v must be inside Outer (so ignoring the hole would wrongly report it as filled)", dangerPoint)
 	}
 

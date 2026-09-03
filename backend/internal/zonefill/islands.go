@@ -104,9 +104,30 @@ func splitIntoRegions(outer Ring, holes []Ring, minArea, resolution float64) ([]
 	components := connectedComponents(filled, cols, rows)
 	cellArea := resolution * resolution
 
+	// minNoiseFloorCells drops a component before it's ever measured
+	// against minArea or traced into a boundary: a handful of isolated
+	// raster cells (verified real case: a component reduced to exactly 1
+	// cell, area == cellArea, next to a hole clipped right against the
+	// outline boundary -- Fix 1, ISS-02, made this reachable for the first
+	// time against a real corpus zone, testdata/boards/medium.kicad_pcb's
+	// VCC-DDR/F.Cu zone) is grid-discretization noise, not a real
+	// electrically-isolated fragment -- traceContour+simplifyRing cannot
+	// meaningfully reconstruct a polygon from that few cells at all (the
+	// boundary would be as coarse as the grid itself). This is a distinct
+	// concept from minArea (a real, user-facing "smallest island worth
+	// keeping" setting, which can legitimately be 0 to keep every real
+	// island) and is never counted in the returned dropped count, which
+	// documents only minArea-based drops.
+	const minNoiseFloorCells = 4
+
 	if len(components) <= 1 {
-		if len(components) == 1 && float64(len(components[0]))*cellArea < minArea {
-			return nil, 1
+		if len(components) == 1 {
+			if len(components[0]) < minNoiseFloorCells {
+				return nil, 0
+			}
+			if float64(len(components[0]))*cellArea < minArea {
+				return nil, 1
+			}
 		}
 		// Single piece (or the whole grid came up empty, e.g. holes cover
 		// the entire outline): the exact original vector shape is
@@ -117,6 +138,9 @@ func splitIntoRegions(outer Ring, holes []Ring, minArea, resolution float64) ([]
 	var regions []FilledRegion
 	dropped := 0
 	for _, cells := range components {
+		if len(cells) < minNoiseFloorCells {
+			continue
+		}
 		area := float64(len(cells)) * cellArea
 		if area < minArea {
 			dropped++
