@@ -495,6 +495,26 @@ func (d *Document) NewZone(net int, netName, layer string, identity string, styl
 		d.List("\n    ", d.Atom("", "priority"), d.Atom(" ", strconv.Itoa(priority))),
 		connectMode,
 		d.List("\n    ", d.Atom("", "min_thickness"), d.Atom(" ", formatNumber(minThickness))),
+		// filled_areas_thickness is always "no" in every real zone this
+		// project's corpus contains (testdata/boards/medium.kicad_pcb and
+		// every other corpus board, verified: grep never finds "yes")
+		// -- verified as a REAL, previously-undisclosed gap: this node was
+		// documented in this very function's own doc comment above but
+		// never actually emitted, and its absence is not cosmetic. Real
+		// KiCad/kicad-cli treats an omitted filled_areas_thickness as
+		// license to apply ADDITIONAL processing to the stored
+		// filled_polygon (an inward/outward adjustment on the order of
+		// min_thickness/2) before using it for DRC clearance checks --
+		// confirmed directly: a real DRC run against a zone missing this
+		// node measured ~0.075mm less actual clearance around an obstacle
+		// than the same exact filled_polygon points measured with this
+		// node present (create_zone_drc_test.go's own investigation notes,
+		// ISS-02 Fix 5) -- a real, silent clearance-verification gap for
+		// EVERY zone this project has ever created, not specific to any
+		// one obstacle shape. Sits on the same line as min_thickness (a
+		// single leading space, not its own "\n    " line), matching the
+		// corpus's own real pretty-printing exactly.
+		d.List(" ", d.Atom("", "filled_areas_thickness"), d.Atom(" ", "no")),
 		fill,
 		polygon,
 	)
