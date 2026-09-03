@@ -28,6 +28,10 @@ export interface WebSocketLike {
 export interface SchematicLoadPayload {
   doc_version: number;
   schematic: Schematic;
+  // last_command_id mirrors shared/protocol.ts's SchematicLoadFrame field of
+  // the same name (migration 0009_command_id.sql, ISS-01) -- decoded here
+  // for type completeness only; no client behavior reads it yet.
+  last_command_id?: number;
 }
 
 export interface SchProtocolCallbacks {

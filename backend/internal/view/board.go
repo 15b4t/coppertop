@@ -127,4 +127,11 @@ type BoardLoadMeta struct {
 	BoardTexts      []TextItem            `json:"board_texts"`
 	Zones           []Zone                `json:"zones"`
 	Warnings        []Warning             `json:"warnings"`
+	// LastCommandID is the highest session_commands command_id logged for
+	// this project so far (store.CommandLog.MaxCommandID, migration
+	// 0009_command_id.sql, ISS-01) -- 0 if nothing has been logged yet.
+	// Lets a reconnecting client learn the server's real last-applied
+	// command identity, independent of its own (per-connection, restarts-
+	// at-1) seq counter.
+	LastCommandID uint64 `json:"last_command_id"`
 }

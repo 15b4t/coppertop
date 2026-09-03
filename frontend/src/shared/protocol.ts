@@ -180,6 +180,13 @@ export interface AckFrame {
   action?: Action;
   target_uuid?: string;
   parameters?: EnvelopeParams;
+  // command_id is the server-assigned session_commands row identity for the
+  // command just applied (migration 0009_command_id.sql, ISS-01) -- the real
+  // per-project ordering/identity key, independent of seq (a per-connection,
+  // client-assigned counter that restarts at 1 on every reconnect). Absent
+  // for the idempotent-replay-of-an-already-applied-seq case (action is also
+  // absent there), which applied nothing new.
+  command_id?: number;
 }
 
 export interface NackFrame {
@@ -195,6 +202,10 @@ export interface PatchFrame {
   action: Action;
   target_uuid: string;
   parameters: EnvelopeParams;
+  // command_id is the server-assigned session_commands row identity for the
+  // single applied command this PATCH reports -- see AckFrame's command_id
+  // doc comment.
+  command_id?: number;
 }
 
 export interface ResyncFrame {
@@ -322,6 +333,12 @@ export interface BoardLoadMeta {
   board_texts: TextItem[];
   zones: Zone[];
   warnings: Warning[];
+  // last_command_id is the highest session_commands command_id logged for
+  // this project so far (migration 0009_command_id.sql, ISS-01) -- 0 if
+  // nothing has been logged yet. Lets a reconnecting client learn the
+  // server's real last-applied command identity, independent of its own
+  // (per-connection, restarts-at-1) seq counter.
+  last_command_id?: number;
 }
 
 // --- Phase 3 slice 2: schematic authoring protocol ---
@@ -436,6 +453,10 @@ export interface SchAckFrame {
   action?: SchAction;
   target_uuid?: string;
   parameters?: SchEnvelopeParams;
+  // command_id is the server-assigned schematic_commands row identity for
+  // the command just applied -- see AckFrame's command_id doc comment
+  // above, same rationale, mirrored for the schematic document.
+  command_id?: number;
 }
 
 export interface SchNackFrame {
@@ -451,6 +472,10 @@ export interface SchPatchFrame {
   action: SchAction;
   target_uuid: string;
   parameters: SchEnvelopeParams;
+  // command_id is the server-assigned schematic_commands row identity for
+  // the single applied command this PATCH reports -- see AckFrame's
+  // command_id doc comment above.
+  command_id?: number;
 }
 
 export interface SchResyncFrame {
@@ -481,6 +506,11 @@ export type SchControlFrame =
 export interface SchematicLoadFrame {
   type: "SCHEMATIC_LOAD";
   doc_version: number;
+  // last_command_id is the highest schematic_commands command_id logged for
+  // this project so far (migration 0009_command_id.sql, ISS-01) -- 0 if
+  // nothing has been logged yet. See BoardLoadMeta's last_command_id doc
+  // comment above for the full rationale.
+  last_command_id?: number;
   // schematic itself is typed where it already lives (src/ui/api.ts's
   // Schematic type) to avoid a duplicate declaration of the same shape --
   // frontend/src/engine/schematic/protocol.ts imports both and merges them.

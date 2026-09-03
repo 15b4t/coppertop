@@ -11,7 +11,10 @@ import (
 // identical append-only log discipline (§5.5, §5.6), scoped to
 // schematic_commands (migration 0007_schematic_session.sql) instead of
 // session_commands -- a separate table so a project's board and schematic
-// each restart their own (project_id, seq) sequence independently.
+// each restart their own (project_id, seq) sequence independently. As of
+// migration 0009_command_id.sql, schematic_commands also has its own
+// server-assigned command_id identity (a separate BIGSERIAL sequence from
+// session_commands', ISS-01) -- see CommandLog.Append's doc comment for why.
 //
 // Unlike CommandLog, this does not yet expose a FetchUpTo-equivalent
 // (reconstructing an arbitrary past schematic revision on demand) -- this
@@ -30,26 +33,31 @@ func NewSchematicCommandLog(pool *pgxpool.Pool) *SchematicCommandLog {
 	return &SchematicCommandLog{pool: pool}
 }
 
-// Append inserts one command -- same contract as CommandLog.Append.
-func (c *SchematicCommandLog) Append(ctx context.Context, projectID string, seq uint64, action, targetUUID string, params json.RawMessage, docVersion uint64) error {
+// Append inserts one command and returns its server-assigned command_id --
+// same contract as CommandLog.Append.
+func (c *SchematicCommandLog) Append(ctx context.Context, projectID string, seq uint64, action, targetUUID string, params json.RawMessage, docVersion uint64) (uint64, error) {
 	var uuidArg any
 	if targetUUID != "" {
 		uuidArg = targetUUID
 	}
-	_, err := c.pool.Exec(ctx, `
+	var commandID uint64
+	err := c.pool.QueryRow(ctx, `
 		INSERT INTO schematic_commands (project_id, seq, action, target_uuid, params_json, doc_version)
 		VALUES ($1, $2, $3, $4, $5, $6)
-	`, projectID, seq, action, uuidArg, params, docVersion)
-	return err
+		RETURNING command_id
+	`, projectID, seq, action, uuidArg, params, docVersion).Scan(&commandID)
+	return commandID, err
 }
 
-// Fetch returns every logged command for projectID in seq order.
+// Fetch returns every logged command for projectID in command_id order (the
+// row's real, server-assigned identity, ISS-01 -- see CommandLog.Fetch's
+// doc comment for why this is no longer ORDER BY seq).
 func (c *SchematicCommandLog) Fetch(ctx context.Context, projectID string) ([]LoggedCommand, error) {
 	rows, err := c.pool.Query(ctx, `
-		SELECT seq, action, COALESCE(target_uuid::text, ''), params_json, doc_version
+		SELECT command_id, seq, action, COALESCE(target_uuid::text, ''), params_json, doc_version
 		FROM schematic_commands
 		WHERE project_id = $1
-		ORDER BY seq
+		ORDER BY command_id
 	`, projectID)
 	if err != nil {
 		return nil, err
@@ -59,10 +67,21 @@ func (c *SchematicCommandLog) Fetch(ctx context.Context, projectID string) ([]Lo
 	var out []LoggedCommand
 	for rows.Next() {
 		var lc LoggedCommand
-		if err := rows.Scan(&lc.Seq, &lc.Action, &lc.TargetUUID, &lc.Params, &lc.DocVersion); err != nil {
+		if err := rows.Scan(&lc.CommandID, &lc.Seq, &lc.Action, &lc.TargetUUID, &lc.Params, &lc.DocVersion); err != nil {
 			return nil, err
 		}
 		out = append(out, lc)
 	}
 	return out, rows.Err()
+}
+
+// MaxCommandID returns the highest command_id already logged for projectID,
+// or 0 if none has been logged yet -- mirrors CommandLog.MaxCommandID for
+// the schematic side.
+func (c *SchematicCommandLog) MaxCommandID(ctx context.Context, projectID string) (uint64, error) {
+	var maxCommandID uint64
+	err := c.pool.QueryRow(ctx,
+		`SELECT COALESCE(MAX(command_id), 0) FROM schematic_commands WHERE project_id = $1`, projectID,
+	).Scan(&maxCommandID)
+	return maxCommandID, err
 }

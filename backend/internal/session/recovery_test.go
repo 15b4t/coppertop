@@ -86,7 +86,7 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 			t.Fatalf("Apply %s: %v", c.action, err)
 		}
 		seq++
-		if err := log.Append(ctx, projectID, seq, c.action, c.target, c.params, live.DocVersion); err != nil {
+		if _, err := log.Append(ctx, projectID, seq, c.action, c.target, c.params, live.DocVersion); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 	}
@@ -167,7 +167,7 @@ func TestT6RecoveryReplayRestoresCreateAndDelete(t *testing.T) {
 	appendLog := func(action, target string, params json.RawMessage) {
 		t.Helper()
 		seq++
-		if err := log.Append(ctx, projectID, seq, action, target, params, live.DocVersion); err != nil {
+		if _, err := log.Append(ctx, projectID, seq, action, target, params, live.DocVersion); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 	}
@@ -285,7 +285,7 @@ func TestT6RecoveryReplayRestoresFootprintTopLevelUUID(t *testing.T) {
 	if err := live.CreateFootprint(fpID, CreateFootprintParams{FootprintID: testFootprintID, X: 30, Y: 40}); err != nil {
 		t.Fatalf("CreateFootprint: %v", err)
 	}
-	if err := log.Append(ctx, projectID, 1, ActionCreateFootprint, fpID, fpParams, live.DocVersion); err != nil {
+	if _, err := log.Append(ctx, projectID, 1, ActionCreateFootprint, fpID, fpParams, live.DocVersion); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 

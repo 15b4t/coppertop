@@ -115,6 +115,10 @@ type SchAckFrame struct {
 	Action     SchAction       `json:"action,omitempty"`
 	TargetUUID string          `json:"target_uuid,omitempty"`
 	Parameters json.RawMessage `json:"parameters,omitempty"`
+	// CommandID is the server-assigned schematic_commands row identity for
+	// the command just applied -- see AckFrame's CommandID doc comment
+	// (envelope.go), same rationale, mirrored for the schematic document.
+	CommandID uint64 `json:"command_id,omitempty"`
 }
 
 // SchNackFrame rejects a schematic command; the client rolls back to its
@@ -134,6 +138,10 @@ type SchPatchFrame struct {
 	Action     SchAction       `json:"action"`
 	TargetUUID string          `json:"target_uuid"`
 	Parameters json.RawMessage `json:"parameters"`
+	// CommandID is the server-assigned schematic_commands row identity for
+	// the single applied command this PATCH reports -- see AckFrame's
+	// CommandID doc comment (envelope.go).
+	CommandID uint64 `json:"command_id,omitempty"`
 }
 
 // SchResyncFrame tells the client to discard and rebuild its state from a

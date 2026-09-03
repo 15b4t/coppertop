@@ -182,6 +182,13 @@ type AckFrame struct {
 	Action     Action          `json:"action,omitempty"`
 	TargetUUID string          `json:"target_uuid,omitempty"`
 	Parameters json.RawMessage `json:"parameters,omitempty"`
+	// CommandID is the server-assigned session_commands row identity for
+	// the command just applied (migration 0009_command_id.sql, ISS-01) --
+	// the real per-project ordering/identity key, independent of Seq (a
+	// per-connection, client-assigned counter that restarts at 1 on every
+	// reconnect). Omitted for the idempotent-replay-of-an-already-applied-
+	// seq case (Action is also empty there), which applied nothing new.
+	CommandID uint64 `json:"command_id,omitempty"`
 }
 
 // NackFrame rejects a command; the client rolls back to its pre-drag
@@ -201,6 +208,10 @@ type PatchFrame struct {
 	Action     Action          `json:"action"`
 	TargetUUID string          `json:"target_uuid"`
 	Parameters json.RawMessage `json:"parameters"`
+	// CommandID is the server-assigned session_commands row identity for
+	// the single applied command this PATCH reports -- see AckFrame's
+	// CommandID doc comment.
+	CommandID uint64 `json:"command_id,omitempty"`
 }
 
 // ResyncFrame tells the client to discard and rebuild its state from a fresh

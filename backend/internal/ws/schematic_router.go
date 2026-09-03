@@ -145,10 +145,21 @@ func (r *SchematicRouter) sendSchematicLoad(c *Conn) {
 		return
 	}
 
+	// Best-effort, same rationale as SessionRouter.sendBoardLoad's own
+	// MaxCommandID lookup: a failure here shouldn't block SCHEMATIC_LOAD
+	// itself, so last_command_id just stays 0 on error.
+	maxCmdCtx, maxCmdCancel := context.WithTimeout(context.Background(), dbTimeout)
+	lastCommandID, err := r.log.MaxCommandID(maxCmdCtx, r.ProjectID)
+	maxCmdCancel()
+	if err != nil {
+		log.Printf("ws: MaxCommandID(%s): %v", r.ProjectID, err)
+	}
+
 	r.send(c, map[string]any{
-		"type":        "SCHEMATIC_LOAD",
-		"doc_version": docVersion,
-		"schematic":   sch,
+		"type":            "SCHEMATIC_LOAD",
+		"doc_version":     docVersion,
+		"schematic":       sch,
+		"last_command_id": lastCommandID,
 	})
 }
 
@@ -196,7 +207,7 @@ func (r *SchematicRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env
 	defer r.mu.Unlock()
 
 	if env.Seq != 0 && env.Seq <= st.lastSeq {
-		r.sendAck(c, env.Seq, "", "", nil)
+		r.sendAck(c, env.Seq, "", "", nil, 0)
 		return false
 	}
 
@@ -210,7 +221,7 @@ func (r *SchematicRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env
 		return true
 	}
 
-	resolved, err := r.applyLocked(ctx, env)
+	resolved, commandID, err := r.applyLocked(ctx, env)
 	if err != nil {
 		st.lastSeq = env.Seq
 		r.nackForError(c, env.Seq, err)
@@ -218,16 +229,18 @@ func (r *SchematicRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env
 	}
 	st.lastSeq = env.Seq
 
-	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters)
-	r.broadcastPatchLocked(c, resolved)
+	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters, commandID)
+	r.broadcastPatchLocked(c, resolved, commandID)
 	return false
 }
 
 // applyLocked applies env to the session and appends it to the log before
 // returning -- same fixed-order/rollback-on-log-failure discipline as
 // SessionRouter.applyLocked (see that method's own doc comment for BUG-001,
-// the specific failure this rollback exists to prevent).
-func (r *SchematicRouter) applyLocked(ctx context.Context, env SchEnvelope) (SchEnvelope, error) {
+// the specific failure this rollback exists to prevent). Also returns the
+// log row's server-assigned command_id (0 on any error path), same
+// rationale as SessionRouter.applyLocked's own doc comment.
+func (r *SchematicRouter) applyLocked(ctx context.Context, env SchEnvelope) (SchEnvelope, uint64, error) {
 	resolved := env
 	logTargetUUID := env.TargetUUID
 	rollbackKind := schsession.RollbackForward
@@ -237,126 +250,127 @@ func (r *SchematicRouter) applyLocked(ctx context.Context, env SchEnvelope) (Sch
 		rollbackKind = schsession.RollbackUndo
 		targetUUID, action, params, err := r.sess.Undo()
 		if err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved = SchEnvelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: SchAction(action), TargetUUID: targetUUID, Parameters: params}
 	case SchActionRedo:
 		rollbackKind = schsession.RollbackRedo
 		targetUUID, action, params, err := r.sess.Redo()
 		if err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved = SchEnvelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: SchAction(action), TargetUUID: targetUUID, Parameters: params}
 	case SchActionMoveSymbol:
 		var p MoveSymbolParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, schsession.MoveCommand{X: p.X, Y: p.Y}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 	case SchActionRotateSymbol:
 		var p RotateSymbolParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, schsession.RotateCommand{Angle: p.Angle}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 	case SchActionMirrorSymbol:
 		var p MirrorSymbolParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, schsession.MirrorCommand{Axis: p.Axis}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 	case SchActionCreateWire:
 		var p CreateWireParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		newUUID := schsession.NewUUID()
 		if err := r.sess.CreateWire(newUUID, schsession.CreateWireParams{StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case SchActionCreateJunction:
 		var p CreateJunctionParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		newUUID := schsession.NewUUID()
 		if err := r.sess.CreateJunction(newUUID, schsession.CreateJunctionParams{X: p.X, Y: p.Y}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case SchActionCreateLabel:
 		var p CreateLabelParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		newUUID := schsession.NewUUID()
 		if err := r.sess.CreateLabel(newUUID, schsession.CreateLabelParams{Text: p.Text, X: p.X, Y: p.Y, Angle: p.Angle}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case SchActionCreateNoConnect:
 		var p CreateNoConnectParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		newUUID := schsession.NewUUID()
 		if err := r.sess.CreateNoConnect(newUUID, schsession.CreateNoConnectParams{X: p.X, Y: p.Y}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case SchActionCreateSymbol:
 		var p CreateSymbolParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		newUUID := schsession.NewUUID()
 		if err := r.sess.CreateSymbol(newUUID, schsession.CreateSymbolParams{
 			SymbolID: p.SymbolID, X: p.X, Y: p.Y, Angle: p.Angle, Mirror: p.Mirror, Unit: p.Unit, Reference: p.Reference,
 		}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case SchActionDeleteObject:
 		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 	case SchActionEditObject:
 		var p SchEditObjectParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return SchEnvelope{}, errSchInvalidParams
+			return SchEnvelope{}, 0, errSchInvalidParams
 		}
 		if err := r.sess.EditObject(env.TargetUUID, schsession.EditObjectParams{
 			Reference: p.Reference, Value: p.Value, Footprint: p.Footprint, Datasheet: p.Datasheet, Text: p.Text,
 		}); err != nil {
-			return SchEnvelope{}, err
+			return SchEnvelope{}, 0, err
 		}
 	default:
-		return SchEnvelope{}, errSchInvalidParams
+		return SchEnvelope{}, 0, errSchInvalidParams
 	}
 
 	params := env.Parameters
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion); err != nil {
+	commandID, err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion)
+	if err != nil {
 		if rbErr := r.sess.RollbackLastMutation(rollbackKind); rbErr != nil {
 			log.Printf("ws: CRITICAL: schematic session %s rollback after log-append failure also failed (session/log now diverged): log error=%v rollback error=%v", r.ProjectID, err, rbErr)
 		}
-		return SchEnvelope{}, err
+		return SchEnvelope{}, 0, err
 	}
-	return resolved, nil
+	return resolved, commandID, nil
 }
 
 var errSchInvalidParams = errors.New("ws: invalid schematic parameters")
@@ -376,13 +390,14 @@ func (r *SchematicRouter) nackForError(c *Conn, seq uint64, err error) {
 	}
 }
 
-func (r *SchematicRouter) broadcastPatchLocked(origin *Conn, env SchEnvelope) {
+func (r *SchematicRouter) broadcastPatchLocked(origin *Conn, env SchEnvelope, commandID uint64) {
 	patch := SchPatchFrame{
 		Type:       "PATCH",
 		DocVersion: r.sess.DocVersion,
 		Action:     env.Action,
 		TargetUUID: env.TargetUUID,
 		Parameters: env.Parameters,
+		CommandID:  commandID,
 	}
 	for c := range r.conns {
 		if c == origin {
@@ -392,8 +407,8 @@ func (r *SchematicRouter) broadcastPatchLocked(origin *Conn, env SchEnvelope) {
 	}
 }
 
-func (r *SchematicRouter) sendAck(c *Conn, seq uint64, action SchAction, targetUUID string, parameters json.RawMessage) {
-	r.send(c, SchAckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters})
+func (r *SchematicRouter) sendAck(c *Conn, seq uint64, action SchAction, targetUUID string, parameters json.RawMessage, commandID uint64) {
+	r.send(c, SchAckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters, CommandID: commandID})
 }
 
 func (r *SchematicRouter) sendNack(c *Conn, seq uint64, reason NackReason, detail string) {

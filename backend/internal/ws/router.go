@@ -119,7 +119,8 @@ func (r *SessionRouter) Session() *session.Session { return r.sess }
 // needs to reload to pick up the new state, the same way it would after
 // another user's Save from an entirely different tab.
 func (r *SessionRouter) LogSyncedMutation(ctx context.Context, seq uint64, action, targetUUID string, params json.RawMessage, docVersion uint64) error {
-	return r.log.Append(ctx, r.ProjectID, seq, action, targetUUID, params, docVersion)
+	_, err := r.log.Append(ctx, r.ProjectID, seq, action, targetUUID, params, docVersion)
+	return err
 }
 
 // Attach registers c with the router and attempts to acquire the write
@@ -220,8 +221,20 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	docVersion := r.sess.DocVersion
 	r.mu.Unlock()
 
+	// Best-effort: a failed lookup shouldn't block sending the rest of
+	// BOARD_LOAD (the client's own drag/undo flow doesn't depend on this
+	// field at all), so LastCommandID just stays 0 on error rather than
+	// aborting the whole send.
+	maxCmdCtx, maxCmdCancel := context.WithTimeout(context.Background(), dbTimeout)
+	lastCommandID, err := r.log.MaxCommandID(maxCmdCtx, r.ProjectID)
+	maxCmdCancel()
+	if err != nil {
+		log.Printf("ws: MaxCommandID(%s): %v", r.ProjectID, err)
+	}
+
 	meta.WriteAccess = writable
 	meta.DocVersion = docVersion
+	meta.LastCommandID = lastCommandID
 	meta.Buffers = []view.BufferManifestEntry{
 		{ID: 1, Role: view.RoleTraces, Stride: 6, Count: len(traces) / 6},
 		{ID: 2, Role: view.RoleVias, Stride: 6, Count: len(vias) / 6},
@@ -359,7 +372,7 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 		// Idempotent replay of an already-applied command: the client
 		// already has the resulting state from the first time this seq
 		// was processed, so there's nothing new to report.
-		r.sendAck(c, env.Seq, "", "", nil)
+		r.sendAck(c, env.Seq, "", "", nil, 0)
 		return false, false
 	}
 
@@ -373,7 +386,7 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 		return true, st.writable
 	}
 
-	resolved, err := r.applyLocked(ctx, env)
+	resolved, commandID, err := r.applyLocked(ctx, env)
 	if err != nil {
 		st.lastSeq = env.Seq
 		r.nackForError(c, env.Seq, err)
@@ -381,8 +394,8 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 	}
 	st.lastSeq = env.Seq
 
-	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters)
-	r.broadcastPatchLocked(c, resolved)
+	r.sendAck(c, env.Seq, resolved.Action, resolved.TargetUUID, resolved.Parameters, commandID)
+	r.broadcastPatchLocked(c, resolved, commandID)
 	return false, false
 }
 
@@ -408,7 +421,12 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 // TargetUUID (ACK/PATCH, so clients learn it) and in logTargetUUID (the
 // session_commands row), so replay reconstructs the identical UUID instead
 // of inventing a new one each time the log is replayed.
-func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, error) {
+//
+// Also returns the log row's server-assigned command_id (migration
+// 0009_command_id.sql, ISS-01), 0 on any error path -- the caller reports
+// this in ACK/PATCH alongside resolved so clients learn the real per-project
+// row identity, independent of env.Seq.
+func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope, uint64, error) {
 	resolved := env
 	logTargetUUID := env.TargetUUID
 	rollbackKind := session.RollbackForward
@@ -417,79 +435,79 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		rollbackKind = session.RollbackUndo
 		targetUUID, action, params, err := r.sess.Undo()
 		if err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved = Envelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: Action(action), TargetUUID: targetUUID, Parameters: params}
 	case ActionRedo:
 		rollbackKind = session.RollbackRedo
 		targetUUID, action, params, err := r.sess.Redo()
 		if err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved = Envelope{Seq: env.Seq, DocVersion: env.DocVersion, Action: Action(action), TargetUUID: targetUUID, Parameters: params}
 	case ActionMoveComponent:
 		var p MoveComponentParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, session.MoveCommand{X: p.X, Y: p.Y}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 	case ActionRotateComponent:
 		var p RotateComponentParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		if err := r.sess.Apply(env.TargetUUID, session.RotateCommand{Angle: p.Angle}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 	case ActionFlipComponent:
 		if err := r.sess.Apply(env.TargetUUID, session.FlipCommand{}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 	case ActionCreateTrace:
 		var p CreateTraceParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		newUUID := session.NewUUID()
 		if err := r.sess.CreateSegment(newUUID, session.CreateSegmentParams{
 			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer, Net: p.Net,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionCreateVia:
 		var p CreateViaParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		newUUID := session.NewUUID()
 		if err := r.sess.CreateVia(newUUID, session.CreateViaParams{
 			X: p.X, Y: p.Y, Size: p.Size, Drill: p.Drill, Layer1: p.Layer1, Layer2: p.Layer2, Net: p.Net,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionCreateFootprint:
 		var p CreateFootprintParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		newUUID := session.NewUUID()
 		if err := r.sess.CreateFootprint(newUUID, session.CreateFootprintParams{
 			FootprintID: p.FootprintID, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionCreateZone:
 		var p CreateZoneParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		outline := make([]session.ZonePoint, len(p.Outline))
 		for i, pt := range p.Outline {
@@ -502,60 +520,61 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 			ThermalGap: p.ThermalGap, ThermalBridgeWidth: p.ThermalBridgeWidth, MinIslandArea: p.MinIslandArea,
 			HatchEdge: p.HatchEdge, Priority: p.Priority,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionCreateGraphic:
 		var p CreateGraphicParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		newUUID := session.NewUUID()
 		if err := r.sess.CreateGraphic(newUUID, session.CreateGraphicParams{
 			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionCreateText:
 		var p CreateTextParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		newUUID := session.NewUUID()
 		if err := r.sess.CreateText(newUUID, session.CreateTextParams{
 			Text: p.Text, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer, Height: p.Height, Thickness: p.Thickness,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 		resolved.TargetUUID = newUUID
 		logTargetUUID = newUUID
 	case ActionDeleteObject:
 		if err := r.sess.DeleteObject(env.TargetUUID); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 	case ActionEditObject:
 		var p EditObjectParams
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
-			return Envelope{}, errInvalidParams
+			return Envelope{}, 0, errInvalidParams
 		}
 		if err := r.sess.EditObject(env.TargetUUID, session.EditObjectParams{
 			Width: p.Width, Size: p.Size, Drill: p.Drill,
 			Text: p.Text, Height: p.Height, Thickness: p.Thickness, Clearance: p.Clearance,
 		}); err != nil {
-			return Envelope{}, err
+			return Envelope{}, 0, err
 		}
 	default:
-		return Envelope{}, errInvalidParams
+		return Envelope{}, 0, errInvalidParams
 	}
 
 	params := env.Parameters
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	if err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion); err != nil {
+	commandID, err := r.log.Append(ctx, r.ProjectID, env.Seq, string(env.Action), logTargetUUID, params, r.sess.DocVersion)
+	if err != nil {
 		// The mutation above already committed to the live session (patched
 		// the AST, bumped DocVersion, pushed an undo entry) before this log
 		// write was attempted -- undo exactly that now, so the NACK this
@@ -567,9 +586,9 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if rbErr := r.sess.RollbackLastMutation(rollbackKind); rbErr != nil {
 			log.Printf("ws: CRITICAL: session %s rollback after log-append failure also failed (session/log now diverged): log error=%v rollback error=%v", r.ProjectID, err, rbErr)
 		}
-		return Envelope{}, err
+		return Envelope{}, 0, err
 	}
-	return resolved, nil
+	return resolved, commandID, nil
 }
 
 var errInvalidParams = errors.New("ws: invalid parameters")
@@ -591,13 +610,16 @@ func (r *SessionRouter) nackForError(c *Conn, seq uint64, err error) {
 
 // broadcastPatchLocked sends a PATCH to every attached connection except
 // the one that made the change (§5.5, §6.6). Must be called with r.mu held.
-func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope) {
+// commandID is the just-appended session_commands row's server-assigned
+// identity (0 for the idempotent-replay case, which never calls this).
+func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope, commandID uint64) {
 	patch := PatchFrame{
 		Type:       "PATCH",
 		DocVersion: r.sess.DocVersion,
 		Action:     env.Action,
 		TargetUUID: env.TargetUUID,
 		Parameters: env.Parameters,
+		CommandID:  commandID,
 	}
 	for c := range r.conns {
 		if c == origin {
@@ -613,9 +635,9 @@ func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope) {
 // but UNDO/REDO's sender never applied anything and has no other way to
 // learn what the server actually restored (§6.6 extends ACK for exactly
 // this). action is empty for the idempotent-replay short-circuit, which
-// has nothing new to report.
-func (r *SessionRouter) sendAck(c *Conn, seq uint64, action Action, targetUUID string, parameters json.RawMessage) {
-	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters})
+// has nothing new to report (commandID is 0 in that case too).
+func (r *SessionRouter) sendAck(c *Conn, seq uint64, action Action, targetUUID string, parameters json.RawMessage, commandID uint64) {
+	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters, CommandID: commandID})
 }
 
 func (r *SessionRouter) sendNack(c *Conn, seq uint64, reason NackReason, detail string) {

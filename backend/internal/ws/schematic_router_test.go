@@ -235,3 +235,69 @@ func TestReloadResendsLoadWithoutTouchingLeaseOrSeq(t *testing.T) {
 		t.Fatalf("MOVE_SYMBOL after RELOAD = %v (want ACK -- write access and seq must both still be valid)", moveAck)
 	}
 }
+
+// TestSchematicReconnectWithFreshSeqCounterDoesNotCollide is
+// TestReconnectWithFreshSeqCounterDoesNotCollide's (reconnect_test.go)
+// schematic-side mirror: schematic_commands had exactly the same
+// PRIMARY KEY (project_id, seq) identity conflation as session_commands
+// (ISS-01), fixed by the same migration (0009_command_id.sql). A REAL
+// disconnect/reconnect -- not RELOAD, which deliberately never exercises
+// this -- must not collide when the fresh connection's own seq counter
+// restarts at 1.
+func TestSchematicReconnectWithFreshSeqCounterDoesNotCollide(t *testing.T) {
+	srv := newSchematicRouterTestServer(t)
+
+	first := connectSchClient(t, srv)
+	firstLease := readFrame(t, first)
+	if firstLease["type"] != "LEASE" || firstLease["write_access"] != true {
+		t.Fatalf("first connection's LEASE = %v, want write_access true", firstLease)
+	}
+	drainSchematicLoad(t, first)
+
+	sendEnvelope(t, first, schEnvelope(1, 0, "CREATE_SYMBOL", "", map[string]any{
+		"symbol_id": "Device:C", "x": 1, "y": 2, "unit": 1,
+	}))
+	firstAck := readFrame(t, first)
+	if firstAck["type"] != "ACK" || firstAck["action"] != "CREATE_SYMBOL" {
+		t.Fatalf("first CREATE_SYMBOL ack = %v, want ACK", firstAck)
+	}
+	firstCommandID, ok := firstAck["command_id"].(float64)
+	if !ok || firstCommandID <= 0 {
+		t.Fatalf("first ACK did not carry a positive command_id: %v", firstAck)
+	}
+
+	// A real disconnect, releasing the write lease -- unlike RELOAD.
+	_ = first.Close()
+
+	var second *websocket.Conn
+	var secondLease map[string]any
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		second = connectSchClient(t, srv)
+		secondLease = readFrame(t, second)
+		if secondLease["type"] == "LEASE" && secondLease["write_access"] == true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("second connection never got write access (first connection's lease release may not have landed yet): %v", secondLease)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	drainSchematicLoad(t, second)
+
+	// Fresh connection, fresh seq counter restarting at 1 -- already used
+	// (and logged) by the first connection for this same project.
+	sendEnvelope(t, second, schEnvelope(1, 1, "CREATE_JUNCTION", "", map[string]any{"x": 3, "y": 4}))
+	secondAck := readFrame(t, second)
+	if secondAck["type"] != "ACK" || secondAck["action"] != "CREATE_JUNCTION" {
+		t.Fatalf("CREATE_JUNCTION over the reconnected client (seq=1 again) = %v, want ACK -- a NACK here means the fresh connection's restarted seq counter collided with the old connection's already-logged seq, the ISS-01 bug this test guards against", secondAck)
+	}
+
+	secondCommandID, ok := secondAck["command_id"].(float64)
+	if !ok || secondCommandID <= 0 {
+		t.Fatalf("second ACK did not carry a positive command_id: %v", secondAck)
+	}
+	if secondCommandID <= firstCommandID {
+		t.Fatalf("second command_id = %v, want strictly greater than first command_id = %v", secondCommandID, firstCommandID)
+	}
+}
