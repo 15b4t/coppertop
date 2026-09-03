@@ -109,6 +109,28 @@ func (q *QuotaStore) ReleaseProjectSlot(ctx context.Context, accountID string) e
 	return err
 }
 
+// IncrementCommandRows adds n to accountID's command_rows_used (ISS-10,
+// migration 0010_command_rows_quota.sql): a plain, unconditional counter,
+// not a checked reservation like ReserveStorage/ReserveProjectSlot -- there
+// is no command_rows_limit to enforce against yet, this is visibility only
+// (the same "read path established, not yet wired to enforcement or an
+// endpoint" state GetUsage's doc comment already describes for the
+// original two counters). Callers on the mutation hot path
+// (ws.SessionRouter.applyLocked/LogSyncedMutation,
+// ws.SchematicRouter.applyLocked) treat a failure here as best-effort and
+// log rather than fail the mutation: undercounting a billing metric on a
+// transient DB error is an acceptable, disclosed gap, but blocking a
+// user's edit on it would not be.
+func (q *QuotaStore) IncrementCommandRows(ctx context.Context, accountID string, n int64) error {
+	if n <= 0 {
+		return nil
+	}
+	_, err := q.db.Exec(ctx, `
+		UPDATE accounts SET command_rows_used = command_rows_used + $2 WHERE id = $1
+	`, accountID, n)
+	return err
+}
+
 // Usage is an account's current quota state, for surfacing to the client
 // (R-ACC-5: "surfaced proactively in the UI") -- not yet wired to an
 // endpoint in this phase's backend-first build order, but the read path is
@@ -118,14 +140,20 @@ type Usage struct {
 	StorageQuotaBytes int64
 	ProjectCount      int
 	ProjectCountLimit int
+	// CommandRowsUsed is the ISS-10 command-log-row counter (session_commands
+	// + schematic_commands rows attributed to this account) -- also not yet
+	// wired to an endpoint, and unlike the fields above it has no paired
+	// *_limit column at all yet: there is no enforced cap on it, only
+	// visibility (IncrementCommandRows's own doc comment).
+	CommandRowsUsed int64
 }
 
 // GetUsage returns accountID's current quota usage.
 func (q *QuotaStore) GetUsage(ctx context.Context, accountID string) (Usage, error) {
 	var u Usage
 	err := q.db.QueryRow(ctx, `
-		SELECT storage_bytes_used, storage_quota_bytes, project_count, project_count_limit
+		SELECT storage_bytes_used, storage_quota_bytes, project_count, project_count_limit, command_rows_used
 		FROM accounts WHERE id = $1
-	`, accountID).Scan(&u.StorageBytesUsed, &u.StorageQuotaBytes, &u.ProjectCount, &u.ProjectCountLimit)
+	`, accountID).Scan(&u.StorageBytesUsed, &u.StorageQuotaBytes, &u.ProjectCount, &u.ProjectCountLimit, &u.CommandRowsUsed)
 	return u, err
 }

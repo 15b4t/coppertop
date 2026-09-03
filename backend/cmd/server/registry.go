@@ -112,12 +112,13 @@ type ProjectRegistry = Registry[*ws.SessionRouter]
 func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore) *ProjectRegistry {
 	leases := store.NewLeaseStore(pool)
 	commandLog := store.NewCommandLog(pool)
+	quota := store.NewQuotaStore(pool)
 
 	return newRegistry(func(ctx context.Context, projectID string) (*ws.SessionRouter, error) {
-		var sourceKey, kicadVersion string
+		var sourceKey, kicadVersion, accountID string
 		err := pool.QueryRow(ctx,
-			`SELECT source_uri, kicad_version FROM projects WHERE id = $1`, projectID,
-		).Scan(&sourceKey, &kicadVersion)
+			`SELECT source_uri, kicad_version, account_id FROM projects WHERE id = $1`, projectID,
+		).Scan(&sourceKey, &kicadVersion, &accountID)
 		if err != nil {
 			return nil, fmt.Errorf("loading project row: %w", err)
 		}
@@ -150,6 +151,13 @@ func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore) *Project
 
 		router := ws.NewSessionRouter(sess, leases, commandLog, leaseTTL)
 		router.ForceReadOnly = !kicad.IsSupportedVersion(kicadVersion)
+		// ISS-10: AccountID/Quota ride along on the same project-row query
+		// routerFor already makes once per project (account_id added to the
+		// SELECT above) and are cached on the router for the process
+		// lifetime -- no extra per-mutation DB lookup to attribute a
+		// command-log row to its owning account.
+		router.AccountID = accountID
+		router.Quota = quota
 		return router, nil
 	})
 }

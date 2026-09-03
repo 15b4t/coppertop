@@ -32,12 +32,14 @@ type SchematicRegistry = Registry[*ws.SchematicRouter]
 func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore) *SchematicRegistry {
 	leases := store.NewSchematicLeaseStore(pool)
 	commandLog := store.NewSchematicCommandLog(pool)
+	quota := store.NewQuotaStore(pool)
 
 	return newRegistry(func(ctx context.Context, projectID string) (*ws.SchematicRouter, error) {
 		var schURI, kicadVersion *string
+		var accountID string
 		err := pool.QueryRow(ctx,
-			`SELECT sch_uri, sch_kicad_version FROM projects WHERE id = $1`, projectID,
-		).Scan(&schURI, &kicadVersion)
+			`SELECT sch_uri, sch_kicad_version, account_id FROM projects WHERE id = $1`, projectID,
+		).Scan(&schURI, &kicadVersion, &accountID)
 		if err != nil {
 			return nil, fmt.Errorf("loading project row: %w", err)
 		}
@@ -77,6 +79,11 @@ func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore) *Schem
 
 		router := ws.NewSchematicRouter(sess, leases, commandLog, leaseTTL)
 		router.ForceReadOnly = kicadVersion == nil || !kicad.IsSupportedSchematicVersion(*kicadVersion)
+		// ISS-10: see registry.go's newProjectRegistry -- same free
+		// account-id threading off the query this load function already
+		// makes once per project.
+		router.AccountID = accountID
+		router.Quota = quota
 		return router, nil
 	})
 }

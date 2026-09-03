@@ -65,6 +65,19 @@ type SessionRouter struct {
 	// don't risk a corrupting write).
 	ForceReadOnly bool
 
+	// AccountID is the owning account of ProjectID's project, and Quota is
+	// where that account's quota counters live -- both set by the caller
+	// (cmd/server's ProjectRegistry.routerFor) after NewSessionRouter,
+	// mirroring how ForceReadOnly is also set post-construction rather than
+	// threaded through the constructor. Either may be left zero-valued
+	// (Quota nil): every call site that uses them (applyLocked,
+	// LogSyncedMutation) treats a nil Quota as "counter tracking not wired
+	// for this router" and skips the increment, so existing tests that
+	// construct a SessionRouter directly (without setting these) are
+	// unaffected (ISS-10).
+	AccountID string
+	Quota     *store.QuotaStore
+
 	sess  *session.Session
 	lease *store.LeaseStore
 	log   *store.CommandLog
@@ -119,8 +132,26 @@ func (r *SessionRouter) Session() *session.Session { return r.sess }
 // needs to reload to pick up the new state, the same way it would after
 // another user's Save from an entirely different tab.
 func (r *SessionRouter) LogSyncedMutation(ctx context.Context, seq uint64, action, targetUUID string, params json.RawMessage, docVersion uint64) error {
-	_, err := r.log.Append(ctx, r.ProjectID, seq, action, targetUUID, params, docVersion)
-	return err
+	if _, err := r.log.Append(ctx, r.ProjectID, seq, action, targetUUID, params, docVersion); err != nil {
+		return err
+	}
+	r.incrementCommandRows(ctx)
+	return nil
+}
+
+// incrementCommandRows bumps r.AccountID's command_rows_used by one
+// (ISS-10) after a command has already been durably appended to
+// session_commands -- best-effort: a failure here is logged, not returned,
+// since it would otherwise fail an already-committed mutation over a
+// billing-visibility counter (QuotaStore.IncrementCommandRows's own doc
+// comment). No-op if Quota was never wired up for this router.
+func (r *SessionRouter) incrementCommandRows(ctx context.Context) {
+	if r.Quota == nil {
+		return
+	}
+	if err := r.Quota.IncrementCommandRows(ctx, r.AccountID, 1); err != nil {
+		log.Printf("ws: failed to increment command_rows_used for account %s (project %s): %v", r.AccountID, r.ProjectID, err)
+	}
 }
 
 // Attach registers c with the router and attempts to acquire the write
@@ -615,6 +646,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}
 		return Envelope{}, 0, err
 	}
+	r.incrementCommandRows(ctx)
 	return resolved, commandID, nil
 }
 

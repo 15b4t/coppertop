@@ -36,6 +36,13 @@ type SchematicRouter struct {
 	LeaseTTL      time.Duration
 	ForceReadOnly bool
 
+	// AccountID/Quota mirror SessionRouter's own fields exactly (same
+	// ISS-10 counter, same schematic_commands log this router owns) -- see
+	// SessionRouter's doc comment on these fields for the nil-Quota /
+	// post-construction-set rationale.
+	AccountID string
+	Quota     *store.QuotaStore
+
 	sess  *schsession.Session
 	lease *store.LeaseStore
 	log   *store.SchematicCommandLog
@@ -370,7 +377,19 @@ func (r *SchematicRouter) applyLocked(ctx context.Context, env SchEnvelope) (Sch
 		}
 		return SchEnvelope{}, 0, err
 	}
+	r.incrementCommandRows(ctx)
 	return resolved, commandID, nil
+}
+
+// incrementCommandRows is SessionRouter's own method, mirrored here against
+// this router's AccountID/Quota (ISS-10) -- see that method's doc comment.
+func (r *SchematicRouter) incrementCommandRows(ctx context.Context) {
+	if r.Quota == nil {
+		return
+	}
+	if err := r.Quota.IncrementCommandRows(ctx, r.AccountID, 1); err != nil {
+		log.Printf("ws: failed to increment command_rows_used for account %s (project %s): %v", r.AccountID, r.ProjectID, err)
+	}
 }
 
 var errSchInvalidParams = errors.New("ws: invalid schematic parameters")
