@@ -21,6 +21,7 @@ import (
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
 	"github.com/15b4t/pcb_design_ai/backend/internal/batch"
+	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 	"github.com/15b4t/pcb_design_ai/backend/internal/netlist"
 	"github.com/15b4t/pcb_design_ai/backend/internal/view"
 	"github.com/15b4t/pcb_design_ai/backend/internal/ws"
@@ -45,6 +46,7 @@ type readinessResponse struct {
 	ERCClean           gateResult `json:"erc_clean"`
 	FootprintsAssigned gateResult `json:"footprints_assigned"`
 	ZonesFilled        gateResult `json:"zones_filled"`
+	ZonesDegraded      gateResult `json:"zones_degraded"`
 	SchematicPCBInSync gateResult `json:"schematic_pcb_in_sync"`
 }
 
@@ -90,8 +92,9 @@ func handleManufacturingReadiness(sandbox *batch.Sandbox, pool *pgxpool.Pool, re
 		}
 
 		resp := readinessResponse{
-			DRCClean:    gateRunDRC(ctx, sandbox, pcbRouter, pcbVersion),
-			ZonesFilled: gateZonesFilled(pcbRouter),
+			DRCClean:      gateRunDRC(ctx, sandbox, pcbRouter, pcbVersion),
+			ZonesFilled:   gateZonesFilled(pcbRouter),
+			ZonesDegraded: gateDegradedZones(ctx, pool, projectID, pcbRouter),
 		}
 
 		var schVersionStr *string
@@ -230,6 +233,111 @@ func gateZonesFilled(pcbRouter *ws.SessionRouter) gateResult {
 		return gateResult{Status: "pass", Detail: fmt.Sprintf("%d zone(s), all filled", len(polys))}
 	}
 	return gateResult{Status: "fail", Detail: fmt.Sprintf("%d of %d zone(s) unfilled", unfilled, len(polys))}
+}
+
+// liveZoneUUIDs returns the identity of every current top-level, non-keepout
+// (zone ...) node in root -- copper-pour zones only, matching
+// gateZonesFilled's own convention that a keepout/rule-area zone is never
+// fill-checked either way (view.ZoneFills never marks one Unfilled).
+func liveZoneUUIDs(root kicad.Node) []string {
+	var out []string
+	for c := range root.Children() {
+		if c.Kind() != kicad.KindList || c.Head() != "zone" {
+			continue
+		}
+		if !c.Child("keepout").IsNil() {
+			continue
+		}
+		if id := kicad.NodeIdentity(c); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// gateDegradedZones is Fix 4 (ISS-02): reports "fail" if any LIVE copper
+// zone's own CREATE_ZONE command (internal/ws/router.go's applyLocked, Fix
+// 3) was logged with degraded=true -- a real, disclosed precision
+// compromise in that zone's fill (internal/zonefill's package doc) that may
+// leave a genuine clearance gap (a non-convex boundary-straddling hole
+// skipped entirely, or a thermal-relief request solid-connected/plain-
+// clearance-ringed instead of spoked).
+//
+// A CREATE_ZONE command only ever assigns a fresh, server-generated UUID
+// once (internal/ws/router.go's applyLocked); undo/redo of a zone creation
+// logs action "UNDO"/"REDO", never a second "CREATE_ZONE" row for the same
+// target_uuid (see applyLocked's own doc comment on why the log always
+// records the original env.Action). So a plain per-UUID lookup is enough
+// here -- there is no "most recent of several CREATE_ZONE rows" case to
+// handle for a single live zone.
+//
+// Real, disclosed limitation, not hidden: a zone's degraded status is only
+// knowable for zones actually created via CREATE_ZONE after this fix
+// landed -- a zone that existed in the originally-uploaded .kicad_pcb file,
+// or one created before this fix shipped, has no CREATE_ZONE row at all and
+// can't be classified either way. Rather than silently treating "can't
+// tell" as "pass" -- which would be exactly the silent-false-confidence
+// failure mode this gate exists to prevent -- this gate reports the WHOLE
+// gate "unknown" the moment any live zone can't be classified, matching
+// this file's own established convention for every other "can't determine"
+// case (gateRunDRC/gateRunERC/gateRunNetlist's callers above all mark their
+// gates "unknown" rather than guess).
+func gateDegradedZones(ctx context.Context, pool *pgxpool.Pool, projectID string, pcbRouter *ws.SessionRouter) gateResult {
+	uuids := liveZoneUUIDs(pcbRouter.Session().Doc.Root())
+	if len(uuids) == 0 {
+		return gateResult{Status: "pass", Detail: "no zones"}
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT target_uuid, params_json
+		FROM session_commands
+		WHERE project_id = $1 AND action = 'CREATE_ZONE' AND target_uuid = ANY($2)
+	`, projectID, uuids)
+	if err != nil {
+		return gateResult{Status: "unknown", Detail: "could not query zone creation history: " + err.Error()}
+	}
+	defer rows.Close()
+
+	degradedByUUID := make(map[string]bool, len(uuids))
+	for rows.Next() {
+		var uuid string
+		var paramsJSON []byte
+		if err := rows.Scan(&uuid, &paramsJSON); err != nil {
+			return gateResult{Status: "unknown", Detail: "could not read zone creation history: " + err.Error()}
+		}
+		var p struct {
+			Degraded bool `json:"degraded"`
+		}
+		// A malformed or missing "degraded" key decodes as false -- the
+		// safe default for a row that DOES exist (a real CREATE_ZONE was
+		// logged; only the flag itself, added by Fix 3, might predate it).
+		_ = json.Unmarshal(paramsJSON, &p)
+		degradedByUUID[uuid] = p.Degraded
+	}
+	if err := rows.Err(); err != nil {
+		return gateResult{Status: "unknown", Detail: "could not read zone creation history: " + err.Error()}
+	}
+
+	degradedCount, unclassified := 0, 0
+	for _, id := range uuids {
+		degraded, ok := degradedByUUID[id]
+		if !ok {
+			unclassified++
+			continue
+		}
+		if degraded {
+			degradedCount++
+		}
+	}
+	if unclassified > 0 {
+		return gateResult{Status: "unknown", Detail: fmt.Sprintf(
+			"%d of %d zone(s) predate degraded-fill tracking (no CREATE_ZONE history) and can't be classified", unclassified, len(uuids))}
+	}
+	if degradedCount == 0 {
+		return gateResult{Status: "pass", Detail: fmt.Sprintf("%d zone(s), none degraded", len(uuids))}
+	}
+	return gateResult{Status: "fail", Detail: fmt.Sprintf(
+		"%d of %d zone(s) have a degraded fill (possible clearance gap)", degradedCount, len(uuids))}
 }
 
 // gateRunNetlist runs OpSchExportNetlist and parses it, the same mechanism

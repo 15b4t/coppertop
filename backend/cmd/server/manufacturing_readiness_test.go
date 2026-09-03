@@ -77,6 +77,14 @@ func TestManufacturingReadinessNoSchematic(t *testing.T) {
 	if got.ZonesFilled.Status == "unknown" {
 		t.Errorf("zones_filled.Status = unknown, want a real pass/fail; detail = %q", got.ZonesFilled.Detail)
 	}
+	// medium.kicad_pcb's own real zones predate CREATE_ZONE degraded-fill
+	// tracking (Fix 3/4, ISS-02) -- see
+	// TestManufacturingReadinessZonesDegradedUnknownForPreexistingZone for
+	// the dedicated test; asserted here too since this is the same board.
+	if got.ZonesDegraded.Status != "unknown" {
+		t.Errorf("zones_degraded.Status = %q, want unknown (real pre-existing zones have no CREATE_ZONE history); detail = %q",
+			got.ZonesDegraded.Status, got.ZonesDegraded.Detail)
+	}
 }
 
 // TestManufacturingReadinessWithSchematic confirms all five gates run for
