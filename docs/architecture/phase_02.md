@@ -391,21 +391,27 @@ boundary always gets a fresh checkpoint). A non-promoting save behaves exactly a
 the previous checkpoint (if not itself retained) is demoted and its storage released.
 
 *Logarithmic thinning* (`store.RetainedCheckpointsToKeep`, a pure function, called from `handleSave`
-only on a promoting save): keeps the new head, the single oldest currently-retained checkpoint (the
-prune floor — pinned permanently, per storage_design_proposal.md §3.3, so it never itself gets
-un-retained by a later round), and whichever existing checkpoint is nearest each power-of-two
-distance back from head (1, 2, 4, ... 2^(depth-1) saves back, `CHECKPOINT_RETENTION_DEPTH` default
-10). Everything else gets un-retained (`revisions.Demote`) in the same ISS-08 transactional
-shape (`Demote` + `Quota.ReleaseStorage` in one tx, `BlobStore.Release` after commit) already used for
-ordinary supersession. **Because the oldest retained checkpoint is pinned forever, in practice the
-prune floor barely advances past a project's very first checkpoint** — `CommandLog.PruneBelow` only
-ever deletes `session_commands` rows older than that permanent floor (mainly pre-first-save history).
-The unbounded-log-growth problem this task set out to bound is therefore only partially closed by
-deletion; what actually bounds cost going forward is that `reconstructRevision` never again replays
-from doc_version 0 (see below), so **replay depth**, not table row count, is what stays small. Flagged
-here explicitly since it's a real, load-bearing property of the shipped design, not an oversight —
-see the ISS-03 test suite (`cmd/server/checkpoint_retention_test.go`) for the reasoning traced
-through a concrete example.
+only on a promoting save): keeps the new head and whichever existing checkpoint is nearest each
+power-of-two distance back from head (1, 2, 4, ... 2^(depth-1) saves back, `CHECKPOINT_RETENTION_DEPTH`
+default 10) — that alone is usually enough to guarantee *some* existing checkpoint survives as a
+floor. "Pin the oldest retained checkpoint" (storage_design_proposal.md §3.3) is a **fallback**, not
+an unconditional permanent pin: only if the power-of-two matching above kept none of the previously-
+existing checkpoints at all (every slot's nearest match resolved to the brand-new head itself — which
+only happens when every existing checkpoint is farther back than roughly 2^depth saves, a
+pathological/rare case) does the single oldest one get force-kept, purely so pruning is never left
+with zero floor at all (guardrail 1, §3.4). An earlier version of this function got this wrong —
+pinning the *global* minimum unconditionally, which meant the prune floor could never advance past a
+project's very first-ever checkpoint, silently defeating the whole point of pruning (`session_commands`
+would still have grown unbounded for a long-lived project's entire life, just with a bound on replay
+depth instead). Under the corrected rule, the effective floor genuinely advances over a project's
+lifetime as newer checkpoints become better matches for the largest target slot than an aging one —
+demonstrated concretely in `TestRetainedFloorAdvancesOverManyPromotions`
+(`internal/store/retention_test.go`): simulating 5000 sequential promotions at depth 10, the minimum
+retained revision number stays at the bootstrap checkpoint (`1`) through headN=500, then genuinely
+advances — `385` by headN=1000, `1537` by headN=2000, `4609` by headN=5000. Everything un-retained by
+either rule gets demoted (`revisions.Demote`) in the same ISS-08 transactional shape (`Demote` +
+`Quota.ReleaseStorage` in one tx, `BlobStore.Release` after commit) already used for ordinary
+supersession.
 
 *Pruning's guardrail* (`handleSave`, after a promoting save's thinning): before calling
 `CommandLog.PruneBelow`, the new prune floor's own blob is re-read and passed through a T-1-style

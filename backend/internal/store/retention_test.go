@@ -56,21 +56,54 @@ func TestRetainedCheckpointsToKeepHeadAlwaysKept(t *testing.T) {
 	}
 }
 
-func TestRetainedCheckpointsToKeepOldestAlwaysKept(t *testing.T) {
+// TestRetainedCheckpointsToKeepDropsAncientCheckpointWhenCloserOnesExist is
+// the corrected semantics' key behavior change from an earlier, incorrect
+// version of this function: "pin the oldest" is a FALLBACK guaranteeing a
+// floor exists, not a permanent pin on whatever was oldest at some point in
+// the past. Here revision 1 is far enough behind head (1000) that it is not
+// the best match for ANY power-of-two target slot once closer existing
+// checkpoints (500, 998, 999) are available -- so it correctly falls OUT of
+// the keep set. This is exactly the mechanism that lets the effective prune
+// floor advance over a project's lifetime instead of staying pinned at
+// revision 1 forever (see TestRetainedFloorAdvancesOverManyPromotions for
+// the same mechanism demonstrated over a long promotion sequence).
+func TestRetainedCheckpointsToKeepDropsAncientCheckpointWhenCloserOnesExist(t *testing.T) {
 	existing := []int{1, 500, 998, 999}
 	keep := RetainedCheckpointsToKeep(existing, 1000, 10)
-	if !keep[1] {
-		t.Errorf("oldest (1) not kept: keep = %v", keep)
+	want := map[int]bool{500: true, 998: true, 999: true, 1000: true}
+	if !reflect.DeepEqual(keep, want) {
+		t.Errorf("keep = %v, want %v (revision 1 should have been dropped -- 500/998/999 are all closer matches for every target slot)", keep, want)
 	}
-	if !keep[1000] {
-		t.Errorf("head (1000) not kept: keep = %v", keep)
+	if keep[1] {
+		t.Error("revision 1 (ancient, far outside any target slot's reach) is still kept -- the fallback floor rule should only fire when NO existing checkpoint is kept at all, not unconditionally")
+	}
+}
+
+// TestRetainedCheckpointsToKeepFallbackFloorWhenNothingElseMatches is the
+// other half of the corrected rule 3: when EVERY existing retained
+// checkpoint is unreachably far from head (farther than any power-of-two
+// target can match, so rule 2 alone would keep nothing from
+// existingRetainedNs at all), the single oldest one must still be force-kept
+// so pruning never loses its only floor entirely (guardrail 1, §3.4).
+func TestRetainedCheckpointsToKeepFallbackFloorWhenNothingElseMatches(t *testing.T) {
+	existing := []int{1}
+	head := 1_000_000
+	depth := 3 // targets {1,2,4} -- revision 1 is nowhere near any of them
+	keep := RetainedCheckpointsToKeep(existing, head, depth)
+	want := map[int]bool{1: true, head: true}
+	if !reflect.DeepEqual(keep, want) {
+		t.Errorf("keep = %v, want %v -- with no existing checkpoint close enough to match any target, the fallback must force-keep the oldest one", keep, want)
 	}
 }
 
 func TestRetainedCheckpointsToKeepPicksNearestPowerOfTwoDistance(t *testing.T) {
-	// Candidates evenly spaced 1..1000 by 1 -- every target distance has an
+	// Candidates evenly spaced 1..999 by 1 -- every target distance has an
 	// exact match, so the result should be exactly {head} ∪ {head-target for
-	// each target} ∪ {oldest}.
+	// each target}. Revision 1 is NOT expected here: with depth=10 the
+	// largest target only reaches 512 back from head, so exact matches like
+	// 488 (=1000-512) satisfy the fallback-floor check (they're already
+	// members of existingRetainedNs) and revision 1 is correctly never
+	// force-kept.
 	existing := make([]int, 0, 999)
 	for n := 1; n <= 999; n++ {
 		existing = append(existing, n)
@@ -79,12 +112,15 @@ func TestRetainedCheckpointsToKeepPicksNearestPowerOfTwoDistance(t *testing.T) {
 	depth := 10
 	keep := RetainedCheckpointsToKeep(existing, head, depth)
 
-	want := map[int]bool{head: true, 1: true} // head + oldest
+	want := map[int]bool{head: true}
 	for target := 1; target < (1 << depth); target *= 2 {
 		want[head-target] = true
 	}
 	if !reflect.DeepEqual(keep, want) {
 		t.Errorf("keep = %v, want %v", keep, want)
+	}
+	if keep[1] {
+		t.Error("revision 1 unexpectedly kept -- it's far outside every target's reach and other existing checkpoints already satisfy the fallback-floor check")
 	}
 }
 
@@ -142,4 +178,69 @@ func TestRetentionStaysBoundedOverManyPromotions(t *testing.T) {
 		t.Errorf("final retained count = %d, want at least a few (head + oldest + some targets)", len(retained))
 	}
 	t.Logf("final retained set after 1000 promotions: %v (count=%d, max seen=%d)", retained, len(retained), maxSeen)
+
+	// The count staying bounded is necessary but not sufficient: it would
+	// also be true of a (wrong) design that pins the SAME oldest checkpoint
+	// forever and just caps how many OTHER checkpoints accumulate around it.
+	// TestRetainedFloorAdvancesOverManyPromotions below is the test that
+	// actually distinguishes those two cases.
+	if retained[0] == 1 {
+		t.Error("the minimum retained revision is still 1 after 1000 promotions -- the floor should have advanced past the bootstrap checkpoint by now (see TestRetainedFloorAdvancesOverManyPromotions)")
+	}
+}
+
+// TestRetainedFloorAdvancesOverManyPromotions is the property the earlier,
+// incorrect version of RetainedCheckpointsToKeep did NOT have: pinning "the
+// oldest retained checkpoint" is a fallback that guarantees *a* floor
+// exists, not a permanent pin on the SAME checkpoint (revision 1) forever.
+// This drives several thousand sequential promotions -- far more than any
+// single power-of-two target's reach (2^(depth-1) = 512 for depth=10) --
+// and confirms the minimum retained revision number (the effective prune
+// floor CommandLog.PruneBelow would use) genuinely increases over the
+// course of the simulation, proving old history actually becomes prunable
+// over a project's lifetime instead of session_commands growing unbounded
+// forever behind a permanently-pinned revision 1.
+func TestRetainedFloorAdvancesOverManyPromotions(t *testing.T) {
+	depth := 10
+	var retained []int
+	minAt := map[int]int{} // headN checkpoint -> min(retained) at that point, for the log/assertions below
+
+	const totalPromotions = 5000
+	checkpoints := []int{50, 500, 1000, 2000, 5000}
+	nextCheckpoint := 0
+
+	for headN := 1; headN <= totalPromotions; headN++ {
+		keep := RetainedCheckpointsToKeep(retained, headN, depth)
+		retained = retained[:0]
+		for n := range keep {
+			retained = append(retained, n)
+		}
+		sort.Ints(retained)
+
+		if nextCheckpoint < len(checkpoints) && headN == checkpoints[nextCheckpoint] {
+			minAt[headN] = retained[0]
+			nextCheckpoint++
+		}
+	}
+
+	for _, cp := range checkpoints {
+		t.Logf("min(retained) at headN=%d: %d", cp, minAt[cp])
+	}
+
+	if minAt[50] != 1 {
+		t.Errorf("min(retained) at headN=50 = %d, want 1 -- this early, revision 1 (the bootstrap checkpoint) should still be the floor", minAt[50])
+	}
+	if minAt[totalPromotions] == 1 {
+		t.Errorf("min(retained) at headN=%d is still 1 -- the floor never advanced past the bootstrap checkpoint over %d promotions, which is exactly the bug being fixed", totalPromotions, totalPromotions)
+	}
+	if minAt[totalPromotions] <= minAt[50] {
+		t.Errorf("min(retained) did not increase from headN=50 (%d) to headN=%d (%d) -- the floor should have advanced", minAt[50], totalPromotions, minAt[totalPromotions])
+	}
+
+	// Sanity: the floor should also keep advancing further out, not jump
+	// once and then stall (a weaker, but still real, form of "still
+	// unbounded" if the second-ever floor were itself then pinned forever).
+	if minAt[2000] >= minAt[5000] {
+		t.Errorf("min(retained) at headN=2000 (%d) is not smaller than at headN=5000 (%d) -- the floor should keep advancing across widely-separated checkpoints, not stall after its first advance", minAt[2000], minAt[5000])
+	}
 }
