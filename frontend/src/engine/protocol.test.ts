@@ -134,6 +134,31 @@ describe("ProtocolClient", () => {
     expect(JSON.parse(socket.sent[1])).toMatchObject({ seq: 2, action: "ROTATE_COMPONENT" });
   });
 
+  it("caches the fence_token from a LEASE frame and echoes it on every send (ISS-09)", () => {
+    let socket!: FakeSocket;
+    const onControlFrame = vi.fn();
+    const client = new ProtocolClient({ onControlFrame }, (_url) => {
+      socket = new FakeSocket();
+      return socket;
+    });
+    client.connect("ws://example");
+
+    // Before any LEASE frame, fence_token defaults to 0 (the wire default
+    // for a project that has never had more than one write-lease holder).
+    client.send("MOVE_COMPONENT", "uuid-1", { x: 1, y: 1 }, 0);
+    expect(JSON.parse(socket.sent[0])).toMatchObject({ fence_token: 0 });
+
+    socket.emitMessage(
+      JSON.stringify({ type: "LEASE", write_access: true, fence_token: 7 }),
+    );
+    expect(onControlFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "LEASE", fence_token: 7 }),
+    );
+
+    client.send("ROTATE_COMPONENT", "uuid-1", { angle: 90 }, 1);
+    expect(JSON.parse(socket.sent[1])).toMatchObject({ fence_token: 7 });
+  });
+
   it("disconnect closes the socket and reports disconnected", () => {
     let socket!: FakeSocket;
     const onConnectionStateChanged = vi.fn();

@@ -154,6 +154,12 @@ export interface Envelope {
   action: Action;
   target_uuid?: string;
   parameters: EnvelopeParams;
+  // fence_token (ISS-09) echoes back the token from the most recent LEASE
+  // frame this client received (LeaseFrame.fence_token) -- see that field's
+  // doc comment for what it protects against. Optional so an older/other
+  // caller that never learned a token can still omit it, matching the Go
+  // side's `omitempty`.
+  fence_token?: number;
 }
 
 // --- Server -> client control frames (§6.6) ---
@@ -225,6 +231,15 @@ export interface LeaseFrame {
   write_access: boolean;
   holder?: string;
   expires_at?: string;
+  // fence_token (ISS-09) is the current lease's monotonic fencing token,
+  // present whenever write_access is true -- the client must cache it and
+  // echo it back on every mutation it sends thereafter (Envelope.fence_token
+  // / SchEnvelope.fence_token) so the server can reject a mutation from a
+  // connection that's since been fenced out by a later write-lease grant to
+  // someone else, even before this connection's own belief that it still
+  // holds the lease has caught up. Meaningless (and absent) when
+  // write_access is false.
+  fence_token?: number;
 }
 
 export interface SavedFrame {
@@ -444,6 +459,8 @@ export interface SchEnvelope {
   action: SchAction;
   target_uuid?: string;
   parameters: SchEnvelopeParams;
+  // fence_token (ISS-09) -- see Envelope.fence_token's doc comment.
+  fence_token?: number;
 }
 
 export interface SchAckFrame {

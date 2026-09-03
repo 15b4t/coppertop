@@ -84,6 +84,15 @@ type SessionRouter struct {
 
 	mu    sync.Mutex
 	conns map[*Conn]*connState
+	// currentFenceToken (ISS-09) mirrors this project's write lease's own
+	// fence token, updated under mu every time Acquire grants (or re-grants)
+	// it to any connection -- an in-memory cache so applyLocked can reject a
+	// mutation from a connection that's been fenced out by a later Acquire
+	// without an extra DB round-trip per mutation (a per-mutation lease read
+	// would be a real hot-path cost; see the ISS-09 review). See
+	// store.LeaseInfo.FenceToken's doc comment for exactly when this value
+	// changes.
+	currentFenceToken uint64
 }
 
 // NewSessionRouter builds a router around an already-parsed session.
@@ -170,7 +179,7 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 		return
 	}
 
-	info, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+	info, previousHolder, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
 	writable := err == nil
 	r.setWritable(c, writable)
 
@@ -178,12 +187,34 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 	if !writable {
 		holder = info.Holder
 	}
-	r.send(c, LeaseFrame{
+	frame := LeaseFrame{
 		Type:        "LEASE",
 		WriteAccess: writable,
 		Holder:      holder,
 		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
-	})
+	}
+	if writable {
+		frame.FenceToken = info.FenceToken
+		r.mu.Lock()
+		r.currentFenceToken = info.FenceToken
+		r.mu.Unlock()
+
+		// ISS-07: a real write-lease handoff -- this Acquire granted the
+		// lease to c, and someone ELSE (a non-empty, different session)
+		// held it immediately before. The undo/redo stacks are session-
+		// wide, not scoped to whichever connection actually pushed each
+		// entry, so without this c could Undo an edit the previous holder
+		// made that c never asked to reverse. See
+		// session.Session.ClearUndoHistory's doc comment for the full
+		// rationale. Deliberately not checked in renewLeaseUntilClosed:
+		// that path always re-Acquires for THIS SAME c.ID, which can never
+		// itself be "a different session," so it can never observe a real
+		// handoff -- only Attach (a fresh connection) can.
+		if previousHolder != "" && previousHolder != c.ID {
+			r.sess.ClearUndoHistory()
+		}
+	}
+	r.send(c, frame)
 	r.sendBoardLoad(c, writable)
 	if writable {
 		go r.renewLeaseUntilClosed(c)
@@ -225,13 +256,21 @@ func (r *SessionRouter) renewLeaseUntilClosed(c *Conn) {
 			return
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
-			_, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+			info, _, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
 			cancel()
 			if err != nil {
 				r.setWritable(c, false)
 				r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
 				return
 			}
+			// Renewing (this same c.ID re-Acquiring its own lease) never
+			// bumps the fence token (store.LeaseInfo.FenceToken's doc
+			// comment), so this is normally a no-op write of the same
+			// value -- kept anyway so the cache is never stale if it ever
+			// did change out from under an assumption here.
+			r.mu.Lock()
+			r.currentFenceToken = info.FenceToken
+			r.mu.Unlock()
 		}
 	}
 }
@@ -409,6 +448,24 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 
 	if !st.writable {
 		r.sendNack(c, env.Seq, NackNoWriteLease, "")
+		return false, false
+	}
+	// ISS-09: st.writable only reflects what THIS connection last learned
+	// about its own lease state, which can be stale -- a later Acquire may
+	// have already fenced it out (a real handoff, or its own renewal
+	// failing) without this connection having processed that yet (e.g. a
+	// delayed/reordered network packet sent before the fence-out, arriving
+	// after). r.currentFenceToken is this router's own live view, updated
+	// under this same lock by every successful Acquire (Attach,
+	// renewLeaseUntilClosed) regardless of which connection made it, so this
+	// check catches a fenced-out connection immediately rather than waiting
+	// for its own next renewal tick to notice. no_write_lease is reused
+	// (the closed NACK set, CLAUDE.md) rather than inventing a new reason:
+	// semantically this connection no longer has a valid write lease, even
+	// though its own cached st.writable hasn't caught up yet -- same
+	// client-side rollback as any other no_write_lease NACK.
+	if env.FenceToken != r.currentFenceToken {
+		r.sendNack(c, env.Seq, NackNoWriteLease, "stale fence token")
 		return false, false
 	}
 	if env.DocVersion != r.sess.DocVersion {

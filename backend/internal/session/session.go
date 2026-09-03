@@ -145,6 +145,26 @@ func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err
 	return targetUUID, action, params, nil
 }
 
+// ClearUndoHistory discards both stacks -- called on a real write-lease
+// handoff (ISS-07: ws.SessionRouter.Attach, when LeaseStore.Acquire reports
+// a previous holder different from the connection that just acquired). The
+// undo/redo stacks are session-wide, not scoped to any one connection, so
+// without this a session B that takes over the write lease from session A
+// could Undo an edit A made that B never asked to reverse -- not a
+// corruption of the file (every entry is a real, valid inverse), but a real
+// surprise: "undo" no longer means what the person pressing it intended.
+// Clearing on handoff is the simpler of the two fixes this review
+// considered (the other being per-connection-scoped stacks), matching this
+// project's existing single-writer-at-a-time model: whoever currently holds
+// the write lease owns the *entire* undo/redo history going forward, same
+// as they own the entire document.
+func (s *Session) ClearUndoHistory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.undoStack = nil
+	s.redoStack = nil
+}
+
 // applyEntryLocked applies entry and returns the entry that would reverse
 // THIS application (so Undo and Redo can share this), plus what to report.
 // Must be called with s.mu already held.

@@ -30,13 +30,19 @@ const (
 )
 
 // Envelope is every client -> server command frame (§6.5). Every mutation
-// carries seq and doc_version; there is no bare command frame.
+// carries seq and doc_version; there is no bare command frame. FenceToken
+// (ISS-09) echoes back the token from the most recent LEASE frame the
+// client received (LeaseFrame.FenceToken) -- omitted/zero from a client
+// that predates this field, which applyLocked treats as "definitely not the
+// current token" once any real handoff has ever happened on that project,
+// same as any other genuinely stale value.
 type Envelope struct {
 	Seq        uint64          `json:"seq"`
 	DocVersion uint64          `json:"doc_version"`
 	Action     Action          `json:"action"`
 	TargetUUID string          `json:"target_uuid,omitempty"`
 	Parameters json.RawMessage `json:"parameters"`
+	FenceToken uint64          `json:"fence_token,omitempty"`
 }
 
 // MoveComponentParams is Envelope.Parameters for ActionMoveComponent.
@@ -229,12 +235,19 @@ type ErrorFrame struct {
 	Fatal  bool   `json:"fatal"`
 }
 
-// LeaseFrame reports write-lease state (§5.4, §6.6).
+// LeaseFrame reports write-lease state (§5.4, §6.6). FenceToken (ISS-09) is
+// the current lease's monotonic fencing token, sent whenever WriteAccess is
+// true so the client can echo it on every mutation it sends thereafter
+// (Envelope.FenceToken) -- see store.LeaseInfo's doc comment for exactly
+// when this value changes. It is meaningless (and omitted) when
+// WriteAccess is false: a read-only connection never sends mutations, so it
+// has nothing to echo.
 type LeaseFrame struct {
 	Type        string `json:"type"` // "LEASE"
 	WriteAccess bool   `json:"write_access"`
 	Holder      string `json:"holder,omitempty"`
 	ExpiresAt   string `json:"expires_at,omitempty"`
+	FenceToken  uint64 `json:"fence_token,omitempty"`
 }
 
 // SavedFrame confirms a verified, written revision (§6.6, §7.4).

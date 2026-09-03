@@ -49,6 +49,9 @@ type SchematicRouter struct {
 
 	mu    sync.Mutex
 	conns map[*Conn]*schConnState
+	// currentFenceToken (ISS-09) mirrors SessionRouter.currentFenceToken --
+	// see that field's doc comment.
+	currentFenceToken uint64
 }
 
 // NewSchematicRouter builds a router around an already-parsed schematic
@@ -89,7 +92,7 @@ func (r *SchematicRouter) Attach(ctx context.Context, c *Conn) {
 		return
 	}
 
-	info, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+	info, previousHolder, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
 	writable := err == nil
 	r.setWritable(c, writable)
 
@@ -97,12 +100,27 @@ func (r *SchematicRouter) Attach(ctx context.Context, c *Conn) {
 	if !writable {
 		holder = info.Holder
 	}
-	r.send(c, LeaseFrame{
+	frame := LeaseFrame{
 		Type:        "LEASE",
 		WriteAccess: writable,
 		Holder:      holder,
 		ExpiresAt:   info.ExpiresAt.UTC().Format(time.RFC3339),
-	})
+	}
+	if writable {
+		frame.FenceToken = info.FenceToken
+		r.mu.Lock()
+		r.currentFenceToken = info.FenceToken
+		r.mu.Unlock()
+
+		// ISS-07 (see ws.SessionRouter.Attach's identical comment for the
+		// full rationale): a real handoff to c from a different, non-empty
+		// previous holder must clear the schematic session's own undo/redo
+		// history too.
+		if previousHolder != "" && previousHolder != c.ID {
+			r.sess.ClearUndoHistory()
+		}
+	}
+	r.send(c, frame)
 	r.sendSchematicLoad(c)
 	if writable {
 		go r.renewLeaseUntilClosed(c)
@@ -125,13 +143,16 @@ func (r *SchematicRouter) renewLeaseUntilClosed(c *Conn) {
 			return
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
-			_, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
+			info, _, err := r.lease.Acquire(ctx, r.ProjectID, c.ID, r.LeaseTTL)
 			cancel()
 			if err != nil {
 				r.setWritable(c, false)
 				r.send(c, LeaseFrame{Type: "LEASE", WriteAccess: false})
 				return
 			}
+			r.mu.Lock()
+			r.currentFenceToken = info.FenceToken
+			r.mu.Unlock()
 		}
 	}
 }
@@ -220,6 +241,12 @@ func (r *SchematicRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env
 
 	if !st.writable {
 		r.sendNack(c, env.Seq, NackNoWriteLease, "")
+		return false
+	}
+	// ISS-09: see SessionRouter.handleEnvelopeLocked's identical check for
+	// the full rationale.
+	if env.FenceToken != r.currentFenceToken {
+		r.sendNack(c, env.Seq, NackNoWriteLease, "stale fence token")
 		return false
 	}
 	if env.DocVersion != r.sess.DocVersion {

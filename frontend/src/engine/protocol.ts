@@ -11,6 +11,10 @@ import type {
   EnvelopeParams,
 } from "../shared/protocol";
 
+function isLeaseFrame(frame: { type?: string }): frame is ControlFrame & { type: "LEASE" } {
+  return frame.type === "LEASE";
+}
+
 export interface DecodedBuffer {
   bufferId: number;
   elementCount: number;
@@ -81,6 +85,13 @@ export class ProtocolClient {
   private seq = 0;
   private readonly callbacks: ProtocolCallbacks;
   private readonly wsFactory: (url: string) => WebSocketLike;
+  // fenceToken (ISS-09) caches the most recent LEASE frame's own token
+  // (LeaseFrame.fence_token), echoed on every send() thereafter so the
+  // server can reject a mutation from a connection it's since fenced out --
+  // see LeaseFrame.fence_token's doc comment (src/shared/protocol.ts). 0
+  // until the first LEASE frame arrives, matching the wire default for a
+  // project that has never had more than one write-lease holder.
+  private fenceToken = 0;
 
   constructor(callbacks: ProtocolCallbacks, wsFactory?: (url: string) => WebSocketLike) {
     this.callbacks = callbacks;
@@ -116,6 +127,9 @@ export class ProtocolClient {
     } else if (isBoardLoadEnd(frame)) {
       this.callbacks.onBoardLoadEnd?.(frame.doc_version);
     } else {
+      if (isLeaseFrame(frame)) {
+        this.fenceToken = frame.fence_token ?? 0;
+      }
       this.callbacks.onControlFrame?.(frame as ControlFrame);
     }
   }
@@ -130,6 +144,7 @@ export class ProtocolClient {
       action,
       target_uuid: targetUuid,
       parameters,
+      fence_token: this.fenceToken,
     };
     this.ws?.send(encodeEnvelope(env));
     return this.seq;

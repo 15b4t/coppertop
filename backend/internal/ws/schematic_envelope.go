@@ -31,13 +31,15 @@ const (
 
 // SchEnvelope is every client -> server schematic command frame -- same
 // shape/discipline as Envelope (every mutation carries seq and
-// doc_version, no bare command frame).
+// doc_version, no bare command frame), including FenceToken (ISS-09; see
+// Envelope.FenceToken's doc comment).
 type SchEnvelope struct {
 	Seq        uint64          `json:"seq"`
 	DocVersion uint64          `json:"doc_version"`
 	Action     SchAction       `json:"action"`
 	TargetUUID string          `json:"target_uuid,omitempty"`
 	Parameters json.RawMessage `json:"parameters"`
+	FenceToken uint64          `json:"fence_token,omitempty"`
 }
 
 // MoveSymbolParams is SchEnvelope.Parameters for SchActionMoveSymbol.

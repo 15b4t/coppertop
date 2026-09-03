@@ -130,6 +130,17 @@ func (s *Session) Redo() (targetUUID, action string, params json.RawMessage, err
 	return targetUUID, action, params, nil
 }
 
+// ClearUndoHistory discards both stacks -- schsession's counterpart of
+// session.Session.ClearUndoHistory (see that method's doc comment for the
+// real ISS-07 cross-session undo-scoping bug this closes); called on a
+// write-lease handoff (ws.SchematicRouter.Attach).
+func (s *Session) ClearUndoHistory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.undoStack = nil
+	s.redoStack = nil
+}
+
 func (s *Session) applyEntryLocked(entry undoEntry) (reverse undoEntry, action, targetUUID string, params json.RawMessage, err error) {
 	if entry.structural != nil {
 		return s.applyStructuralLocked(entry)

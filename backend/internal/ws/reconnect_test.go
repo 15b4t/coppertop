@@ -81,7 +81,16 @@ func TestReconnectWithFreshSeqCounterDoesNotCollide(t *testing.T) {
 	// NACK{stale_version} -- the DB write happens strictly after both those
 	// checks already passed, so failure at this point told nothing about
 	// permissions or staleness).
-	sendEnvelope(t, second, createViaEnvelope(1, 1))
+	// The second connection is also a real write-lease handoff (ISS-09):
+	// `first` was the previous holder, so the fence token has genuinely
+	// advanced -- a real client caches it from its own LEASE frame
+	// (secondLease, above) and echoes it on every send; do the same here
+	// rather than leaving fence_token at its zero-value default, or this
+	// legitimate mutation would be indistinguishable from the stale-token
+	// case ISS-09 exists to reject.
+	secondEnvelope := createViaEnvelope(1, 1)
+	secondEnvelope["fence_token"] = secondLease["fence_token"]
+	sendEnvelope(t, second, secondEnvelope)
 	secondAck := readFrame(t, second)
 	if secondAck["type"] != "ACK" || secondAck["action"] != "CREATE_VIA" {
 		t.Fatalf("CREATE_VIA over the reconnected client (seq=1 again) = %v, want ACK -- a NACK here (especially invalid_params with a duplicate-key detail) means the fresh connection's restarted seq counter collided with the old connection's already-logged seq, exactly the ISS-01 bug this test guards against", secondAck)

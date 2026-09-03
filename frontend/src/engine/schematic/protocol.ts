@@ -44,11 +44,18 @@ function isSchematicLoad(frame: { type?: string }): frame is SchematicLoadPayloa
   return frame.type === "SCHEMATIC_LOAD";
 }
 
+function isLeaseFrame(frame: { type?: string }): frame is SchControlFrame & { type: "LEASE" } {
+  return frame.type === "LEASE";
+}
+
 export class SchProtocolClient {
   private ws: WebSocketLike | null = null;
   private seq = 0;
   private readonly callbacks: SchProtocolCallbacks;
   private readonly wsFactory: (url: string) => WebSocketLike;
+  // fenceToken (ISS-09) -- mirrors ../protocol.ts's ProtocolClient.fenceToken
+  // exactly (see LeaseFrame.fence_token's doc comment, shared/protocol.ts).
+  private fenceToken = 0;
 
   constructor(callbacks: SchProtocolCallbacks, wsFactory?: (url: string) => WebSocketLike) {
     this.callbacks = callbacks;
@@ -75,6 +82,9 @@ export class SchProtocolClient {
     if (isSchematicLoad(frame)) {
       this.callbacks.onSchematicLoad?.(frame);
     } else {
+      if (isLeaseFrame(frame)) {
+        this.fenceToken = frame.fence_token ?? 0;
+      }
       this.callbacks.onControlFrame?.(frame as SchControlFrame);
     }
   }
@@ -89,6 +99,7 @@ export class SchProtocolClient {
       action,
       target_uuid: targetUuid,
       parameters,
+      fence_token: this.fenceToken,
     };
     this.ws?.send(JSON.stringify(env));
     return this.seq;

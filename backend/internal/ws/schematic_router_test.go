@@ -286,8 +286,14 @@ func TestSchematicReconnectWithFreshSeqCounterDoesNotCollide(t *testing.T) {
 	drainSchematicLoad(t, second)
 
 	// Fresh connection, fresh seq counter restarting at 1 -- already used
-	// (and logged) by the first connection for this same project.
-	sendEnvelope(t, second, schEnvelope(1, 1, "CREATE_JUNCTION", "", map[string]any{"x": 3, "y": 4}))
+	// (and logged) by the first connection for this same project. This is
+	// also a real write-lease handoff (ISS-09): echo the fresh connection's
+	// own fence_token (from secondLease) exactly as a real client would,
+	// or this legitimate mutation would look identical to the stale-token
+	// case ISS-09 exists to reject.
+	secondEnvelope := schEnvelope(1, 1, "CREATE_JUNCTION", "", map[string]any{"x": 3, "y": 4})
+	secondEnvelope["fence_token"] = secondLease["fence_token"]
+	sendEnvelope(t, second, secondEnvelope)
 	secondAck := readFrame(t, second)
 	if secondAck["type"] != "ACK" || secondAck["action"] != "CREATE_JUNCTION" {
 		t.Fatalf("CREATE_JUNCTION over the reconnected client (seq=1 again) = %v, want ACK -- a NACK here means the fresh connection's restarted seq counter collided with the old connection's already-logged seq, the ISS-01 bug this test guards against", secondAck)

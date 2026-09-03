@@ -246,6 +246,24 @@ Two browser tabs, or a single reconnect after a dropped connection, yields two d
 * The lease requires a heartbeat every 10s and expires 30s after the last heartbeat. An expired lease may be taken over by any waiting session.
 * Lease state lives in Postgres (`projects.write_lease_session_id`, `write_lease_expires_at`) so it survives a single-process restart and is correct across replicas — the lock is a conditional `UPDATE`, not in-memory state, so a heartbeat is just calling `Acquire` again.
 
+#### 5.4.1 Full lease state machine (added for ISS-07/ISS-09)
+
+The bullets above were the whole of this section until this update; the mechanics below (renewal cadence, expiry-during-partition behavior, the fencing token, and the `locked`/`no_write_lease` distinction) existed only in code and were never written down. `internal/store.LeaseStore`/`SchematicLeaseStore` implement this state machine identically for the board's and schematic's own lease row (`projects.write_lease_session_id`/`write_lease_expires_at`/`fence_token` and their `sch_` counterparts, migrations `0001_init.sql`/`0007_schematic_session.sql`/`0009_lease_fence_token.sql`); "session" below means whichever of the two a given connection is.
+
+**States, per project.** A lease is *unheld* (`write_lease_session_id IS NULL`, the initial state and the state after every holder's lease has expired with nobody re-acquiring it), *held-valid* (a session ID is set and `write_lease_expires_at` is in the future), or *held-expired* (a session ID is set — see below for why it is never cleared back to `NULL` — but `write_lease_expires_at` has passed). `Acquire(projectID, sessionID, ttl)` succeeds (grants or re-grants the lease to `sessionID`, extending `write_lease_expires_at` to `now()+ttl`) whenever the row is unheld, held-expired, or held-valid by that same `sessionID`; it fails with `ErrLeaseHeld` (reporting the real current holder) only when held-valid by a *different* session.
+
+**Renewal cadence.** `ws.SessionRouter.Attach`/`SchematicRouter.Attach` call `Acquire` once when a connection first attaches (`ttl` = `leaseTTL`, 30s in production, `cmd/server/registry.go`), then start `renewLeaseUntilClosed`, a goroutine that calls `Acquire` again for that same `sessionID` every `ttl/3` (10s) for as long as the connection stays open. This is a heartbeat, not a fresh grant: `Acquire`'s own WHERE clause treats "same session re-acquiring" as always eligible regardless of expiry, so a real editing session (routinely open far longer than the 30s TTL) never actually loses its lease just from time passing, as long as its connection is alive and its renewal goroutine keeps running. If a renewal call ever fails (this connection's `sessionID` no longer matches who currently holds it — someone else's `Acquire` won a race, or a bug elsewhere released it), the connection demotes itself locally (`st.writable = false`) and sends a fresh `LEASE{write_access:false}` frame immediately, rather than waiting to be told by a subsequent mutation's NACK.
+
+**Expiry during a partition.** If a connection's socket dies without a clean close (network partition, tab crash, process kill) or its renewal goroutine stops running (e.g. blocked on a stuck database call past `dbTimeout`), nothing clears its lease proactively — it simply stops being renewed and sits *held-expired* once `write_lease_expires_at` passes, exactly like any other stale state. A clean disconnect (`Detach` → `Release`) reaches the same held-expired state immediately rather than waiting out the TTL, so a waiting second session doesn't have to sit through 30s of dead air. Either way, the next `Acquire` from a different session succeeds once the row is held-expired.
+
+**Why `Release` no longer clears `write_lease_session_id` to `NULL`.** Before ISS-07, `Release` nulled out both `write_lease_session_id` and `write_lease_expires_at`. This lost exactly the information a real handoff needs to react to: "who held this immediately before." `Release` now only moves `write_lease_expires_at` into the past, leaving `write_lease_session_id` set to whichever session released it — behaviorally identical for every existing caller (the row is still eligible for a fresh `Acquire` by anyone), but it means a `Release` that races a fresh `Attach`'s `Acquire` (one of the real handoff triggers named below) still lets that `Acquire` correctly attribute the handoff to the connection that just left, not to "nobody."
+
+**Undo/redo scoping on handoff (ISS-07).** `session.Session`/`schsession.Session`'s `undoStack`/`redoStack` are session-wide (one document, one shared history), not scoped to whichever connection pushed each entry. Without a fix, a second connection that takes over the write lease from a first could `UNDO` an edit it never made — not a corruption of the file (every undo entry is a real, valid inverse), but a real surprise: "undo" stops meaning what the person pressing it intended. `Acquire` now also reports `previousHolder` (the session ID it just displaced, captured in the same statement as the grant, so there's no race window between reading the old value and writing the new one). `Attach` calls `Session.ClearUndoHistory()` (discards both stacks) whenever `previousHolder` is non-empty and differs from the newly-granted connection's own ID — i.e. on a *real* handoff, never on that same connection's own routine heartbeat renewal (which can never itself be "a different session"). Real triggers this catches: a page reload racing its own not-yet-closed predecessor, a second tab taking over, and a stale connection's `Detach`/`Release` losing a race against a fresh `Attach`.
+
+**Fencing token (ISS-09).** The TTL bounds *how long* a stale lease can be mistakenly believed valid; it does not, by itself, guarantee a specific stale message gets rejected once a newer lease already exists elsewhere — a delayed or reordered network packet from a connection that has already lost the lease could in principle still arrive and look, to that connection's own stale local state, like a legitimate mutation. `fence_token`/`sch_fence_token` (one per project, alongside the session ID/expiry columns) is a monotonic counter that advances by exactly 1 the moment `Acquire` grants the lease to a session that displaces a real, different previous holder (the same "non-empty and different" condition as the undo-clearing check above — a fresh project's very first `Acquire`, and every same-session renewal thereafter, leave it unchanged). Every `LEASE{write_access:true}` frame carries the lease's current token; the client caches it and echoes it back as `fence_token` on every mutation `Envelope`/`SchEnvelope` it sends thereafter. `ws.SessionRouter`/`SchematicRouter` each keep their own in-memory `currentFenceToken`, updated under the same lock every time *any* connection's `Acquire` succeeds (`Attach` or a renewal), so `applyLocked` can reject a mutation whose echoed token doesn't match the router's live view — with no extra database round-trip on the mutation path, which a per-mutation lease re-read would have cost. A mismatch NACKs with `no_write_lease` (see below for why, rather than a new reason).
+
+**`locked` vs `no_write_lease` (already correct, now written down).** These two `NACK` reasons cover genuinely different failures and were already correctly distinguished in code before this update (`ws` routers' `nackForError`): `no_write_lease` means *this connection* has no valid claim on the document at all (no lease, someone else's lease, or — as of ISS-09 — a lease that's since been fenced out from under it); `locked` means the connection *does* hold a valid write lease, but the specific target it tried to mutate is individually locked (KiCad's own footprint `(locked)` attribute, checked in `session.Session.Apply`). The client-side rollback is identical for both (§6.5: revert to the pre-gesture transform) — the distinction exists for what the UI tells the user (read-only banner vs. "this part is locked"), not for how the rollback itself behaves. ISS-09's new stale-fence-token case reuses `no_write_lease` rather than inventing a new reason (`CLAUDE.md`'s NACK set is closed): semantically this connection no longer has a valid write lease, even though its own cached belief hasn't caught up to that yet, so it gets the identical rollback treatment as any other `no_write_lease` NACK.
+
 ### 5.5 Mutation Application
 
 1. Client sends an enveloped command (§6.5) carrying its observed `doc_version`.
@@ -410,12 +428,13 @@ Every client→server frame carries an envelope — no bare command frame ever e
   "doc_version": 17,
   "action": "MOVE_COMPONENT",
   "target_uuid": "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001",
-  "parameters": { "x": 108.5, "y": 45.0 }
+  "parameters": { "x": 108.5, "y": 45.0 },
+  "fence_token": 3
 }
 ```
 
 ```json
-{ "seq": 44, "doc_version": 20, "action": "UNDO", "parameters": {} }
+{ "seq": 44, "doc_version": 20, "action": "UNDO", "parameters": {}, "fence_token": 3 }
 ```
 
 **Rules:**
@@ -425,6 +444,7 @@ Every client→server frame carries an envelope — no bare command frame ever e
 * Coordinates are float64 in millimetres. Clients must send snapped values derived from authoritative state, never from float32 render buffers.
 * **Granularity: one mutation per gesture.** Commands are emitted on `pointerup`, not per `pointermove`. Per-frame mutations at 60Hz would take a write lock on a large tree 60 times a second and flood the command log.
 * `UNDO`/`REDO` carry no `target_uuid` and no parameters, because the client doesn't know what it's about to undo — only the server does; see §6.5's `ACK` shape for how the client learns the result.
+* `fence_token` (ISS-09, §5.4.1) echoes back the token from the most recent `LEASE` frame the client received. Omitted (defaults to 0) by a client that predates this field, or before the client has ever seen a `LEASE` frame; a mismatch against the server's current live token for this project NACKs `no_write_lease` even if this connection's own cached belief is that it still holds the lease.
 
 ### 6.5 Server → Client Control Frames
 
@@ -435,7 +455,7 @@ Every client→server frame carries an envelope — no bare command frame ever e
 | `PATCH` | `{doc_version, action, target_uuid, parameters}` | Another session mutated the board (read-only viewers) |
 | `RESYNC` | `{doc_version}` followed by a full `BOARD_LOAD` | Client state discarded and rebuilt |
 | `ERROR` | `{code, detail, fatal}` | Session-level failure (parse error, lease lost, internal) |
-| `LEASE` | `{write_access, holder, expires_at}` | Lease acquired, lost, or available for takeover |
+| `LEASE` | `{write_access, holder, expires_at, fence_token?}` | Lease acquired, lost, or available for takeover. `fence_token` (ISS-09, §5.4.1) is present when `write_access` is true; the client caches it and echoes it on every subsequent mutation. |
 | `SAVED` | `{revision, uri, doc_version}` | Revision written and verified |
 
 A footprint's `locked` field (§6.2) mirrors the same check §5.5 enforces server-side before

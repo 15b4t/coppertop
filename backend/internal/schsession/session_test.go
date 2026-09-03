@@ -193,3 +193,33 @@ func readInstanceReferenceForTest(t *testing.T, sym kicad.Node) string {
 	}
 	return kicad.AtomValue(ref.ChildAt(1))
 }
+
+// TestClearUndoHistoryDiscardsBothStacks is session.Session's own
+// TestClearUndoHistoryDiscardsBothStacks, mirrored here for schsession's
+// independent undo/redo stacks (see session.Session.ClearUndoHistory's doc
+// comment for the ISS-07 rationale this guards).
+func TestClearUndoHistoryDiscardsBothStacks(t *testing.T) {
+	s := newTestSession(t, testSchematic())
+
+	if err := s.Apply(testSymbolUUID, MoveCommand{X: 15, Y: 25}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.Redo(); err != nil {
+		t.Fatalf("Redo before ClearUndoHistory: %v (want it to succeed, proving the redo stack was non-empty)", err)
+	}
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+
+	s.ClearUndoHistory()
+
+	if _, _, _, err := s.Undo(); err != ErrNothingToUndo {
+		t.Errorf("Undo() after ClearUndoHistory err = %v, want ErrNothingToUndo", err)
+	}
+	if _, _, _, err := s.Redo(); err != ErrNothingToRedo {
+		t.Errorf("Redo() after ClearUndoHistory err = %v, want ErrNothingToRedo", err)
+	}
+}

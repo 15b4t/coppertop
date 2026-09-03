@@ -225,3 +225,39 @@ func TestApplyFlipThenUndoThenRedo(t *testing.T) {
 		t.Errorf("after redo: layer = %q, want B.Cu", kicad.AtomValue(l.ChildAt(1)))
 	}
 }
+
+// TestClearUndoHistoryDiscardsBothStacks is ISS-07's unit-level guard on
+// Session.ClearUndoHistory itself, underneath the WS-level regression test
+// (ws.TestUndoHistoryClearsOnWriteLeaseHandoff) that exercises this through
+// a real write-lease handoff: after clearing, both Undo and Redo must
+// behave exactly as they would on a session that never had any history at
+// all (ErrNothingToUndo/ErrNothingToRedo), not silently succeed against
+// whatever was pushed before the clear.
+func TestClearUndoHistoryDiscardsBothStacks(t *testing.T) {
+	s := newTestSession(t, testBoard())
+
+	if err := s.Apply(testUUID, MoveCommand{X: 15, Y: 25}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	// Sanity check: there is now one redo entry available (the just-undone
+	// move), proving this test actually exercises non-empty stacks.
+	if _, _, _, err := s.Redo(); err != nil {
+		t.Fatalf("Redo before ClearUndoHistory: %v (want it to succeed, proving the redo stack was non-empty)", err)
+	}
+
+	// Re-populate both stacks (undo the redo above), then clear.
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	s.ClearUndoHistory()
+
+	if _, _, _, err := s.Undo(); err != ErrNothingToUndo {
+		t.Errorf("Undo() after ClearUndoHistory err = %v, want ErrNothingToUndo", err)
+	}
+	if _, _, _, err := s.Redo(); err != ErrNothingToRedo {
+		t.Errorf("Redo() after ClearUndoHistory err = %v, want ErrNothingToRedo", err)
+	}
+}
