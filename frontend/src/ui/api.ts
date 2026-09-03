@@ -963,6 +963,15 @@ export interface ReadinessResponse {
   erc_clean: GateResult;
   footprints_assigned: GateResult;
   zones_filled: GateResult;
+  /** Fix 4, ISS-02: "fail" iff some live zone's own CREATE_ZONE command was
+   * logged with a degraded fill (a real, disclosed clearance-precision
+   * compromise -- see internal/zonefill's package doc). "unknown" when any
+   * live zone predates that tracking (came from the uploaded file, or was
+   * created before this gate shipped) and can't be classified either way --
+   * never silently "pass" in that case. This is the one gate
+   * ManufacturingScreen.tsx actually blocks exports on; every other gate
+   * here stays informational. */
+  zones_degraded: GateResult;
   schematic_pcb_in_sync: GateResult;
 }
 

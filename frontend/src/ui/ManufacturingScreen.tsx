@@ -26,6 +26,7 @@ const GATES: { key: keyof ReadinessResponse; label: string }[] = [
   { key: "erc_clean", label: "ERC clean" },
   { key: "footprints_assigned", label: "All footprints assigned" },
   { key: "zones_filled", label: "Zones filled" },
+  { key: "zones_degraded", label: "No degraded zone fills" },
   { key: "schematic_pcb_in_sync", label: "Schematic ↔ PCB in sync" },
 ];
 
@@ -59,6 +60,14 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
   const [downloading, setDownloading] = useState<string | null>(null);
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
   const [checkingGates, setCheckingGates] = useState(false);
+  // Deliberate, disclosed exception (Fix 4, ISS-02): zones_degraded is the
+  // ONE pre-flight gate this screen actually blocks exports on, with an
+  // explicit override. Every other gate here stays purely informational --
+  // this is not a template for gating on the other four.
+  const [overrideDegradedZones, setOverrideDegradedZones] = useState(false);
+
+  const zonesDegradedFailing = readiness?.zones_degraded.status === "fail";
+  const exportsBlocked = zonesDegradedFailing && !overrideDegradedZones;
 
   const handleDownload = async (o: Output) => {
     setDownloading(o.label);
@@ -73,6 +82,10 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
 
   const handleRunChecks = async () => {
     setCheckingGates(true);
+    // A re-run can surface a DIFFERENT zone as degraded (or resolve the
+    // current one) -- a stale override checked against the old gate result
+    // must not silently carry over and unblock a new, unreviewed failure.
+    setOverrideDegradedZones(false);
     try {
       const result = await getManufacturingReadiness(project.id);
       setReadiness(result);
@@ -163,7 +176,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                 <button
                   key={o.label}
                   type="button"
-                  disabled={downloading !== null}
+                  disabled={downloading !== null || exportsBlocked}
                   onClick={() => void handleDownload(o)}
                   className="flex h-8 w-full cursor-pointer items-center gap-2.5 border-b border-app-line-soft text-left hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -177,15 +190,26 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
               <Button
                 size="lg"
                 className="mt-3 w-full"
-                disabled={downloading !== null}
+                disabled={downloading !== null || exportsBlocked}
                 onClick={() => void handleGeneratePackage()}
               >
                 {downloading === "Generate package" ? "Generating…" : "Generate package"}
               </Button>
               <div className="mt-2 font-mono text-[10.5px] text-app-faint">
-                Generates real Gerbers, drill, position, and fab-drawing files, plus a BOM if a schematic exists --
-                not gated on the pre-flight checks passing.
+                Generates real Gerbers, drill, position, and fab-drawing files, plus a BOM if a schematic exists.
+                {!zonesDegradedFailing && " Not gated on the other pre-flight checks passing."}
               </div>
+              {zonesDegradedFailing && (
+                <label className="mt-2 flex items-start gap-2 text-[11px] text-err">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={overrideDegradedZones}
+                    onChange={(e) => setOverrideDegradedZones(e.target.checked)}
+                  />
+                  <span>Export anyway -- I understand a zone fill may have a clearance gap</span>
+                </label>
+              )}
             </div>
           </div>
         </div>
