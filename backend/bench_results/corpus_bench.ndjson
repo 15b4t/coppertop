@@ -1,0 +1,816 @@
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":25487706,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":218360451.89786795,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"node_count","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":789303,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":6992771,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":795894360.0469685,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":23214088,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":383264,"unit":"bytes","note":"3425 entries"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":8808,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":23606160,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":4.241511150736132,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":52912023,"unit":"ns","note":"2000 cycles, 789303-\u003e833303-\u003e789303 nodes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":7294095,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":167425705.31368184,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"node_count","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":171163,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":2316170,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":527257930.117392,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":5109768,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":159312,"unit":"bytes","note":"1207 entries"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":10440,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":5279520,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":4.323155797608782,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":9369983,"unit":"ns","note":"2000 cycles, 171163-\u003e215163-\u003e171163 nodes"}
+{"timestamp":"2026-09-08T18:58:29Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":42536748,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":214807699.9210189,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"node_count","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":1466644,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":14012416,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":652080340.7492326,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":38090392,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":656064,"unit":"bytes","note":"8646 entries"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":182920,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":38929376,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":4.2605269151309795,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":82045248,"unit":"ns","note":"2000 cycles, 1466644-\u003e1510644-\u003e1466644 nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":294352,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":176000163.07006577,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"node_count","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":7089,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":61804,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":838230535.2404374,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":176096,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":5480,"unit":"bytes","note":"48 entries"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":600,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":182176,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":3.5165038798594757,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":353961,"unit":"ns","note":"2000 cycles, 7089-\u003e51089-\u003e7089 nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":22176318,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":282183363.3518423,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"node_count","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":793831,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":7884639,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":793668296.0373962,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":20862984,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":328048,"unit":"bytes","note":"4829 entries"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":40344,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":21231376,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:30Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":3.392792469160029,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":40439868,"unit":"ns","note":"2000 cycles, 793831-\u003e837831-\u003e793831 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":497003,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":228223974.503172,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"node_count","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":16609,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":156578,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":724418500.6833655,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":487488,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":17704,"unit":"bytes","note":"127 entries"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":1192,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":506384,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":4.464365059773601,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":1597918,"unit":"ns","note":"2000 cycles, 16609-\u003e60609-\u003e16609 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":1143071,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":184801294.0578494,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"node_count","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":30193,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":492345,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":429050767.24654454,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":899080,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":20840,"unit":"bytes","note":"176 entries"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":9400,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":929320,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":4.399335356299203,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":1892109,"unit":"ns","note":"2000 cycles, 30193-\u003e74193-\u003e30193 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1667035,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":167538773.93096125,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"node_count","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":40046,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":517651,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":539539187.5993671,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1185800,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":71656,"unit":"bytes","note":"478 entries"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":4264,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1261720,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":4.517549670059758,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1800841,"unit":"ns","note":"2000 cycles, 40046-\u003e84046-\u003e40046 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":15128,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":222501322.05182442,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"node_count","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":521,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":4519,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":744855056.4284133,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":12256,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":48,"unit":"bytes","note":"0 entries"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":2120,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":14424,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":4.285204991087344,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":33331,"unit":"ns","note":"2000 cycles, 521-\u003e44521-\u003e521 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1758182,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":164949931.23578787,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"node_count","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":42347,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":418340,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":693244729.1676626,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1226856,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":41064,"unit":"bytes","note":"772 entries"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":4168,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1272088,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":4.386328841565176,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":2829312,"unit":"ns","note":"2000 cycles, 42347-\u003e86347-\u003e42347 nodes"}
+{"timestamp":"2026-09-08T18:58:31Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":491911605,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":172402468.5288732,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"node_count","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":11563859,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":118470035,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":715850003.7583343,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":282695688,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":2883840,"unit":"bytes","note":"24559 entries"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":153992,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":285733520,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:32Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":3.3692298757970693,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":565129051,"unit":"ns","note":"2000 cycles, 11563859-\u003e11607859-\u003e11563859 nodes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":10861800,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":255059382.42280287,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"node_count","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":390619,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":3644898,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":760077236.7292582,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":11554416,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":379104,"unit":"bytes","note":"3360 entries"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":32984,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":11966504,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":4.31940756654986,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":16607298,"unit":"ns","note":"2000 cycles, 390619-\u003e434619-\u003e390619 nodes"}
+{"timestamp":"2026-09-08T18:58:34Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":167350132,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"large.kicad_pcb","board_bytes":56284471,"value":336327616.40128255,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"node_count","board":"large.kicad_pcb","board_bytes":56284471,"value":5898986,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":56595124,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"large.kicad_pcb","board_bytes":56284471,"value":994510958.2231855,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":150091768,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":4673152,"unit":"bytes","note":"31935 entries"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":231400,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"large.kicad_pcb","board_bytes":56284471,"value":154996320,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:35Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"large.kicad_pcb","board_bytes":56284471,"value":2.753802554171647,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":255235567,"unit":"ns","note":"2000 cycles, 5898986-\u003e5942986-\u003e5898986 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"large.kicad_pcb","board_bytes":56284471,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":13597459,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"medium.kicad_pcb","board_bytes":2343658,"value":172359997.5554256,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"medium.kicad_pcb","board_bytes":2343658,"value":307097,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":4108186,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"medium.kicad_pcb","board_bytes":2343658,"value":570484880.6748283,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":7819232,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":246064,"unit":"bytes","note":"3579 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":31432,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"medium.kicad_pcb","board_bytes":2343658,"value":8096728,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"medium.kicad_pcb","board_bytes":2343658,"value":3.454739556710066,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":16950619,"unit":"ns","note":"2000 cycles, 307097-\u003e351097-\u003e307097 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"medium.kicad_pcb","board_bytes":2343658,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1922332,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"megadesk.kicad_pcb","board_bytes":352121,"value":183173874.23192248,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"megadesk.kicad_pcb","board_bytes":352121,"value":48914,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":457661,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"megadesk.kicad_pcb","board_bytes":352121,"value":769392629.0420202,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1177608,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":38504,"unit":"bytes","note":"312 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":4296,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1220408,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"megadesk.kicad_pcb","board_bytes":352121,"value":3.465876786672763,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":2556036,"unit":"ns","note":"2000 cycles, 48914-\u003e92914-\u003e48914 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"megadesk.kicad_pcb","board_bytes":352121,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":1166433,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":187878772.29125035,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":30149,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":411996,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":531917785.6095691,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":735240,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":21160,"unit":"bytes","note":"181 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":2248,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":758648,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":3.4618066329603736,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":1428745,"unit":"ns","note":"2000 cycles, 30149-\u003e74149-\u003e30149 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":1773868,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"mumo.kicad_pcb","board_bytes":296661,"value":167239614.2215768,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"mumo.kicad_pcb","board_bytes":296661,"value":43005,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":573143,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"mumo.kicad_pcb","board_bytes":296661,"value":517603809.1715331,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":1259512,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":35880,"unit":"bytes","note":"271 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":2264,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"mumo.kicad_pcb","board_bytes":296661,"value":1297656,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"mumo.kicad_pcb","board_bytes":296661,"value":4.374204900543044,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":2520119,"unit":"ns","note":"2000 cycles, 43005-\u003e87005-\u003e43005 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"mumo.kicad_pcb","board_bytes":296661,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":19058571,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":251256822.980065,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":679098,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":6290385,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":761256425.4811113,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":19978232,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":346976,"unit":"bytes","note":"2858 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":17384,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":20342592,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":4.248132855642865,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":43806564,"unit":"ns","note":"2000 cycles, 679098-\u003e723098-\u003e679098 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":1084393,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":137420658.37754396,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":21587,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":281708,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":528980362.6450083,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":645128,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4952,"unit":"bytes","note":"58 entries"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4744,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":654824,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4.394261095974983,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":1611841,"unit":"ns","note":"2000 cycles, 21587-\u003e65587-\u003e21587 nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":1842716,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openctd.kicad_pcb","board_bytes":356819,"value":193637543.71265024,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:36Z","git_commit":"c2ab0c8","metric":"node_count","board":"openctd.kicad_pcb","board_bytes":356819,"value":45357,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":465325,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openctd.kicad_pcb","board_bytes":356819,"value":766816740.9874818,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":1193992,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":9560,"unit":"bytes","note":"143 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":2312,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openctd.kicad_pcb","board_bytes":356819,"value":1205864,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openctd.kicad_pcb","board_bytes":356819,"value":3.379483715833518,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":2405028,"unit":"ns","note":"2000 cycles, 45357-\u003e89357-\u003e45357 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openctd.kicad_pcb","board_bytes":356819,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":54142526,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openmower.kicad_pcb","board_bytes":12833337,"value":237028782.14437205,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"node_count","board":"openmower.kicad_pcb","board_bytes":12833337,"value":1873364,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":17717222,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openmower.kicad_pcb","board_bytes":12833337,"value":724342506.9686432,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":53491704,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":570880,"unit":"bytes","note":"3794 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":38184,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openmower.kicad_pcb","board_bytes":12833337,"value":54100768,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openmower.kicad_pcb","board_bytes":12833337,"value":4.2156430552708155,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":104169483,"unit":"ns","note":"2000 cycles, 1873364-\u003e1917364-\u003e1873364 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openmower.kicad_pcb","board_bytes":12833337,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":104322,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":170069592.22407547,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"node_count","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":2213,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":25336,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":700268392.8007579,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":61408,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":1384,"unit":"bytes","note":"11 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":520,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":63312,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":3.5684815691579304,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":92960,"unit":"ns","note":"2000 cycles, 2213-\u003e46213-\u003e2213 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1506547,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":184504034.72311187,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"node_count","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":39397,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":489429,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":567935287.8558483,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1177608,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":37352,"unit":"bytes","note":"294 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":2344,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1217304,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":4.3793584780762975,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":2335239,"unit":"ns","note":"2000 cycles, 39397-\u003e83397-\u003e39397 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":1794616,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"qron0b.kicad_pcb","board_bytes":357790,"value":199368555.72445583,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"node_count","board":"qron0b.kicad_pcb","board_bytes":357790,"value":50286,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":672065,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"qron0b.kicad_pcb","board_bytes":357790,"value":532374100.7194244,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":1513480,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":43560,"unit":"bytes","note":"391 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":4248,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"qron0b.kicad_pcb","board_bytes":357790,"value":1561288,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"qron0b.kicad_pcb","board_bytes":357790,"value":4.363699376729366,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":2831681,"unit":"ns","note":"2000 cycles, 50286-\u003e94286-\u003e50286 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"qron0b.kicad_pcb","board_bytes":357790,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1808702,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":163851756.67412323,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"node_count","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":42481,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":382022,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":775764223.0028638,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1259528,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":23848,"unit":"bytes","note":"223 entries"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":2104,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1285480,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":4.337577060254624,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":2029047,"unit":"ns","note":"2000 cycles, 42481-\u003e86481-\u003e42481 nodes"}
+{"timestamp":"2026-09-08T18:58:37Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1665980,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":180385118.66889158,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":37135,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":426494,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":704624215.1120532,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1005576,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":4952,"unit":"bytes","note":"68 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":632,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1011160,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":3.3647235772898796,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":2388577,"unit":"ns","note":"2000 cycles, 37135-\u003e81135-\u003e37135 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1687018,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":171384656.23958963,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":42739,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":577611,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":500560065.5112178,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1226760,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":5416,"unit":"bytes","note":"47 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":552,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1232728,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":4.263591683988808,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":2284285,"unit":"ns","note":"2000 cycles, 42739-\u003e86739-\u003e42739 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":1858473,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"small.kicad_pcb","board_bytes":325626,"value":175211584.99477798,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"small.kicad_pcb","board_bytes":325626,"value":45701,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":600783,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"small.kicad_pcb","board_bytes":325626,"value":542002686.4941251,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":1095672,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":36584,"unit":"bytes","note":"282 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":4168,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"small.kicad_pcb","board_bytes":325626,"value":1136424,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"small.kicad_pcb","board_bytes":325626,"value":3.489967017375762,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":1985346,"unit":"ns","note":"2000 cycles, 45701-\u003e89701-\u003e45701 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"small.kicad_pcb","board_bytes":325626,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1715731,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"small_v10.kicad_pcb","board_bytes":329592,"value":192100043.654862,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"small_v10.kicad_pcb","board_bytes":329592,"value":45894,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":522580,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"small_v10.kicad_pcb","board_bytes":329592,"value":630701519.3845918,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1103880,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":36584,"unit":"bytes","note":"282 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":4232,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1144696,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"small_v10.kicad_pcb","board_bytes":329592,"value":3.4730697347022987,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":2059322,"unit":"ns","note":"2000 cycles, 45894-\u003e89894-\u003e45894 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"small_v10.kicad_pcb","board_bytes":329592,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":404192,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":273988599.47747606,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":15522,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":246272,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":449681652.8066528,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":374792,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":17256,"unit":"bytes","note":"120 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":2616,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":394664,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":3.56375063208842,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":966174,"unit":"ns","note":"2000 cycles, 15522-\u003e59522-\u003e15522 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":1999262,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":156152620.31689695,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":44773,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":609019,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":512611265.0015845,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":1316872,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":20008,"unit":"bytes","note":"163 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":2232,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":1339112,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":4.289413498190204,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":3347317,"unit":"ns","note":"2000 cycles, 44773-\u003e88773-\u003e44773 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":21364705,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"virgo.kicad_pcb","board_bytes":5888258,"value":275606801.03001654,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"node_count","board":"virgo.kicad_pcb","board_bytes":5888258,"value":750047,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":7039648,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"virgo.kicad_pcb","board_bytes":5888258,"value":836442106.196219,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":19634168,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":82048,"unit":"bytes","note":"1357 entries"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":175608,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"virgo.kicad_pcb","board_bytes":5888258,"value":19891824,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"virgo.kicad_pcb","board_bytes":5888258,"value":3.378218821254096,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":36857206,"unit":"ns","note":"2000 cycles, 750047-\u003e794047-\u003e750047 nodes"}
+{"timestamp":"2026-09-08T18:58:38Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"virgo.kicad_pcb","board_bytes":5888258,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":270455821,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":257485790.99726608,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"node_count","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":7725859,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":99811430,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":697700964.709152,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":185702504,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":4667904,"unit":"bytes","note":"31935 entries"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":220888,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":190591296,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:39Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":2.7368655435882183,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:40Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":354093791,"unit":"ns","note":"2000 cycles, 7725859-\u003e7769859-\u003e7725859 nodes"}
+{"timestamp":"2026-09-08T18:58:40Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":22675810,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":245010961.01969454,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"node_count","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":797420,"unit":"nodes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":7301733,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":760890873.4405928,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":23173128,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":330720,"unit":"bytes","note":"2604 entries"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":16728,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":23520576,"unit":"bytes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":4.233500641309242,"unit":"ratio"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":30743853,"unit":"ns","note":"2000 cycles, 797420-\u003e841420-\u003e797420 nodes"}
+{"timestamp":"2026-09-08T18:58:41Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":21878033,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":254387905.8962933,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"node_count","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":789303,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":6941409,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":801783470.762204,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":23214104,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":424288,"unit":"bytes","note":"3425 entries"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":14056,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":23652448,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:07Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":4.249828092930258,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":47244770,"unit":"ns","note":"2000 cycles, 789303-\u003e833303-\u003e789303 nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"OpenMD.kicad_pcb","board_bytes":5565507,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":5350496,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":228244073.07285157,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"node_count","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":171163,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":1881029,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":649229225.0677688,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":5109768,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":159312,"unit":"bytes","note":"1207 entries"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":10440,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":5279520,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":4.323155797608782,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":13333257,"unit":"ns","note":"2000 cycles, 171163-\u003e215163-\u003e171163 nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"bitaxeGamma.kicad_pcb","board_bytes":1221219,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":59531334,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":153485910.46187544,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"node_count","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":1466644,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":13030216,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":701233271.9580396,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":38090760,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":656048,"unit":"bytes","note":"8646 entries"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":182920,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":38929728,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:08Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":4.260565438879064,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":85289665,"unit":"ns","note":"2000 cycles, 1466644-\u003e1510644-\u003e1466644 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"boatcontrol.kicad_pcb","board_bytes":9137221,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":280460,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":184717963.34593168,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":7089,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":59468,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":871157597.3632878,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":176096,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":5480,"unit":"bytes","note":"48 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":600,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":182176,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":3.5165038798594757,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":393826,"unit":"ns","note":"2000 cycles, 7089-\u003e51089-\u003e7089 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"byrantech_switch.kicad_pcb","board_bytes":51806,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":21596063,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":289765222.485228,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":793831,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":7738656,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":808640156.6370181,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":20862984,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":328048,"unit":"bytes","note":"4829 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":40344,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":21231376,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":3.392792469160029,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":43857756,"unit":"ns","note":"2000 cycles, 793831-\u003e837831-\u003e793831 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"cynthion.kicad_pcb","board_bytes":6257788,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":461709,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":245669891.64170507,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":16609,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":141708,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":800434696.700257,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":487392,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":17704,"unit":"bytes","note":"127 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":1192,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":506288,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":4.463518707902811,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":1465784,"unit":"ns","note":"2000 cycles, 16609-\u003e60609-\u003e16609 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"ds4typec.kicad_pcb","board_bytes":113428,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":1205652,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":175208932.59414822,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":30193,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":321905,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":656221556.049145,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":899176,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":20840,"unit":"bytes","note":"176 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":9400,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":929416,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":4.399789813530517,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":1786477,"unit":"ns","note":"2000 cycles, 30193-\u003e74193-\u003e30193 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"dsoxlan.kicad_pcb","board_bytes":211241,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1631195,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":171219872.54742688,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":40046,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":497635,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":561240668.3613492,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1185800,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":71656,"unit":"bytes","note":"478 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":4264,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":1261720,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":4.517549670059758,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":2022136,"unit":"ns","note":"2000 cycles, 40046-\u003e84046-\u003e40046 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"esp32s3_devboard.kicad_pcb","board_bytes":279293,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":13775,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":244355716.87840292,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":521,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":4258,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":790511977.4542038,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":12256,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":48,"unit":"bytes","note":"0 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":2120,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":14424,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":4.285204991087344,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":27420,"unit":"ns","note":"2000 cycles, 521-\u003e44521-\u003e521 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"filmscanner.kicad_pcb","board_bytes":3366,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1919409,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":151094425.4194911,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"node_count","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":42347,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":454325,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":638335992.956584,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1226760,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":41048,"unit":"bytes","note":"772 entries"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":4168,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":1271976,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":4.385942650648938,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":2638245,"unit":"ns","note":"2000 cycles, 42347-\u003e86347-\u003e42347 nodes"}
+{"timestamp":"2026-09-08T19:00:09Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"gb_cart256k.kicad_pcb","board_bytes":290012,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:10Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":476380145,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:10Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":178023320.01053488,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:10Z","git_commit":"c2ab0c8","metric":"node_count","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":11563859,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:10Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":114444530,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:10Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":741029518.8420101,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:11Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":282695688,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:11Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":2883840,"unit":"bytes","note":"24559 entries"}
+{"timestamp":"2026-09-08T19:00:11Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":153992,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:11Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":285733520,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:11Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":3.3692298757970693,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":546895638,"unit":"ns","note":"2000 cycles, 11563859-\u003e11607859-\u003e11563859 nodes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"jetson-agx-thor-baseboard.kicad_pcb","board_bytes":84806775,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":10529394,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":263111438.3220915,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"node_count","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":390619,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":3482909,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":795428189.4818382,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":11554784,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":379104,"unit":"bytes","note":"3360 entries"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":32984,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":11966872,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":4.319540399161999,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":19499174,"unit":"ns","note":"2000 cycles, 390619-\u003e434619-\u003e390619 nodes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"kit-dev-coldfire-xilinx_5213.kicad_pcb","board_bytes":2770404,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":166003290,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"large.kicad_pcb","board_bytes":56284471,"value":339056358.4613293,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:12Z","git_commit":"c2ab0c8","metric":"node_count","board":"large.kicad_pcb","board_bytes":56284471,"value":5898986,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":54739081,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"large.kicad_pcb","board_bytes":56284471,"value":1028231931.7710139,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":150091784,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":4667904,"unit":"bytes","note":"31935 entries"}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"large.kicad_pcb","board_bytes":56284471,"value":280728,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"large.kicad_pcb","board_bytes":56284471,"value":155040416,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:13Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"large.kicad_pcb","board_bytes":56284471,"value":2.754586002949197,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"large.kicad_pcb","board_bytes":56284471,"value":248436692,"unit":"ns","note":"2000 cycles, 5898986-\u003e5942986-\u003e5898986 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"large.kicad_pcb","board_bytes":56284471,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":12978420,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"medium.kicad_pcb","board_bytes":2343658,"value":180581149.32326123,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"medium.kicad_pcb","board_bytes":2343658,"value":307097,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":3748531,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"medium.kicad_pcb","board_bytes":2343658,"value":625220386.3326727,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":7819424,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":246064,"unit":"bytes","note":"3579 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"medium.kicad_pcb","board_bytes":2343658,"value":31432,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"medium.kicad_pcb","board_bytes":2343658,"value":8096920,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"medium.kicad_pcb","board_bytes":2343658,"value":3.4548214799258252,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"medium.kicad_pcb","board_bytes":2343658,"value":14266151,"unit":"ns","note":"2000 cycles, 307097-\u003e351097-\u003e307097 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"medium.kicad_pcb","board_bytes":2343658,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1743658,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"megadesk.kicad_pcb","board_bytes":352121,"value":201943844.4924406,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"megadesk.kicad_pcb","board_bytes":352121,"value":48914,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":645133,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"megadesk.kicad_pcb","board_bytes":352121,"value":545811483.8335661,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1177608,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":38504,"unit":"bytes","note":"312 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"megadesk.kicad_pcb","board_bytes":352121,"value":4296,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"megadesk.kicad_pcb","board_bytes":352121,"value":1220408,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"megadesk.kicad_pcb","board_bytes":352121,"value":3.465876786672763,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"megadesk.kicad_pcb","board_bytes":352121,"value":2462283,"unit":"ns","note":"2000 cycles, 48914-\u003e92914-\u003e48914 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"megadesk.kicad_pcb","board_bytes":352121,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":1071036,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":204613103.574483,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":30149,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":266514,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":822275752.8685173,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":735240,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":21160,"unit":"bytes","note":"181 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":2248,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":758648,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":3.4618066329603736,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":1362595,"unit":"ns","note":"2000 cycles, 30149-\u003e74149-\u003e30149 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"minuet_light.kicad_pcb","board_bytes":219148,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":1741734,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"mumo.kicad_pcb","board_bytes":296661,"value":170325089.82427856,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"mumo.kicad_pcb","board_bytes":296661,"value":43005,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":568653,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"mumo.kicad_pcb","board_bytes":296661,"value":521690732.30951035,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":1259512,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":35880,"unit":"bytes","note":"271 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"mumo.kicad_pcb","board_bytes":296661,"value":2264,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"mumo.kicad_pcb","board_bytes":296661,"value":1297656,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"mumo.kicad_pcb","board_bytes":296661,"value":4.374204900543044,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"mumo.kicad_pcb","board_bytes":296661,"value":2592351,"unit":"ns","note":"2000 cycles, 43005-\u003e87005-\u003e43005 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"mumo.kicad_pcb","board_bytes":296661,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":22260575,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":215115557.43730786,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":679098,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":6077603,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":787908654.1190664,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":19978232,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":346976,"unit":"bytes","note":"2858 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":17384,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":20342592,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":4.248132855642865,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":40530962,"unit":"ns","note":"2000 cycles, 679098-\u003e723098-\u003e679098 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"nestmini.kicad_pcb","board_bytes":4788596,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":790546,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":188500099.9309338,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":21587,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":278336,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":535388882.5017245,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":645128,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4952,"unit":"bytes","note":"58 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4744,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":654824,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":4.394261095974983,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":1955503,"unit":"ns","note":"2000 cycles, 21587-\u003e65587-\u003e21587 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"olimex_rvpc.kicad_pcb","board_bytes":149018,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":1654917,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openctd.kicad_pcb","board_bytes":356819,"value":215611417.37017626,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"node_count","board":"openctd.kicad_pcb","board_bytes":356819,"value":45357,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":472428,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openctd.kicad_pcb","board_bytes":356819,"value":755287578.2129763,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":1193992,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":9560,"unit":"bytes","note":"143 entries"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openctd.kicad_pcb","board_bytes":356819,"value":2312,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openctd.kicad_pcb","board_bytes":356819,"value":1205864,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openctd.kicad_pcb","board_bytes":356819,"value":3.379483715833518,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openctd.kicad_pcb","board_bytes":356819,"value":2265446,"unit":"ns","note":"2000 cycles, 45357-\u003e89357-\u003e45357 nodes"}
+{"timestamp":"2026-09-08T19:00:14Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openctd.kicad_pcb","board_bytes":356819,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":53433337,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openmower.kicad_pcb","board_bytes":12833337,"value":240174724.62930775,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"openmower.kicad_pcb","board_bytes":12833337,"value":1873364,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":16962096,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openmower.kicad_pcb","board_bytes":12833337,"value":756589103.1391404,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":53491704,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":570880,"unit":"bytes","note":"3794 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openmower.kicad_pcb","board_bytes":12833337,"value":38184,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openmower.kicad_pcb","board_bytes":12833337,"value":54100768,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openmower.kicad_pcb","board_bytes":12833337,"value":4.2156430552708155,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openmower.kicad_pcb","board_bytes":12833337,"value":95929423,"unit":"ns","note":"2000 cycles, 1873364-\u003e1917364-\u003e1873364 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openmower.kicad_pcb","board_bytes":12833337,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":97647,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":181695290.17788565,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":2213,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":25606,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":692884480.1999532,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":61408,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":1384,"unit":"bytes","note":"11 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":520,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":63312,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":3.5684815691579304,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":92048,"unit":"ns","note":"2000 cycles, 2213-\u003e46213-\u003e2213 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"openrpncalc_enterstab.kicad_pcb","board_bytes":17742,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1644718,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":169004048.11037514,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":39397,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":362599,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":766587883.5848968,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1177608,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":37352,"unit":"bytes","note":"294 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":2344,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":1217304,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":4.3793584780762975,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":2395011,"unit":"ns","note":"2000 cycles, 39397-\u003e83397-\u003e39397 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"pmw3610.kicad_pcb","board_bytes":277964,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":2169441,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"qron0b.kicad_pcb","board_bytes":357790,"value":164922669.01934648,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"qron0b.kicad_pcb","board_bytes":357790,"value":50286,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":681979,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"qron0b.kicad_pcb","board_bytes":357790,"value":524634922.77621454,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":1513480,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":43560,"unit":"bytes","note":"391 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"qron0b.kicad_pcb","board_bytes":357790,"value":4248,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"qron0b.kicad_pcb","board_bytes":357790,"value":1561288,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"qron0b.kicad_pcb","board_bytes":357790,"value":4.363699376729366,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"qron0b.kicad_pcb","board_bytes":357790,"value":3000371,"unit":"ns","note":"2000 cycles, 50286-\u003e94286-\u003e50286 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"qron0b.kicad_pcb","board_bytes":357790,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1635932,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":181156062.7214334,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":42481,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":529582,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":559609276.7503427,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1259528,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":23848,"unit":"bytes","note":"223 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":2104,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":1285480,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":4.337577060254624,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":2563507,"unit":"ns","note":"2000 cycles, 42481-\u003e86481-\u003e42481 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"qspi_pmod.kicad_pcb","board_bytes":296359,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1207974,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":248778533.31280312,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":37135,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":482677,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":622606836.4558494,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1005576,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":4952,"unit":"bytes","note":"68 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":632,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1011160,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":3.3647235772898796,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":1404592,"unit":"ns","note":"2000 cycles, 37135-\u003e81135-\u003e37135 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"rgb_cbi.kicad_pcb","board_bytes":300518,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1584608,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":182460898.84690726,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":42739,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":580985,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":497653123.57461894,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1226760,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":5416,"unit":"bytes","note":"47 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":552,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":1232728,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":4.263591683988808,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":2838848,"unit":"ns","note":"2000 cycles, 42739-\u003e86739-\u003e42739 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"roller_encoder.kicad_pcb","board_bytes":289129,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":1616537,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"small.kicad_pcb","board_bytes":325626,"value":201434300.60679096,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"small.kicad_pcb","board_bytes":325626,"value":45701,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":515527,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"small.kicad_pcb","board_bytes":325626,"value":631637140.2467766,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":1095672,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":36584,"unit":"bytes","note":"282 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"small.kicad_pcb","board_bytes":325626,"value":4168,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"small.kicad_pcb","board_bytes":325626,"value":1136424,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"small.kicad_pcb","board_bytes":325626,"value":3.489967017375762,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"small.kicad_pcb","board_bytes":325626,"value":1787949,"unit":"ns","note":"2000 cycles, 45701-\u003e89701-\u003e45701 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"small.kicad_pcb","board_bytes":325626,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1753435,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"small_v10.kicad_pcb","board_bytes":329592,"value":187969328.77466232,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"small_v10.kicad_pcb","board_bytes":329592,"value":45894,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":541534,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"small_v10.kicad_pcb","board_bytes":329592,"value":608626605.1623721,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1103880,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":36584,"unit":"bytes","note":"282 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"small_v10.kicad_pcb","board_bytes":329592,"value":4328,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"small_v10.kicad_pcb","board_bytes":329592,"value":1144792,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"small_v10.kicad_pcb","board_bytes":329592,"value":3.4733610039078617,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"small_v10.kicad_pcb","board_bytes":329592,"value":2940252,"unit":"ns","note":"2000 cycles, 45894-\u003e89894-\u003e45894 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"small_v10.kicad_pcb","board_bytes":329592,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":452021,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":244997466.93184608,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"node_count","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":15522,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":131920,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":839478471.8010916,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":374792,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":17256,"unit":"bytes","note":"120 entries"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":2616,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":394664,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":3.56375063208842,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":1005928,"unit":"ns","note":"2000 cycles, 15522-\u003e59522-\u003e15522 nodes"}
+{"timestamp":"2026-09-08T19:00:15Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"suzyqboard.kicad_pcb","board_bytes":110744,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":2533472,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":123226149.72654128,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"node_count","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":44773,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":889596,"unit":"ns","n":15}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":350934581.54038465,"unit":"bytes/sec","n":15}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":1316872,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":20008,"unit":"bytes","note":"163 entries"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":2232,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":1339112,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":4.289413498190204,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":2211487,"unit":"ns","note":"2000 cycles, 44773-\u003e88773-\u003e44773 nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"teensy_eth.kicad_pcb","board_bytes":312190,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":20399248,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"virgo.kicad_pcb","board_bytes":5888258,"value":288650738.4978113,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"node_count","board":"virgo.kicad_pcb","board_bytes":5888258,"value":750047,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":7132928,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"virgo.kicad_pcb","board_bytes":5888258,"value":825503636.0944622,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":19634168,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":82048,"unit":"bytes","note":"1357 entries"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"virgo.kicad_pcb","board_bytes":5888258,"value":175608,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"virgo.kicad_pcb","board_bytes":5888258,"value":19891824,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"virgo.kicad_pcb","board_bytes":5888258,"value":3.378218821254096,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"virgo.kicad_pcb","board_bytes":5888258,"value":35559078,"unit":"ns","note":"2000 cycles, 750047-\u003e794047-\u003e750047 nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"virgo.kicad_pcb","board_bytes":5888258,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":266929487,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":260887366.8573004,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:16Z","git_commit":"c2ab0c8","metric":"node_count","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":7725859,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":101185027,"unit":"ns","n":2}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":688229603.3779781,"unit":"bytes/sec","n":2}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":185702408,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":4667904,"unit":"bytes","note":"31935 entries"}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":220888,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":190591200,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:17Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":2.736864165041046,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":344018419,"unit":"ns","note":"2000 cycles, 7725859-\u003e7769859-\u003e7725859 nodes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"vme-wren.kicad_pcb","board_bytes":69638531,"value":44000,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"parse_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":23326059,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"parse_bytes_per_sec","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":238180911.74338537,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"node_count","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":797420,"unit":"nodes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"serialize_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":7241062,"unit":"ns","n":5}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"serialize_bytes_per_sec","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":767266182.7781615,"unit":"bytes/sec","n":5}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"parse_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":23173224,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"index_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":330720,"unit":"bytes","note":"2604 entries"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"nettable_resident_bytes","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":16728,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_total","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":23520672,"unit":"bytes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"session_resident_bytes_per_source_byte","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":4.2335179204805335,"unit":"ratio"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"compact_time_ns","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":30135348,"unit":"ns","note":"2000 cycles, 797420-\u003e841420-\u003e797420 nodes"}
+{"timestamp":"2026-09-08T19:00:18Z","git_commit":"c2ab0c8","metric":"compact_nodes_reclaimed","board":"xrp_controller.kicad_pcb","board_bytes":5555822,"value":44000,"unit":"nodes"}
