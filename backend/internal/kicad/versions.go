@@ -1,5 +1,36 @@
 package kicad
 
+// LegacyExcludedVersions are (version ...) integers real corpus files use
+// that are deliberately never added to SupportedVersions -- see that var's
+// doc comment for why: (module ...) vs (footprint ...) node shape, not
+// round-trip safety, is the blocker. Exported and documented here, not
+// buried as a magic list inside a test, so TestCorpusVersionsAreAllowlisted
+// can tell "a real gap, go fix it" apart from "a known, permanent exclusion"
+// instead of failing on both identically forever.
+//
+//   - "4": KiCad 4, (module ...) format.
+//   - "20160815", "20170123": KiCad 4/5-era, (module ...) format.
+//   - "20171130": KiCad 5, (module ...) format.
+//
+// All four round-trip byte-exact (parse -> serialize is safe, confirmed via
+// TestT1ByteExactRoundTrip against 19 real corpus files, e.g.
+// boatcontrol.kicad_pcb, wnm_mk1.kicad_pcb -- see
+// backend/testdata/boards/SOURCES.md), but internal/kicad/index.go's
+// footprint index and internal/session's mutation code both key on
+// Head() == "footprint" literally -- a (module ...) node is structurally
+// invisible to them. Adding these versions to SupportedVersions would let
+// such a file open as "writable" while MOVE_COMPONENT and every other
+// footprint-mutating command silently finds zero footprints -- worse than
+// today's read-only-with-warning fallback for an unsupported version. Do not
+// add these without first teaching the index/session layer to recognize
+// (module ...), which is real engineering work, not an allowlist edit.
+var LegacyExcludedVersions = map[string]bool{
+	"4":        true,
+	"20160815": true,
+	"20170123": true,
+	"20171130": true,
+}
+
 // SupportedVersions is the explicit allowlist of (version ...) integers this
 // backend accepts for write access. Per OQ-2 (docs/plan/phase_01.md
 // §11), every entry here must be confirmed against a real exported file,
@@ -47,6 +78,20 @@ package kicad
 //     (real, permissively-licensed corpus board, see SOURCES.md), passes
 //     TestT1ByteExactRoundTrip. Single-file evidence, disclosed as such --
 //     no second independent 8.99 board was found during this pass.
+//   - "20211014": KiCad 6.0. Added 2026-09-09 during corpus-driven allowlist
+//     extension, confirmed against 5 independent real, permissively-licensed
+//     corpus boards -- eternal_keypad.kicad_pcb, misistemita_a06.kicad_pcb,
+//     misistemita_a07.kicad_pcb, misistemita_c12.kicad_pcb,
+//     openbook_c1.kicad_pcb (see backend/testdata/boards/SOURCES.md) --
+//     every one uses the modern (footprint ...) node shape (verified by
+//     direct grep, not assumed from the version number alone) and passes
+//     TestT1ByteExactRoundTrip unmodified. Also corroborated live: the real
+//     installed kicad-cli 7.0.11 opens and exports gerbers cleanly from two
+//     of these files without error.
+//
+// Deliberately NOT added despite being present in the corpus: "4",
+// "20160815", "20170123", "20171130" -- see LegacyExcludedVersions above for
+// why (module ...) node shape, not round-trip safety, is the blocker.
 //
 // Do not add other version integers here without the same real-file
 // verification.
@@ -56,6 +101,7 @@ var SupportedVersions = map[string]bool{
 	"20221018": true,
 	"20240108": true,
 	"20241007": true,
+	"20211014": true,
 }
 
 // IsSupportedVersion reports whether the given (version ...) value from a
