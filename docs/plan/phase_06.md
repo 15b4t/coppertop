@@ -12,11 +12,11 @@ before this doc was first written (2026-09-09), and this doc's original draft wr
 hadn't happened. Corrected 2026-09-09 after finding `docs/spikes/track1_overlay_formatting_spike.md`
 directly — a real instance of this same restructure introducing the kind of drift it was meant to
 fix. R-AI-1 (corpus) is genuinely in progress, not done (76 → 148 real files as of this writing, still
-short of "a few hundred"). **R-AI-3 is also further along than this doc's original draft said** — the
-`internal/overlay` package (base+overlay merge) is built and corpus-tested, and one concrete way to
-wire it into `internal/session` was benchmarked and rejected with real numbers (373ms/mutation on the
-`large` board) — see §4's R-AI-3 entry below for the corrected detail. R-AI-4 and R-AI-5 are genuinely
-not started. This phase never had a
+short of "a few hundred"). **R-AI-3's dual-write step is done, corpus-verified 2026-09-10** across all
+72 real boards (`internal/session/overlay_fidelity_test.go`'s `TestDualWriteFidelityAcrossCorpus`) —
+see §4's R-AI-3 entry below for the full detail, including four real bugs found and fixed along the
+way and real, measured per-mutation and memory costs. R-AI-4 and R-AI-5 are genuinely not started.
+This phase never had a
 plan document before this restructure — `docs/architecture.md` had a fully worked technical design
 (its Parts II-XI) but deliberately left it unnumbered, since assigning it a phase number was treated
 as a real Product decision, not something an architecture document should make unilaterally. That
@@ -52,7 +52,7 @@ product risk. That is what makes this phase realistic near-term work instead of 
 | --- | --- |
 | **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from its current 76 real files (34 `.kicad_pcb`, 29 `.kicad_sch`, plus EasyEDA/Altium import fixtures — a 2026-09-01 "Track 0" sourcing pass, commit `dcb101d`, corrected here 2026-09-09 after this row previously undercounted it as "3 boards") to a few hundred real KiCad and EasyEDA projects. "In CI" does **not** mean full-corpus round-trip on every push — the corpus is deliberately gitignored (size) and `internal/kicad/roundtrip_test.go`/schview's round-trip test already skip explicitly when `CI=true`; a dev's local `make verify` exercises the full on-disk corpus today, and no dedicated periodic/cron job exists beyond that by explicit choice (2026-09-09). This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
 | **S6-2** | **Met, 2026-09-02** (corrected 2026-09-09 — this row previously wrongly claimed it hadn't run). The formatting-determinism spike (`docs/architecture.md` Part IX) ran and reported PASS on both required criteria against the real corpus — see `docs/spikes/track1_overlay_formatting_spike.md`. |
-| **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. |
+| **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. **Dual-write step: met, 2026-09-10.** `go build`/`go vet`/`golangci-lint`/the full existing `internal/session`, `internal/overlay`, `internal/kicad` test suites all pass unchanged; zero frontend files touched. The overlay-wiring step (dual-write into `internal/session`) is complete; the criterion isn't fully closed until R-AI-4/R-AI-5 land too. |
 | **S6-4** | The first real AI capability — DRC-violation triage and fix proposals — ships end to end: an agent proposes an overlay, it's serialized to a fork, real `kicad-cli` DRC runs against that fork (not a mock), violations feed back for iteration, and a human reviews the result as a diff before it can merge. |
 | **S6-5** | At least one real proposal produced by S6-4's loop is exercised on a real board from the expanded corpus and either merged or rejected by a human reviewer — the loop is demonstrated working, not just unit-tested in isolation. |
 
@@ -99,24 +99,55 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 - **R-AI-3 (step 3): Overlay refactor.** Generalize `session_commands`'s total order into base+overlay
   (`docs/architecture.md` Part III) — same total order, same write lease, no user-visible change. This
   is the step that buys optionality: it's what makes step 4 possible without also requiring
-  concurrency. **Partially done, corrected 2026-09-09** (this row previously said "not started,"
-  wrongly): `internal/overlay` (base+overlay merge, nested-path field patches via the same
-  descend-and-set addressing `EDIT_OBJECT` already uses, tombstone deletion with no positional
-  bookkeeping needed) is built and corpus-tested, promoted from the Track 1 spike (commit `694f385`).
-  Its own corpus test also resolved Part III §3.3's open node-identity question: **no**, not every
-  node has stable identity — `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither
-  `uuid` nor `tstamp`, a pre-existing gap the already-shipped `MOVE_COMPONENT`/`DELETE_OBJECT`/
-  `EDIT_OBJECT` share, not one this work introduces. The actual remaining work — wiring
-  `internal/session` to produce/consume overlay entries — has not been done, and the most obvious way
-  to do it was tried and rejected: re-serializing and re-parsing after every mutation costs ~373ms and
-  ~483MB per mutation on the `large` board (~204,000× today's ~1.8µs in-place cost), disqualifying for
-  interactive use or AI-routing churn (`tmp/planning/track4_2_rematerialize_benchmark.md`, 2026-09-02).
-  That benchmark's "periodic, not per-mutation" recommendation was independently built as
-  `Session.Compact` (`internal/session/compact.go`) — but that only solves the arena's unbounded
-  growth problem; it does not give `session_commands` an overlay-based mutation path, so it does not
-  advance R-AI-4's proposal-branch mechanism. The benchmark's other recommended path — dual-write: keep
-  mutating the arena live for speed, additionally record equivalent overlay entries — has not been
-  designed or built. That is the real next piece of this step.
+  concurrency. **Step 1 (dual-write) done, 2026-09-10** (this row previously described dual-write as
+  undesigned; it's now built, wired, and corpus-verified). `internal/overlay` (base+overlay merge,
+  nested-path field patches via the same descend-and-set addressing `EDIT_OBJECT` already uses,
+  tombstone deletion with no positional bookkeeping needed) was already built and corpus-tested,
+  promoted from the Track 1 spike (commit `694f385`). What's new: `Session` now keeps an independent
+  `Base` snapshot (`baseSnap`, built via `kicad.Document.CopyFrom`, not a second text parse) plus a
+  map-keyed accumulator (`overlay_accumulator.go`) alongside every existing live-arena mutation
+  (`Apply`, `EditObject`, every `Create*`, `DeleteObject`, and their undo/redo), exposed via
+  `Session.OverlaySnapshot() (overlay.Base, overlay.Overlay)`. Verified for real, not asserted: a
+  property test (`overlay_fidelity_test.go`'s `TestDualWriteFidelityAcrossCorpus`) runs 500 random
+  weighted mutations against every one of the corpus's 72 real boards, asserting
+  `overlay.Serialize(base, overlay) == kicad.Serialize(s.Doc)` after every single one — **all 72 pass**,
+  including the three largest (`large.kicad_pcb`, `jetson-agx-thor-baseboard.kicad_pcb`,
+  `vme-wren.kicad_pcb`, each 55-85MB).
+  - Its own corpus test also resolved Part III §3.3's open node-identity question: **no**, not every
+    node has stable identity — `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither
+    `uuid` nor `tstamp`, a pre-existing gap the already-shipped `MOVE_COMPONENT`/`DELETE_OBJECT`/
+    `EDIT_OBJECT` share, not one this work introduces.
+  - **Four more real, previously-unknown gaps were found and fixed while building and verifying this**,
+    each caught by the property test above, not by inspection: (1) `overlay.FieldPatch` can only patch
+    an argument nested inside a named child list, never a node's own direct atom child — silently a
+    no-op otherwise, affecting `gr_text`'s own text field; worked around by rebasing instead of
+    patching. (2) FLIP and a footprint's first-ever non-zero rotate (which appends a new `(at ...)`
+    argument) are structurally unaddressable via `FieldPatch` for the same reason — same rebase
+    fallback, precisely characterized for rotate's steady-state case so only the genuine transition
+    pays the cost. (3) `internal/overlay`'s own `detectIndentUnit` (a real, pre-existing bug in
+    already-shipped code, not introduced here) didn't handle CRLF line endings — confirmed against a
+    real corpus board (`ergotravel.kicad_pcb`) that uses them exclusively; fixed directly in
+    `internal/overlay/serialize.go`, corpus-reverified. (4) Real, confirmed-in-the-wild identity
+    collisions exist: `blemoisture.kicad_pcb` has three separate real `(zone ...)` nodes sharing the
+    literal `(tstamp 0)` — already a latent gap in `s.Index` (which silently aliases them to one), but
+    a real correctness risk for identity-keyed `Tombstone`/`FieldPatch`; fixed by detecting ambiguous
+    identities per rebase and falling back to a rebase rather than trusting them.
+  - **Real, measured costs** (`dualwrite_bench_test.go`, AMD Ryzen 5 PRO 7540U): a field-patch edit
+    costs ~740-783ns/op (4-8 allocs) regardless of board size — negligible. A created-subtree costs
+    ~11.6µs (medium) to ~75.5µs (large) — small, and independent of document size (cost scales with the
+    created node, not the document, since `CopyFrom` only copies the one new subtree). Building a fresh
+    `Base` costs 20.2ms/57MB (medium) to 365ms/1.06GB (large) in allocation traffic — this is what a
+    rebase (FLIP, first rotate, gr_text edit, `Compact`) costs, not a per-ordinary-mutation cost.
+    **Real, disclosed risk, now measured rather than estimated**: holding one `Base` snapshot alongside
+    the live `s.Doc` for the `large` board costs **+200MB retained** (measured via `runtime.MemStats`,
+    `TestNewBaseFromMemoryFootprint`) — about 3.6× the 56MB source file, not a "naive 2×" estimate. A
+    session on a large board holding both could push per-session memory close to double what it is
+    today; `Compact`'s existing `compactionNodeGrowthThreshold` (1,000,000 nodes) was tuned only for the
+    arena's own dead-node growth and may need revisiting now that it also implicitly bounds how often
+    this cost is paid.
+  - **Not built, correctly out of scope for this step**: the R-AI-4 consumer (an AI proposal holding its
+    own independent overlay against the same frozen `Base`) — `OverlaySnapshot()` is the seam that work
+    will call.
 - **R-AI-4 (step 4): AI as branch writer.** Implement the typed operation API (D-9) and context-query
   interface (D-10) for agents, and wire the verification loop (D-11) end to end.
 - **R-AI-5: First real capability — DRC-violation triage and fix proposals.** `docs/architecture.md`
