@@ -524,9 +524,9 @@ today (no hierarchy exists — §1.3), live the moment R-SCH-8 is built (tracked
 
 | # | Step | Depends on | Notes |
 |---|---|---|---|
-| 1 | **Corpus** | — | Few hundred real KiCad boards, real EasyEDA projects, in CI. Prerequisite for 2, 3, and the fidelity report. Not started. |
-| 2 | **Formatting spike** | 1 | Part IX. Validates or kills the design in about a day. Not started. |
-| 3 | **Overlay refactor** | 2 | `session_commands` → base+overlay. Same total order, same lease, no user-visible change. This is the step that buys optionality. Not started. |
+| 1 | **Corpus** | — | Few hundred real KiCad boards, real EasyEDA projects. Prerequisite for 2, 3, and the fidelity report. **In progress**: 148 real files as of 2026-09-09, up from 3 at this doc's original writing — still short of the target. |
+| 2 | **Formatting spike** | 1 | Part IX. Validates or kills the design in about a day. **Done — ran 2026-09-02, verdict PASS** (corrected 2026-09-09; this row previously said "Not started," wrongly — see `docs/spikes/track1_overlay_formatting_spike.md`). |
+| 3 | **Overlay refactor** | 2 | `session_commands` → base+overlay. Same total order, same lease, no user-visible change. This is the step that buys optionality. Not started — the next real open step. |
 | 4 | **AI as branch writer** | 3 | Works on single-writer overlays. Serves the AI pillar directly. Not started. |
 | 5 | **CRDT swap** | 4, evidence | Only when single-writer demonstrably blocks adoption (Part V). Has no phase number. Not started. |
 
@@ -538,6 +538,11 @@ and they turn step 5 from a rewrite into a swap if it's ever needed.
 # Part IX — The spike
 
 Gates everything downstream. Cheap. Should be run before step 3 is scheduled.
+
+**Status: done. Ran 2026-09-02, verdict PASS** — `docs/spikes/track1_overlay_formatting_spike.md`.
+Corrected 2026-09-09: this section previously read as a pending spec with no stated result, which
+readers could easily mistake for "not yet run." Step 3 (overlay refactor) is not blocked by anything
+this spike found.
 
 ## 9.1 Two success criteria, both required
 
@@ -564,9 +569,15 @@ the corpus shows are most commonly hand-edited should be prioritized over exotic
 
 ## 9.3 Outcome
 
-Pass → step 3 is scheduled. Fail → the design is unsound, and the fallback is the existing total
-order with AI proposals still reachable via single-writer overlays, since Part IV never depended on
-concurrency.
+**Actual outcome: PASS (2026-09-02).** Order independence holds cleanly; indistinguishability holds
+for the mechanism the spike introduces (base-derived indentation), correct for both real format
+families the corpus spans, with one real pre-existing gap surfaced and separately tracked (§4.3 of
+the spike report — since fixed, commits `538ea07`/`0ee0e99`). Step 3 (overlay refactor) is scheduled
+next; it is not blocked.
+
+(Had it failed, the fallback would have been the existing total order with AI proposals still
+reachable via single-writer overlays, since Part IV never depended on concurrency — recorded here for
+completeness, not because it happened.)
 
 ---
 

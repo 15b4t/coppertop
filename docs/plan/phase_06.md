@@ -7,7 +7,12 @@
 **Version:** v0.1.0 (new, written 2026-09-09 as part of the whole-roadmap restructure —
 `docs/ROADMAP.md`, `docs/architecture.md`, and every `docs/plan/phase_0N.md` were rewritten together)
 
-**Status:** Planned. Not started, including its own first prerequisite step. This phase never had a
+**Status:** Planned, but not "not started" — **R-AI-2 already ran and passed on 2026-09-02**, a week
+before this doc was first written (2026-09-09), and this doc's original draft wrongly stated it
+hadn't happened. Corrected 2026-09-09 after finding `docs/spikes/track1_overlay_formatting_spike.md`
+directly — a real instance of this same restructure introducing the kind of drift it was meant to
+fix. R-AI-1 (corpus) is genuinely in progress, not done (76 → 148 real files as of this writing, still
+short of "a few hundred"). R-AI-3 through R-AI-5 are genuinely not started. This phase never had a
 plan document before this restructure — `docs/architecture.md` had a fully worked technical design
 (its Parts II-XI) but deliberately left it unnumbered, since assigning it a phase number was treated
 as a real Product decision, not something an architecture document should make unilaterally. That
@@ -42,7 +47,7 @@ product risk. That is what makes this phase realistic near-term work instead of 
 | ID | Criterion |
 | --- | --- |
 | **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from its current 76 real files (34 `.kicad_pcb`, 29 `.kicad_sch`, plus EasyEDA/Altium import fixtures — a 2026-09-01 "Track 0" sourcing pass, commit `dcb101d`, corrected here 2026-09-09 after this row previously undercounted it as "3 boards") to a few hundred real KiCad and EasyEDA projects. "In CI" does **not** mean full-corpus round-trip on every push — the corpus is deliberately gitignored (size) and `internal/kicad/roundtrip_test.go`/schview's round-trip test already skip explicitly when `CI=true`; a dev's local `make verify` exercises the full on-disk corpus today, and no dedicated periodic/cron job exists beyond that by explicit choice (2026-09-09). This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
-| **S6-2** | The formatting-determinism spike (`docs/architecture.md` Part IX) runs and reports a real result against both required criteria (order independence, indistinguishability from real corpus lines) — not against a rule inferred from memory. |
+| **S6-2** | **Met, 2026-09-02** (corrected 2026-09-09 — this row previously wrongly claimed it hadn't run). The formatting-determinism spike (`docs/architecture.md` Part IX) ran and reported PASS on both required criteria against the real corpus — see `docs/spikes/track1_overlay_formatting_spike.md`. |
 | **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. |
 | **S6-4** | The first real AI capability — DRC-violation triage and fix proposals — ships end to end: an agent proposes an overlay, it's serialized to a fork, real `kicad-cli` DRC runs against that fork (not a mock), violations feed back for iteration, and a human reviews the result as a diff before it can merge. |
 | **S6-5** | At least one real proposal produced by S6-4's loop is exercised on a real board from the expanded corpus and either merged or rejected by a human reviewer — the loop is demonstrated working, not just unit-tested in isolation. |
@@ -79,9 +84,14 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
   order independence (two clients apply the same concurrent edits in different orders, output must be
   byte-identical) and indistinguishability (every generated line checked against real corpus lines of
   the same node kind — a deterministic-but-obviously-machine-generated formatter fails this even if it
-  passes the first criterion). **Has not been run as of this writing** — `docs/architecture.md` Part
-  VIII and Part IX both list it as "Not started," and no result exists to report. Do not treat this as
-  a checked box; it is this phase's actual first technical risk.
+  passes the first criterion). **Done — ran 2026-09-02, verdict PASS**, corrected here 2026-09-09
+  after this row previously claimed (wrongly) that it hadn't run. See
+  `docs/spikes/track1_overlay_formatting_spike.md` for the full report: order independence holds
+  cleanly; indistinguishability holds for the mechanism the spike introduces (base-derived
+  indentation, correct for both real format families the corpus spans); it also surfaced a real,
+  pre-existing, separately-scoped gap (`NewVia`/`NewSegment`/`NewGraphic`/`NewText`/`NewZone` always
+  emitting the pre-8.0 single-line node shape) — since fixed (commits `538ea07`, `0ee0e99`). **R-AI-3
+  is not blocked by anything this spike found.**
 - **R-AI-3 (step 3): Overlay refactor.** Generalize `session_commands`'s total order into base+overlay
   (`docs/architecture.md` Part III) — same total order, same write lease, no user-visible change. This
   is the step that buys optionality: it's what makes step 4 possible without also requiring
@@ -108,7 +118,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 | ID | Item | Why it matters | Status |
 | --- | --- | --- | --- |
 | RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
-| OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. If the spike (R-AI-2) fails, the overlay model as designed is unsound. | **Unresolved — the spike has not been run.** If it fails, the documented fallback (`docs/architecture.md` §9.3) is: keep the existing total order, and note that R-AI-4/R-AI-5 (AI as branch writer) never actually depended on concurrent merge in the first place — a single-writer overlay is sufficient for a proposal a human reviews serially, so a failed spike constrains Part V (collaboration) far more than it constrains this phase's own AI capability. State this plainly if it happens rather than treating a failed spike as blocking Phase 6 outright. |
+| OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. | **Resolved, 2026-09-02 — PASS.** Corrected 2026-09-09 (this row previously said unresolved). See `docs/spikes/track1_overlay_formatting_spike.md`. R-AI-3 is not blocked. |
 | OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Open — a corpus query, not a design decision.** Answers itself once R-AI-1 lands. |
 | — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |
 
