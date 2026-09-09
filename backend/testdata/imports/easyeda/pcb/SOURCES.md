@@ -101,16 +101,62 @@ here.
   items, 39 vias, 35 footprints, 4 arcs — an ESP32-WROVER-based air-quality
   sensor board, real THT+SMD mix (per the repo's own pinout docs and BOM).
 
+## Second corpus expansion pass (2026-09-09)
+
+4 additional real, license-verified EasyEDA PCB exports, matched pairs with `../schematic/`'s four
+new files from this pass — same repos, commits, licenses; see that directory's `SOURCES.md` for the
+schematic-side details, not repeated here. All four validated as well-formed JSON with
+`head.docType == "3"` and real PCB shape content.
+
+### tiny-blackbox-pcb.json
+
+- Source repo: https://github.com/alexeystn/tiny-blackbox, file `Hardware/EasyEDA/board.json`,
+  commit `f1494a93e5cea8dde2f4032a2af9ac2973fdd956` (branch `master`), fetched 2026-09-09.
+- License: GPL-3.0 — repo's `LICENSE` file.
+- SHA-256: `19cef719ab11ced2526f2ea2ca3e9f02a3964c9fce92d7ecb4e8a6bc5020e242`.
+- `editorVersion 6.5.15`. 57 tracks, 20 vias, 16 footprints, 2 copper-fill zones.
+
+### open-gamma-detector-pcb.json
+
+- Source repo: https://github.com/OpenGammaProject/Open-Gamma-Detector, file
+  `hardware/PCB_Project_EasyEDA.json`, commit `685173d8091ce5e1a90327eb50320cb20544d778` (branch
+  `main`), fetched 2026-09-09.
+- License: GPL-3.0 — repo's `LICENSE` file.
+- SHA-256: `508e344acb1c6c66fddc16bed6d0d995fa4fa4cc8d148e73b2a298913d1a1df7`.
+- `editorVersion 6.5.44`. **The most complex EasyEDA PCB in this corpus**: 208 tracks, 273 vias, 69
+  footprints, **34 real arcs** (`ARC~`), 123 `SOLIDREGION` (filled-shape) items, 4 copper-fill
+  zones, 7 dimension annotations — a real Geiger-counter board with dense routing.
+
+### nanoels-lcd-pcb.json
+
+- Source repo: https://github.com/kachurovskiy/nanoels, file
+  `h2/EasyEDA/NanoElsLcd/PCB_NanoElsLcd.json`, commit `8aa938936bc8e0051c7eb3cf14a173e1f1bc649a`
+  (branch `main`), fetched 2026-09-09.
+- License: MIT — repo's `LICENSE` file.
+- SHA-256: `d28e035c32c648a62688127561dacf756cfdbacdc2fa43d55f8f5d45d334ddff`.
+- `editorVersion 6.5.8`. 110 tracks, 3 vias, 28 footprints, 6 drill holes.
+
+### nanoels-h4-pcb.json
+
+- Source repo: same as above, file `h4/pcbs/easyeda/NanoElsH4/PCB_H4.json`, same commit, fetched
+  2026-09-09.
+- License: MIT — repo's `LICENSE` file (same repo as `nanoels-lcd-pcb.json`).
+- SHA-256: `2131a8cfa2e04c776730baac92cccb49fd56163cbd8cb02d2d245fbc1699aafe`.
+- `editorVersion 6.5.22`. **673 tracks, 597 vias** — the densest-routed EasyEDA PCB in this corpus,
+  136 footprints, 4 real arcs, 4 copper-fill zones.
+
 ## Summary
 
-5 of the target 5 PCB-tier files added. All five have an explicit,
+5 of the target 5 PCB-tier files added in the original Track 0 pass, plus 4 more in the 2026-09-09
+pass above (9 total, matching `../schematic/`'s 9). All nine have an explicit,
 independently-confirmed repository license (2x GPL-3.0, 1x Apache-2.0, 2x
-MIT) — identical set of five repos as `../schematic/`, giving five real,
-matched schematic+PCB pairs rather than ten unrelated files. Each was
+MIT from Track 0; 2x GPL-3.0, 2x MIT from this pass) — identical set of repos as
+`../schematic/`, giving nine real,
+matched schematic+PCB pairs rather than eighteen unrelated files. Each was
 fetched directly via `raw.githubusercontent.com` at a pinned commit and
 validated as non-empty, well-formed JSON with `head.docType == "3"` and
 real PCB content (tracks/footprints/vias) before being counted — the same
 document shape already verified end-to-end (`pcbnew.PCB_IO_MGR.Load`) for
 `../AVR-ZIF-programming-socket.json`, though that end-to-end pcbnew load
-was not re-run against these five new files as part of this corpus-only
+was not re-run against these files as part of this corpus-only
 task.

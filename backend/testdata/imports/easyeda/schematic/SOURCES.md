@@ -130,11 +130,56 @@ export, placed in `../pcb/` with a parallel filename.
   symbols, 7 rectangles, 7 plain texts) — an ESP32-based air-quality sensor
   board with a meaningfully dense net topology.
 
+## Second corpus expansion pass (2026-09-09)
+
+4 additional real, license-verified EasyEDA schematic exports, each a matched pair with a PCB
+export from the same repo (`../pcb/SOURCES.md` has the PCB-side entries). All four fetched via
+`raw.githubusercontent.com` pinned to a commit SHA, validated as well-formed JSON with top-level
+`docType: "5"` and a `schematics` array (this directory's own classification rule above), and use
+the newer nested-JSON `dataStr` sub-shape (not the older semicolon-delimited raw-string variant).
+
+### tiny-blackbox-schematic.json
+
+- Source repo: https://github.com/alexeystn/tiny-blackbox (a real FPV blackbox flight-data logger),
+  file `Hardware/EasyEDA/schematic.json`, commit `f1494a93e5cea8dde2f4032a2af9ac2973fdd956` (branch
+  `master`), fetched 2026-09-09.
+- License: GPL-3.0 — repo's `LICENSE` file.
+- SHA-256: `f903fac88970111b03c0eca6dd58528e2ae62d664423aac2701c456e508e5e84`.
+- Content: 17 symbols, 48 wires, 5 junctions, 42 field texts — smallest of this batch.
+
+### open-gamma-detector-schematic.json
+
+- Source repo: https://github.com/OpenGammaProject/Open-Gamma-Detector (a real open-source
+  radiation detector), file `hardware/SCH_Project_EasyEDA.json`, commit
+  `685173d8091ce5e1a90327eb50320cb20544d778` (branch `main`), fetched 2026-09-09.
+- License: GPL-3.0 — repo's `LICENSE` file.
+- SHA-256: `9a32b06bedea83d4f66a971466c1ff9baa647581881fe474694525fd350508d6`.
+- Content: 70 symbols, 129 wires, 42 junctions, 115 field texts, 12 plain texts, 8 rectangles.
+
+### nanoels-lcd-schematic.json
+
+- Source repo: https://github.com/kachurovskiy/nanoels (a real open-source CNC lathe electronics
+  gearing controller), file `h2/EasyEDA/NanoElsLcd/NanoElsLcd.json`, commit
+  `8aa938936bc8e0051c7eb3cf14a173e1f1bc649a` (branch `main`), fetched 2026-09-09.
+- License: MIT — repo's `LICENSE` file.
+- SHA-256: `ec7273f61c9b0d859dcf64d35d1e86b2e5227083f4625ac7d3d2c1dba92ab7ef`.
+- Content: 29 symbols, 4 wires, 17 junctions, 60 field texts, 15 ovals — an LCD daughterboard.
+
+### nanoels-h4-schematic.json
+
+- Source repo: same as above, file `h4/pcbs/easyeda/NanoElsH4/NanoElsH4.json`, same commit, fetched
+  2026-09-09.
+- License: MIT — repo's `LICENSE` file (same repo as `nanoels-lcd-schematic.json`).
+- SHA-256: `4ff901a2b0d21102895fabe7143a1034ce921489d4c2afa349be45f936ae1e8d`.
+- Content: 137 symbols, 83 wires, 109 junctions, 224 field texts — **the largest, densest schematic
+  in this EasyEDA corpus**, the main controller board for a 4-axis version of the project.
+
 ## Summary
 
-5 of the target 5 schematic-tier files added. All five have an explicit,
+5 of the target 5 schematic-tier files added in the original Track 0 pass, plus 4 more in the
+2026-09-09 pass above (9 total). All nine have an explicit,
 independently-confirmed repository license (2x GPL-3.0, 1x Apache-2.0, 2x
-MIT) and were fetched directly from the source repository via
+MIT from Track 0; 2x GPL-3.0, 2x MIT from this pass) and were fetched directly from the source repository via
 `raw.githubusercontent.com` at a pinned commit, then validated as
 non-empty, well-formed JSON with real schematic content (symbols, wires,
 junctions) before being counted.

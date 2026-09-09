@@ -410,4 +410,54 @@ citation.
 | Board-Folk/Neptune | Real multi-sheet Z80-based retro-computer hierarchy (`Neptune.kicad_sch` + `z80.kicad_sch`/`cpu.kicad_sch`/`sge.kicad_sch` children) that would have been a strong hierarchy example, but `gh api repos/Board-Folk/Neptune` returns no license (`null`) and no `LICENSE` file was found in the repo — excluded on licensing alone. |
 | schlae/cm5-reveng | Real, high-quality Raspberry Pi CM5 reverse-engineering schematics (`WIFI.kicad_sch`, `HDMI.kicad_sch`, `RP1_IO.kicad_sch`, root `CM5RevEng.kicad_sch`) with `bus`/hierarchy content, but no license detected via the GitHub API and no `LICENSE` file found in the repo — excluded on licensing alone, same as the boards-side `nirinium/nirlabsScopeLevel`/`rcls/gpsfreak` rejections. |
 | M17-Project/LinHT-hw, LinHT-rf-amp | Already excluded on the boards side for CC-BY-NC-SA-4.0 (NonCommercial clause); not re-checked individually here. |
+
+## Second corpus expansion pass (2026-09-09)
+
+19 additional real, license-verified `.kicad_sch` files added below — all matched pairs with a
+PCB counterpart from the same repo/commit, added to `../boards/SOURCES.md`'s "Second corpus
+expansion pass" the same day; full provenance (repo URL, commit SHA, license verification method)
+lives there and is not repeated in full here. All 19 pass `TestParseSourceRoundTrip`
+(`go test ./internal/schview -run TestParseSourceRoundTrip`).
+
+| File | Paired PCB entry | `(version ...)` | Real content note |
+| --- | --- | --- | --- |
+| `mountaineer.kicad_sch` | `../boards/SOURCES.md`'s `mountaineer.kicad_pcb` | `20230121` (KiCad 7) | 114 symbol instances, single-sheet. |
+| `misistemita_a06.kicad_sch` | `misistemita_a06.kicad_pcb` | `20211123` | 2 symbol instances — a small backplate board. |
+| `misistemita_a07.kicad_sch` | `misistemita_a07.kicad_pcb` | `20211123` | 28 symbol instances. |
+| `misistemita_c12.kicad_sch` | `misistemita_c12.kicad_pcb` | `20211123` | 52 symbol instances. |
+| `botek_main.kicad_sch` | `botek_main.kicad_pcb` | `20230121` | 65 symbol instances — mechanical-keyboard main board. |
+| `botek_panel.kicad_sch` | `botek_panel.kicad_pcb` | `20250114` (KiCad 9) | 8 symbol instances. |
+| `sc14cvmdect.kicad_sch` | `sc14cvmdect.kicad_pcb` | `20250114` | 55 symbol instances. |
+| `sc14cvmdect_audio_header.kicad_sch` | `sc14cvmdect_audio_header.kicad_pcb` | `20250114` | 34 symbol instances. |
+| `alu_add_sub.kicad_sch` | `alu_add_sub.kicad_pcb` | `20250114` | 7 symbol instances. |
+| `alu_main_control.kicad_sch` | `alu_main_control.kicad_pcb` | `20250114` | 4 symbol instances. |
+| `alu_main_logic.kicad_sch` | `alu_main_logic.kicad_pcb` | `20250114` | 2 symbol instances. |
+| `zynqsom.kicad_sch` | `zynqsom.kicad_pcb` | `20250114` | **21,905 lines**, the largest schematic in this corpus. Zero `(sheet ...)` child nodes despite the source repo containing several other named `.kicad_sch` files (`DDR3L.kicad_sch`, `Ethernet PHY.kicad_sch`, etc., not fetched in this pass) — those read as separate reference documents, not linked hierarchical sheets of this root file; verified directly, not assumed. |
+| `openbook_b1.kicad_sch` | `openbook_b1.kicad_pcb` | `20230121` | 139 symbol instances — real e-reader mainboard schematic. |
+| `openbook_c1.kicad_sch` | `openbook_c1.kicad_pcb` | `20211123` | 72 symbol instances. |
+| `racer.kicad_sch` | `racer.kicad_pcb` | `20250114` | 120 symbol instances. |
+| `racer_sensors.kicad_sch` | `racer_sensors.kicad_pcb` | `20231120` | 27 symbol instances. |
+| `racer_thumbtroller.kicad_sch` | `racer_thumbtroller.kicad_pcb` | `20231120` | 111 symbol instances. |
+| `urchin.kicad_sch` | `urchin.kicad_pcb` | `20211123` | 86 symbol instances — mechanical-keyboard schematic. |
+| `eternal_keypad.kicad_sch` | `eternal_keypad.kicad_pcb` | `20211123` | 99 symbol instances. |
+
+SHA-256 for each file: `mountaineer` `a936722f78686d2307307ef96243ba87b0a84ed5803d60acf4750edc6914b7e6`,
+`misistemita_a06` `8cc4d78c59437fc6dd3d2190947845cc8df8627bcadbc7e74c79b4d9edf9923b`, `misistemita_a07`
+`3ac804b62ced9a68d1634ef0d792ffd435c924a12021f3346f4b1c5960a17368`, `misistemita_c12`
+`2b9ffd059e2264604a731f5723434faf2c9083ee55eab85de24f306862155881`, `botek_main`
+`b5bc09a26b04b0d75a67464878caafa0018f2b8021e3654dcf772d345b7d780f`, `botek_panel`
+`99fd1e33ab7e616d24dad6ddd578dc967268543c0fb9d76bf735aa8930eb4ed2`, `sc14cvmdect`
+`d74a947e798e84cf86c219bbd4ead8500ced07b93bebfd200c0c42ba59528300`, `sc14cvmdect_audio_header`
+`2ec9f9684377e183255c4391d9b18270faabca406875b6304c66efa3937a622b`, `alu_add_sub`
+`b0c3e03517934021c72423031e3a7911984350fc37640738efd0be007c5d23b4`, `alu_main_control`
+`75ef5a642c9157065b5fe4ce1c2268e3e6bc01263db76603e5867a753b155e88`, `alu_main_logic`
+`5c7a41d5ec92f5737091e277a53e07c5b7151a8c852dffd570582f62381a9e5e`, `zynqsom`
+`17415d32fe9136817a849fa370a5983cbe5251111fd3014b647a6024591a1d8e`, `openbook_b1`
+`9fef67eae10cee7c8568549b21c4fb3915aa69920c6daae311b97c5b32dfba55`, `openbook_c1`
+`ea7d875db64694aaa9de0666cf65fe83eef5842da393f7026e7f48e8fcdfd81b`, `racer`
+`de9e2a73787b4a60ce7700baede633622c0113639745c57e12a590483a075a86`, `racer_sensors`
+`8f801780efb0805a52e283f546139685a8fd044a6ad0f07c90550d2f968fec35`, `racer_thumbtroller`
+`33dce256e106c283a01c23fe2b66815723886fa6c87b4a2503144bc036ed7b5b`, `urchin`
+`42996f4fe7c93293030648873d10f6df261faeb1b4e1611a923424fd518a9bb5`, `eternal_keypad`
+`4d541911cb7f1bf0662b0b9e7aea60c7121c2104ee5996c62260fa6acfeb4294`.
 | M17-Project/rru-rf-hw | Independently checked for this pass (GitHub API returned `NOASSERTION`): its own `LICENSE.txt` is Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International — same NonCommercial clause, excluded on the same grounds. |

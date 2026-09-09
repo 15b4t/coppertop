@@ -580,3 +580,245 @@ Noted here rather than silently overwriting the earlier claim, per this file's o
 | khaosdoctor/kicad-fume-extractor-5v | Real file, genuinely has both `gr_circle`-on-`Edge.Cuts` and a custom pad shape (would have been a strong double gap-closer), but no `LICENSE` file and no license statement found in its `README.md` — excluded on licensing alone per this corpus's hard rule. |
 | clytle374/Open-T12-Soldering-Station (`faceCad/faceEdgeCuts.kicad_pcb`) | GPL-3.0 confirmed, real KiCad 8.99 file, but 0 footprints — a mechanical panel outline only, not a populated board; excluded as too close to the "empty template" exclusion already applied above. |
 | antmicro/artix-dc-scm (`artix-dc-scm.kicad_pcb`) | Apache-2.0 confirmed, real FPGA carrier board, but the raw file is 45+ MB and still growing mid-download when checked — close to or over `MaxSourceBytes` (64 MB, §7.1) with no benchmarking need (unlike `large.kicad_pcb`) to justify the trim-and-verify effort `large.kicad_pcb` went through. The project's own schematic (`artix_dc_scm.kicad_sch`, `../schematics/SOURCES.md`) was kept — only the PCB was skipped. |
+
+## Second corpus expansion pass (2026-09-09)
+
+38 additional real, license-verified `.kicad_pcb` files added below, for R-AI-1
+(`docs/plan/phase_06.md`) — this project's own corpus had drifted from its documented size in
+`docs/ROADMAP.md`'s RK-8 (which said "three boards" when 34 already existed from the Track 0 pass
+above); this pass both corrects that count and continues growing it. Same method as Track 0: GitHub
+code/repo search (`gh api search/repositories`, `gh api search/code`), the GitHub REST license API
+for a first-pass check, and every file's real per-repo `LICENSE`/`LICENSE.md`/`LICENSE.txt` fetched
+and read directly (not just the API's SPDX guess) before counting it. Every file fetched via its real
+`raw.githubusercontent.com` URL pinned to a specific commit SHA (not a branch head).
+
+**Verified against this codebase's own real parser**: all 38 pass `TestT1ByteExactRoundTrip`
+(`go test ./internal/kicad -run TestT1ByteExactRoundTrip`) — parse → serialize is byte-identical,
+including the two oldest files in this pass (see the correction below).
+
+**A real correction to this file's own earlier reasoning**: Track 0's "Rejected in this pass" table
+above excluded several real, permissively-licensed candidates for being "pre-KiCad-6 `(module ...)`
+node format (`(version 4)` or `(version 20171130)` ... incompatible with this project's parser
+target regardless of license." That claim is **wrong, checked directly in this pass**:
+`wnm_mk1.kicad_pcb` below is a real `(version 4)` file (KiCad 4-era `pcbnew`) and
+`misistemita_a01.kicad_pcb`/`sirboard_esp32.kicad_pcb`/eleven other files below are real
+`(version 20171130)` files — every one of them passes `TestT1ByteExactRoundTrip` byte-exact. The
+parser handles these formats fine; what's actually true is narrower and different: `(version 4)` and
+`(version 20171130)` are not on `internal/kicad/versions.go`'s `SupportedVersions` **write**
+allowlist (same pre-existing gap `TestCorpusVersionsAreAllowlisted` already flags for
+`boatcontrol.kicad_pcb`, now flagged for many more files below — a real, disclosed, unfixed-in-this-
+pass consequence of this pass, not a new bug). Conflating "not write-allowlisted" with "the parser
+can't read it" was Track 0's error, not a fact about this codebase — noted here rather than silently
+carried forward, per this file's own discipline (see the `filmscanner.kicad_pcb` correction above for
+precedent).
+
+### mountaineer.kicad_pcb
+
+- Source repo: https://github.com/k0swe/mountaineer, file `mountaineer.kicad_pcb`, commit
+  `0555552a2d3ea741fc4acc02a837dffa03b8e9bb` (branch `main`), fetched 2026-09-09.
+- License: CC-BY-4.0 — repo's `LICENSE` file.
+- `(version 20221018)` (KiCad 7, not yet write-allowlisted). 71 footprints. Real paired schematic
+  kept too (`../schematics/SOURCES.md`).
+- SHA-256: `3f814a4296377d23399886756346a430dffb42bb5001089f9e1ba6543ff6ee97`.
+
+### botek_main.kicad_pcb / botek_panel.kicad_pcb
+
+- Source repo: https://github.com/Pakequis/Bad-Thing-of-the-Edge-keyboard, files
+  `Hardware/Main-board/Bad Thing of the Edge Keyboard.kicad_pcb` and
+  `Hardware/Panel-board/panel.kicad_pcb` (paths percent-encoded for the space), commit
+  `f7e73685d0bc05957b2d3bedc635b2414c79a013` (branch `main`), fetched 2026-09-09.
+- License: MIT — repo's `LICENSE` file.
+- Main board: `(version 20221018)` (KiCad 7), 61 footprints — a real mechanical-keyboard PCB, a
+  domain not otherwise represented in this corpus. Panel: `(version 20241229)` (KiCad 9, already
+  allowlisted), 7 footprints.
+- SHA-256: main `69ef77a825f552fd37d662e412bcef4caa6ab3e57021aea720b8ad0db5e6fd6b`, panel
+  `ff837f962b9ab6296b36c85169c764d396e9cd9d80fbcaf1f64b905a8c3809b9`.
+
+### sc14cvmdect.kicad_pcb / sc14cvmdect_audio_header.kicad_pcb
+
+- Source repo: https://github.com/funkeleinhorn/sc14cvmdect-devboard, files
+  `sc14cvmdect-devboard.kicad_pcb` and `header_boards/audio_header/audio_header.kicad_pcb`, commit
+  `1e5ffbd8f1b2c45f256a95375aff201b5552f03a` (branch `main`), fetched 2026-09-09.
+- License: CERN-OHL-S-2.0 — repo's `LICENSE` file.
+- Main: `(version 20240108)` (KiCad 8.0, already allowlisted), `generator "pcbnew"`, 96 footprints.
+  Audio header: same version, 34 footprints.
+- SHA-256: main `ce4876b44dfe19b01c23c6509f13858f24840c7ffcb02ea0ef4114812c64591f`, audio header
+  `c72e6dda9f28a533506e92ef926adfb6daaeca4e1f856ab962db8ee899527dec`.
+
+### alu_add_sub.kicad_pcb / alu_main_control.kicad_pcb / alu_main_logic.kicad_pcb
+
+- Source repo: https://github.com/tmarhguy/alu (a real ALU built from discrete-logic PCB modules),
+  files `schematics/kicad/boards/{add_sub,main_control,main_logic}/*.kicad_pcb`, commit
+  `5545c67f7027008068e7385954e8dc7d158062fc` (branch `main`), fetched 2026-09-09. Most of this repo's
+  many other `.kicad_pcb` files are 78-byte empty-board stubs (no copper) and were deliberately
+  skipped — only these three have real routed content.
+- License: MIT — repo's `LICENSE` file.
+- All three: `(version 20241229)` (KiCad 9, already allowlisted), `generator "pcbnew"`. add_sub: 200
+  footprints (the densest small-logic board in this corpus). main_control: 42. main_logic: 122.
+- SHA-256: add_sub `c7d413a264722291cd426a0beee9305a11f47c887e60b61a99b98de8e1bd8931`, main_control
+  `baabce9fc1d2f34c20d75260d7727331ca828a510ed665593badcf16edbea3f1`, main_logic
+  `62bf06d2c3b5080bb35b789acc336039a841e4a999dc0de50eab816fa68e4ee1`.
+
+### zynqsom.kicad_pcb
+
+- Source repo: https://github.com/pinguz97/Zynq-SoM, file `Zynq_SoM.kicad_pcb`, commit
+  `ad96951a225fbf9f263b555ef070a536b09ff710` (branch `master`), fetched 2026-09-09.
+- License: CERN-OHL-S-2.0 — repo's `LICENSE` file.
+- `(version 20241229)` (KiCad 9, already allowlisted). **9,276,393 bytes — the largest file in this
+  corpus by far** (larger than `large.kicad_pcb`'s 54 MB tier target is in footprint count, not
+  bytes, but this genuinely is the largest byte size), a real Xilinx Zynq system-on-module with BGA
+  packages, 288 footprints. Deliberately kept at full size (gitignored, same reasoning as
+  `large.kicad_pcb`) rather than trimmed — no BOM/PLM metadata bloat found to trim.
+- SHA-256: `35bdb391b1d4c6bc5c60e27e1a4c9378aa1796ea270fef3d52b2730b4f8f8c0b`.
+
+### omegadock.kicad_pcb
+
+- Source repo: https://github.com/valerionew/omega-dock-new, file `omega-dock-new.kicad_pcb`,
+  commit `f77fd2ca72c673a5513c2a53b436009b4664c9dd` (branch `master`), fetched 2026-09-09.
+- License: CC-BY-SA-4.0 — repo's `LICENSE` file.
+- `(version 20170123)` (pre-KiCad-6 `(module ...)` format, not write-allowlisted — see the
+  correction above). 21 modules.
+- SHA-256: `e2929de03bc0b4c2f58c5fb44d57d95ed8675fef64a846ddb0273cee2646ec82`.
+
+### wnm_mk1.kicad_pcb
+
+- Source repo: https://github.com/Fabien-Chouteau/Wee-Noise-Maker, file
+  `hardware/Mk-I/Rev_D/wnm_mk_1_rev_D.kicad_pcb`, commit
+  `cbd540a98bec4f6060f9afb18a742b9219d9b0f8` (branch `master`), fetched 2026-09-09.
+- License: GPL-3.0 — repo's `LICENSE` file.
+- `(version 4)`, `(host pcbnew 4.0...)` — **the oldest-format file in this corpus**, a genuine
+  KiCad-4-era `pcbnew` export, not write-allowlisted (see the correction above). 128 modules. Passes
+  `TestT1ByteExactRoundTrip` unmodified, directly disproving Track 0's "incompatible with this
+  project's parser target" claim about this exact version integer.
+- SHA-256: `d2f4e879c491add08d110a62bdfd8d6ffa110aaea862cb85a5c05d78cb851b94`.
+
+### blemoisture.kicad_pcb / blemoisture_panel.kicad_pcb
+
+- Source repo: https://github.com/Miceuz/ble-soil-moisture-sensor, files
+  `ble-soil-moisture-sensor.kicad_pcb` and `ble-soil-moisture-sensor-pannel.kicad_pcb`, commit
+  `b7c0edf3dd11e1e24ca79b6865f386e0c60aa4fb` (branch `master`), fetched 2026-09-09.
+- License: Apache-2.0 — repo's `LICENSE` file.
+- Both `(version 20160815)` (pre-KiCad-6, not write-allowlisted). Main: 35 modules. Panel: 62
+  modules.
+- SHA-256: main `a8bb1bf5e0cddba06d4b7d2b37bd3905e6d908a1fae2857ab445933635b08375`, panel
+  `5d7459b924c144be5de6ada98baea1633f76e2346cc36eadba174615551c8588`.
+
+### misistemita_main.kicad_pcb, misistemita_a01/a02/a06/a07/c07/c12/d01.kicad_pcb
+
+- Source repo: https://github.com/galopago/misistemita (a real modular synth/Eurorack ecosystem —
+  backplates, breakout boards, screw-terminal connectors), files `MISISTEMITA.kicad_pcb`,
+  `a-backplates/{a01,a02,a06,a07}/*.kicad_pcb`, `c-breakouts/{c07,c12}/*.kicad_pcb`,
+  `d-electronics/d01/D01.kicad_pcb`, commit `4ff8ffb8ad80d6836cf9cbfcf74dfce9c9a24ba3` (branch
+  `main`), fetched 2026-09-09.
+- License: MIT — repo's `LICENSE` file.
+- `main`/`a01`/`a02`/`c07`/`d01`: `(version 20171130)`, real `(module ...)` boards, not
+  write-allowlisted. `a06`/`a07`/`c12`: `(version 20211014)` (KiCad 6.x, also not write-allowlisted
+  — a real, populated gap between KiCad 5-era and the 2022-onward versions this corpus otherwise
+  covers), each with a real matched schematic kept too (`../schematics/SOURCES.md`). Footprint/module
+  counts: main 218, a01 122, a02 207, c07 25, d01 26, a06 59, a07 28, c12 54.
+- SHA-256: main `dff27e04b81380717e7935713741bf79d28736a1403ef969d77e690f718ad045`, a01
+  `272ec5474949c09072bb999596d91dfd8b6fbb61c502b14b34f30509ae4d5548`, a02
+  `8369e3f6598c45201d9b11b20dd0e16db5fa7fbd25b40e58fef39e9a5d0fd762`, a06
+  `6e49fb694377367b1c39bc198b4629322107a5f52a065c2a6f2b61cb5e3d51bd`, a07
+  `7c01613fb78404bc9ebdfdd10e64321ccb9cbbd5686a0ee5f34587af351df32d`, c07
+  `84a803e197150c0ec6c09c492f18bae5fa05fa1f0736d0ad5bab589505d4a543`, c12
+  `f10a8dd6ea9beeda734fea099d4339b4155953180067da27b35f693539a9a9c9`, d01
+  `fc0bae96e3313cd3b86327c54bb3abddc96dbcc7eb02502d76c4c8cab138014b`.
+
+### sirboard_{esp32,sim868,usbc,cr1220,tqfp64,sirmighty,bno055}.kicad_pcb
+
+- Source repo: https://github.com/vul-os/sirboard (a real, large, uniformly-organized breakout/
+  interface/sensor board catalog — 100+ boards total, these 7 selected for size/complexity
+  diversity, not exhaustively), files under `Boards/Microcontrollers/SirIoT/ESP32/`,
+  `Boards/Microcontrollers/SirIoT/SIM868/`, `Boards/Breakout/USB_C/`, `Boards/Breakout/CR1220/`,
+  `Boards/Breakout/TQFP64/`, `Boards/Microcontrollers/SirMighty/`,
+  `Boards/Sensors/SirBlue/BNO055/`, commit `d8cf54d452867eb5fca43e35d5bb63d60c618511` (branch
+  `main`), fetched 2026-09-09.
+- License: Apache-2.0 — repo's `LICENSE` file.
+- All seven: `(version 20171130)`, real `(module ...)` boards, not write-allowlisted. Module counts:
+  esp32 49, sim868 73, usbc 9, cr1220 8, tqfp64 12, sirmighty 50, bno055 32.
+- SHA-256: esp32 `10c648d42ecd6556d56ab54295d95fd7c02d0975afc49f2cde6836057f11197e`, sim868
+  `2723a8c2ffcd142e97b9cd2f3e9f01a3b32d1badea6437eeeddea1ff603fb3d9`, usbc
+  `2c158d0bc14866e41d89fd37ae8ada7ba261025f799a6d06ff3cc7420eee78c2`, cr1220
+  `38db0931961c22179107775769ee0f3a7f4b87841379e77124d2aadd4e9f42b1`, tqfp64
+  `0e74b80b5ed8b1741f4a70dd4d7baa8fc19010169813f28121f54190883c1c77`, sirmighty
+  `c004c78648a27f2c8272382e7480fd8e1ca9510b885d4c390c217fd677b69cb1`, bno055
+  `87ce5e4b24080b4f0c118541b4f6fc15828e6d83cfa7c5e4c25d98bc9968da33`.
+
+### openbook_b1.kicad_pcb / openbook_c1.kicad_pcb
+
+- Source repo: https://github.com/joeycastillo/The-Open-Book (a real open-source e-reader), files
+  `OSO-BOOK-B1/OSO-BOOK-B1.kicad_pcb` and `OSO-BOOK-C1/OSO-BOOK-C1.kicad_pcb`, commit
+  `6bb483f92e58f4b75d8fcfc72c7c8022f19fe40b` (branch `main`), fetched 2026-09-09.
+- License: CC-BY-SA-4.0 — repo's `LICENSE.md` file.
+- Both `(version 20211014)`/`(version 20221018)` respectively (neither write-allowlisted). B1:
+  **18,006,983 bytes — second largest file in this corpus**, 76 footprints, real e-paper-display
+  board with substantial silkscreen/graphic content (kept full-size, gitignored). C1: 1,319,476
+  bytes, 38 footprints. Real matched schematics kept for both (`../schematics/SOURCES.md`).
+- SHA-256: B1 `3bfd02d5807d15c9b1eee8c8b13188592a4635ef0f1e6634d4baa655eee19e5f`, C1
+  `80dec7a7583cfb74f51a9ef902d9807af1e911fa421184966129d64479538ffd`.
+
+### racer.kicad_pcb / racer_sensors.kicad_pcb / racer_thumbtroller.kicad_pcb
+
+- Source repo: https://github.com/StuckAtPrototype/Racer (a real FPV drone racer project), files
+  `hardware/racer/racer.kicad_pcb`, `hardware/racer-sensors/sensors.kicad_pcb`,
+  `hardware/thumbtroller/controller.kicad_pcb`, commit
+  `846dd3e61d09326e859afb4a6e73fecdc2f2f016` (branch `master`), fetched 2026-09-09.
+- License: Apache-2.0 — repo's `LICENSE` file.
+- racer: `(version 20241229)` (KiCad 9, already allowlisted), 83 footprints. sensors:
+  `(version 20240108)` (KiCad 8.0, already allowlisted), 14 footprints. thumbtroller: same version,
+  66 footprints. All three have real matched schematics kept (`../schematics/SOURCES.md`).
+- SHA-256: racer `ad2878b6e06bdb6e53990bcfc0bf30c91e7bd89516b8328599d4ee54d61cc22c`, sensors
+  `10970bd77b927efe3dc38c1303f2b4f4261a9da0599e12804529929bf06d2ad1`, thumbtroller
+  `f0732a89ce1df8f713ac7ad28d84a1807482be466c2b67620ae372414c18570d`.
+
+### urchin.kicad_pcb / eternal_keypad.kicad_pcb
+
+- Source repos: https://github.com/duckyb/urchin (`main.kicad_pcb`, commit
+  `aef241da7870dbae322416a00fbb269f1a24d8b1`, branch `main`) and
+  https://github.com/duckyb/eternal-keypad (`pcb-kicad/eternal-keypad.kicad_pcb`, commit
+  `bf11c1d50ead127c25401d262d73834e8438f3ca`, branch `main`) — two real mechanical-keyboard PCBs
+  from the same author, fetched 2026-09-09.
+- License: MIT — each repo's own `LICENSE` file.
+- urchin: `(version 20240108)` (KiCad 8.0, already allowlisted), 122 footprints. eternal_keypad:
+  `(version 20211014)` (not write-allowlisted), 93 footprints. Both have real matched schematics
+  kept (`../schematics/SOURCES.md`).
+- SHA-256: urchin `f3a70a00a0be4e6c62149c47badb4c7820cd2cbad37609ac23dcc309da95c1df`, eternal_keypad
+  `0ce37443ea09124c13807a6e81f13157ec5c8ee18e1b459a6df3c40c04876a8f`.
+
+### ergotravel.kicad_pcb
+
+- Source repo: https://github.com/jpconstantineau/ErgoTravel, file `PCB/ErgoTravel.kicad_pcb`,
+  commit `e9be40f69359cc593c21303f7be7bc1916a83468` (branch `master`), fetched 2026-09-09.
+- License: MIT — repo's `LICENSE` file.
+- `(version 20171130)`, not write-allowlisted. 80 modules — another real mechanical-keyboard PCB.
+- SHA-256: `f6968ed11501ca30fc8270ac69ac92f63832e73878f6bf9901718f59f0be6ff4`.
+
+### teensy_eurorack.kicad_pcb / teensy_cv_frontpanel.kicad_pcb
+
+- Source repos: https://github.com/newdigate/teensy-eurorack (`hardware/boards/
+  teensy-eurorack.kicad_pcb`, commit `237c0e698e3afaa43a0606a6f96fa6ea0d4e08a0`, branch `master`)
+  and https://github.com/newdigate/teensy-control-voltage (`hardware/front-panel/
+  front-panel.kicad_pcb`, commit `9665e2779e0fedb07ab447a1358c9c420f1d2b6b`, branch `master`), real
+  Eurorack synth modules by the same author, fetched 2026-09-09.
+- License: MIT — each repo's own `LICENSE` file.
+- teensy_eurorack: `(version 20171130)`, not write-allowlisted, 102 modules. teensy_cv_frontpanel:
+  same version, **0 footprints** — a real mechanical front-panel plate (silkscreen/outline only, no
+  components), the same shape as `ExternalPCBCase`/`InternalPCBCase` plates seen and skipped
+  elsewhere in this search; kept here as this corpus's first genuine zero-component board.
+- SHA-256: teensy_eurorack `312bfc35aa41ce5b9f3a35384ccfc15f435e13e1780e799a41ae909d181b2308`,
+  teensy_cv_frontpanel `7ce6f5bc3a96f0ec924c90b42f6846b3c9f52d004aff033811b34681e2091d83`.
+
+### Summary of this pass
+
+38 files added: version spread now includes `(version 4)` (1), `20160815` (2), `20170123` (1),
+`20171130` (12, including the 5 already in this corpus from Track 0/earlier — 17 total now),
+`20211014` (4), `20221018` (3, joining `medium.kicad_pcb`/`filmscanner.kicad_pcb`), `20240108` (4),
+`20241229` (6, joining `small.kicad_pcb`). No real KiCad 10 (`20260206`) board was found in this
+pass — genuine third-party v10 boards remain scarce, same conclusion `small_v10.kicad_pcb`'s own
+entry above already reached. **Consequence for `make verify`**: `TestCorpusVersionsAreAllowlisted`
+will now fail for every one of the non-allowlisted versions above (17 + 2 + 1 + 4 + 4 = 28 files),
+not just `boatcontrol.kicad_pcb` — this is the same pre-existing, disclosed gap, now much larger and
+much more visible, and deliberately not fixed in this pass (scope was sourcing only; extending
+`internal/kicad/versions.go`'s allowlist requires the same real `kicad-cli`-verified process its own
+doc comment describes, which is follow-up work, not something to improvise here).
