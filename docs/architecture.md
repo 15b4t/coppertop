@@ -1,247 +1,219 @@
-# Architecture — Browser-Based EDA with Overlay Editing, AI Proposals, and Optional Collaboration
+# Architecture — Current System, and the Proposed AI/Overlay Design
 
 **Project:** AI-Native PCB Engineering Platform
 
-**Document:** Whole-of-system architecture reference — the cross-phase synthesis. Describes the
-system as one coherent design spanning what is built and what this project is building toward,
-clearly marked where that line falls.
+**Document:** The single whole-system architecture reference. Part I is what exists today, described
+once by system area rather than as a set of phase deltas. Parts II onward are a proposed design for
+Phase 6 (AI-Assisted Design) of `docs/ROADMAP.md` — real, reviewed, and not yet built.
 
-**Version:** v0.2.0 (rewritten 2026-09-01 against the current codebase, alongside a pass that
-corrected several phase documents that had gone stale — see "Relationship to existing docs" below)
+**Version:** v0.3.0 (2026-09-09 restructure — see below)
 
-**Status:** Mixed, honestly, and stated precisely so a reader doesn't have to guess which parts to
-trust as fact. Parts I and VI describe **what is built**, verified against the real codebase as of
-2026-09-01 (commit `109dbb3`), not carried forward unchecked from an earlier draft. Parts III, IV and
-VIII describe a **proposed refactor and extension** that has not been started. Part V describes an
-option the design deliberately preserves but does **not** commit to. Part IX gates everything
-downstream of Part III.
+**Status:** Part I describes what is built, verified against the real codebase as of 2026-09-09, not
+carried forward unchecked from the previous version of this document (several claims below were
+re-checked by direct grep during this rewrite and turned out to be stale — see §1.9). Parts II-XI
+describe a proposed design for Phase 6 that has not been started.
 
-**Relationship to existing docs:** this supersedes `tmp/planning/architecture_full_draft.md` (an
-uncommitted, user-authored working draft this document was built from) as the checked-in reference.
-It does **not** supersede `docs/architecture/phase_01.md` through `phase_05.md`, which remain the
-authoritative per-phase mechanism record with real file/function citations — this document is the
-cross-phase synthesis, they are the detailed ledger. **Where this document and those disagree about
-what exists, the phase documents are correct; report the discrepancy rather than trusting whichever
-is more convenient.** As of this writing they agree — this document was written in the same session
-as a pass that corrected `docs/ROADMAP.md`, `docs/plan/phase_02.md`–`phase_05.md`, and
-`docs/architecture/phase_02.md`–`phase_04.md`, all of which had drifted from the real, shipped state
-(see `docs/ROADMAP.md`'s "Work built outside the documented phase sequence" section for exactly what
-that pass found, and Part XI below for why that drift happened and what stops it from being a
-one-time cleanup).
+**2026-09-09 restructure note:** this document, `docs/ROADMAP.md`, and every `docs/plan/phase_0N.md`
+were rewritten together in one pass, for the same reason: the original phase-numbered planning had
+drifted badly from what was actually built, and patching it again would just relocate the drift. The
+old `docs/architecture/phase_01.md` through `phase_05.md` — previously the authoritative per-phase
+mechanism ledger this document deferred to on any disagreement — are now frozen historical record in
+`docs/architecture/archive/`, not cited as current by anything below. In their place: this document
+covers the whole system's current architecture in one pass, organized by area, each area's full
+mechanism detail pushed out to a topical subdoc (`docs/architecture/*.md`) — `kicad-format-and-
+parsing.md`, `session-and-protocol.md`, `storage-and-revisions.md`, `schematic-editor.md`,
+`manufacturing-and-batch-tooling.md`, `frontend-rendering-and-ui.md`. Read this document for the
+whole-system picture; read a topical subdoc for depth on one area. Where this document and a topical
+subdoc disagree about what's built, the topical subdoc wins — it's the deeper, more specific record.
+`docs/ROADMAP.md`'s phase table is authoritative for phase status/sequencing.
 
 ---
 
 ## 0. How to read this
 
-The single most important framing, and the one earlier drafts of this design got backwards:
+The single most important framing, unchanged from earlier versions of this document:
 
 > **The overlay model is the AI substrate. Collaboration is a later option it happens to preserve.**
 
-Earlier versions treated overlays as an on-ramp to multiplayer, with AI as a beneficiary. That
-framing pushed the whole thing into a "future arc" and made it compete with a dated MVP. It is the
-wrong way round. The AI-as-writer capability — fork, propose, verify, review a diff, merge — needs
-overlays and nothing else. No CRDT library, no merge UX, no concurrent-editing product risk.
-
-That distinction is what makes Parts III and IV near-term work and Part V evidence-gated.
+The AI-as-writer capability — fork, propose, verify, review a diff, merge — needs overlays and
+nothing else. No CRDT library, no merge UX, no concurrent-editing product risk. That distinction is
+what makes Parts III and IV realistic near-term work (Phase 6) and Part V evidence-gated with no
+phase number at all.
 
 **Non-negotiables carried forward unchanged.** Byte-exact round-trip remains a *structural*
 guarantee, not a tested property. Generated content remains indistinguishable from KiCad-authored
-content. Real KiCad remains the authority for DRC/ERC. Nothing in this document trades any of these
-away — an earlier draft did, and that was the error this revision exists to correct.
+content. Real KiCad remains the authority for DRC/ERC. Nothing in the proposed design below trades
+any of these away.
 
 ---
 
-# Part I — What exists today
+# Part I — What the system is today
 
-Recorded honestly, because the written plans and the real state have drifted apart before (see Part
-XI) and a newcomer reading only the plans could be misled again if this section isn't kept current.
+Recorded by system area. Each area gets a short summary here — readable on its own — plus a pointer
+to its topical subdoc for full mechanism detail (data structures, algorithms, real file/function
+citations). This section does not duplicate that detail; if a number or a code path matters to you,
+follow the pointer.
 
-## 1.1 Built and working
+## 1.1 Data & file model
 
-**Core PCB editing.** Place components, draw traces and vias, create zones, graphics and board text,
-edit object fields, delete, undo/redo, save, reopen. Full object lifecycle protocol
+The whole parsed tree is one `[]nodeRec` slice, six integers per node, zero pointers, so the GC skips
+the entire structure (142 MB for a 5.9M-node board versus 531 MB for a naive pointer design). Text is
+offset pairs into the original file plus an append-only pool for text that isn't in the file — reading
+text is a zero-copy view into bytes already in memory. Every byte of original whitespace is captured
+on some node's `Leading` or a list's `Trailing`, which is why **byte-exact round-trip holds by
+construction**: for anything untouched, the bytes written out are the same bytes read in.
+
+Full derivation, the parser's adversarial-input hardening, and the version-capability matrix:
+**`docs/architecture/kicad-format-and-parsing.md`**.
+
+## 1.2 Session, protocol & storage
+
+Every mutation is validated, its inverse captured, applied, `doc_version` incremented, appended to an
+event log, then ACKed — never the reverse order. The object lifecycle protocol
 (`CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/`CREATE_GRAPHIC`/`CREATE_TEXT`/
-`DELETE_OBJECT`/`EDIT_OBJECT`) with undo across creation and crash-recovery replay.
+`DELETE_OBJECT`/`EDIT_OBJECT`) supports undo across creation and crash-recovery replay. Storage is
+content-addressed, deduplicated, with refcounting; revisions are event-sourced and reconstructed via a
+retained-checkpoint mechanism (promotion, logarithmic thinning, nearest-checkpoint base-switch) so
+`Reconstruct` stays correct and bounded-cost regardless of how long a project's history is. A
+project's in-memory session (parsed AST, undo stacks, net table) is cached per-process behind a
+generic `Registry[T]` shared by both the PCB and schematic editors, with idle-timeout eviction and a
+resident-count backstop — env-configurable, never evicting a session with an active connection.
 
-**Schematic editor.** Complete enough to be a real second editor, not a stub: symbol placement and
-search, wiring/junctions/labels/no-connect flags (no bus wires — a disclosed gap, §1.4), auto/manual
-reference annotation, real ERC, real netlist generation delegated to `kicad-cli`, and
-schematic→PCB sync that generates a real board layout (forward-instantiation only — see §1.4).
-`docs/plan/phase_03.md`/`docs/architecture/phase_03.md` now describe this accurately as of
-2026-09-01; for nearly two days after this editor shipped, they did not (Part XI).
+Full protocol/session detail: **`docs/architecture/session-and-protocol.md`**. Full storage,
+checkpoint, and eviction/topology detail: **`docs/architecture/storage-and-revisions.md`**.
 
-**Verification.** Real `kicad-cli` DRC and ERC via a sandboxed KiCad 9.0 container, with violations
-mapped back to on-canvas positions by UUID.
+**Why single-instance, not multi-instance sticky routing:** nothing in `docs/ROADMAP.md` or any
+`docs/plan/phase_0N.md` states a target concurrent-user or concurrent-project count, or any
+multi-instance deployment need — checked directly, not assumed. Running two backend instances behind
+a load balancer today would let two viewers of the same project each hold a valid-looking Postgres
+write lease, each mutate their own independent in-memory copy, and never see each other's edits —
+worse than no lease at all. If a real multi-instance need shows up, this should be revisited as its
+own decision, not grown into by patching around single-instance assumptions.
 
-**Editing aids.** Ratsnest from live net assignments, adaptive grid snap, spatial-grid hit-testing,
-layer visibility, a global command palette wired to real Save/Undo/Redo/DRC/ERC/netlist actions.
+## 1.3 Schematic editor
 
-**Import.** EasyEDA project import (`internal/convert`, Docker/`pcbnew`-based), shipped and tested
-against a real sourced fixture, with a fidelity report stating what was and was not preserved. **This
-scope is not described in any phase's plan document, and directly contradicts
-`docs/ROADMAP.md`'s own "multi-EDA import is deferred beyond this arc" line** — recorded there as a
-real, unresolved scope conflict for Product to decide, not smoothed over here.
+A second, independent editor for `.kicad_sch`: symbol placement and search from a hosted library
+(including real power symbols), wiring/junctions/net-labels/no-connect flags, move/rotate/mirror,
+undo/redo, real netlist generation and ERC delegated to `kicad-cli`, and schematic→PCB sync that
+generates a real board layout. **Forward-instantiation only** — sync adds new footprints for new
+symbols but does not reassign net connections on already-placed pads or flag a part removed from the
+schematic. No bus wires, no schematic-side text/graphics primitives, no multi-sheet hierarchy (never
+formally decided as in/out of scope — implementation just assumed single-sheet).
 
-**Manufacturing export, partial.** Gerber and drill export are real, via the existing `kicad-cli`
-batch-tooling boundary, wired to real frontend downloads — shipped ahead of the phase that formally
-owns this scope (Phase 5, not started). Pick-and-place, BOM, and distributor pricing/stock
-integration are not built.
+Full detail: **`docs/architecture/schematic-editor.md`**.
 
-**Platform.** Accounts, sessions, tenant isolation, content-addressed deduplicated blob storage with
-refcounting, event-sourced revisions, per-account storage and project quotas, two-tier rate limiting.
+## 1.4 Manufacturing & batch tooling
 
-## 1.2 Placeholders, honestly labelled
+A sandboxed `kicad-cli` worker pool (fixed size, per-job scratch directory, wall-clock timeout,
+memory/CPU limits, no network, non-root) runs real DRC, ERC, and export. Two registered KiCad builds
+(7.0.11 and 9.0) cover the version-capability split across the corpus; routing is explicit by file
+version, never assumed version-agnostic. Manufacturing export — Gerbers, drill, pick-and-place, BOM,
+fabrication-drawing PDF — and a 6-gate pre-flight readiness check (DRC clean, ERC clean, footprints
+assigned, zones filled, zones not degraded, schematic-PCB in sync) are real and wired to a combined
+"Generate package" download.
 
-Present in the UI, explicitly non-functional: the AI assistant panel, additional rival-tool importers
-beyond EasyEDA (Eagle, Altium, and others `internal/convert`'s plugin map lists but has never verified
-against a real fixture), pick-and-place/BOM/distributor-pricing manufacturing outputs, auto-save, and
-focus ("Zen") mode. These render a "not implemented" state rather than a broken feature.
+Full detail: **`docs/architecture/manufacturing-and-batch-tooling.md`**.
 
-## 1.3 The representation, in brief
+## 1.5 Frontend rendering & UI
 
-Full derivation lives in the arena document; the summary that matters here:
+PixiJS/WebGL rendering: one `Graphics` per layer baked in world coordinates, drag-as-lift into a
+`HotContainer`, own spatial-grid hit-testing, chunked `earcut` for zone fills. On top of that, a full
+visual redesign ("coppertop": design tokens, theme toggle, restyled screens, a global command palette
+wired to real Save/Undo/Redo/DRC/ERC/netlist actions, connectivity-aware ratsnest, adaptive grid
+spacing) — real, shipped work with no architecture document of its own until now.
 
-- The whole tree is one `[]nodeRec` slice. Six integers per node, **zero pointers**, so the GC skips
-  the entire structure. 142 MB for a 5.9M-node board versus 531 MB for the naive pointer design.
-- Text is offset pairs into the original file, plus an append-only pool for text that isn't in the
-  file. Reading text is free — a view into bytes already in memory.
-- Children form a **ring**; the parent stores only `tail`, from which `first` is recoverable. O(1)
-  append with one link field.
-- `tail` doubles as the kind discriminator (`-2` = atom), avoiding a seventh field worth +23 MB.
-- Every byte of original whitespace is captured on some node's `Leading` or a list's `Trailing`.
+Full detail: **`docs/architecture/frontend-rendering-and-ui.md`**.
 
-The last point is the load-bearing one for everything downstream: **byte-exact round-trip holds by
-construction**, because for anything untouched, the bytes written out are the same bytes read in,
-addressed by offset the whole way.
+## 1.6 Platform
 
-## 1.4 Known gaps, disclosed
+Accounts with hashed sessions; tenant isolation checked in every handler and on WS upgrade. Storage
+and project quotas checked *before* accepting bytes, tracked as a counter, never by scanning. Three
+rate-limit tiers with genuinely different cost profiles: WS mutations (cheap, per-connection), batch
+tooling (expensive, per-account, capped below pool capacity so one account cannot starve the pool),
+external APIs (metered elsewhere, needs platform-wide backpressure — relevant the moment Phase 8's
+distributor integration exists). **CSRF is not yet added** — no cookie-based session flow exists yet
+to make it a live concern.
 
-Real, current, and corrected against the actual codebase — not carried forward unchecked from an
-earlier version of this document, one entry of which (below) turned out to already be fixed:
+## 1.7 Cross-platform import
 
-- `fp_arc` not transformed on flip.
-- Copper trace arc flattening implemented against the format contract but unverified — no corpus
-  board contains one.
-- `gr_circle`/`gr_rect` on Edge.Cuts unimplemented (straight-segment outlines only).
-- Zone fill does not yet treat footprint pads as obstacles (mitigated by running real DRC after zone
-  creation, not silently left uncorrected).
+Real EasyEDA project import (`internal/convert`, Docker/`pcbnew`-based), verified against a real
+sourced fixture, with a fidelity report stating what was and wasn't preserved. **This directly
+contradicts `docs/ROADMAP.md`'s own "additional EDA import is deferred beyond this arc" line** —
+recorded as a genuinely unresolved scope conflict for Product to decide (see `docs/plan/phase_02.md`),
+not smoothed over here.
+
+## 1.8 Known gaps, disclosed
+
+Cross-cutting or not yet homed in a single topical subdoc:
+
 - `.kicad_pro` is not revisioned — a single current-state blob, not a per-revision history the way
-  `.kicad_pcb` saves are.
-- CSRF not yet added (no cookie-based session flow exists yet to make it a live concern).
+  `.kicad_pcb`/`.kicad_sch` saves are.
 - No canvas hit-test/selection for an existing zone — creatable, not yet selectable/editable/
   deletable from the browser.
-- **No `CREATE_BUS`** — bus wires are not a supported schematic object at all, despite R-SCH-2's
-  original scope naming them.
-- **Schematic→PCB sync only ever adds new footprints** — it never reassigns net connections on
-  already-placed pads, and never flags a part removed from the schematic.
-- **No multi-sheet schematic hierarchy** — and whether it's even required was never formally decided
-  as a recorded product call; implementation just assumed single-sheet is enough.
-- **No per-project local symbol or footprint library** — a project is portable only via the hosted
-  libraries it references, not a self-contained local copy.
-- `.kicad_sch`'s byte-exact round-trip guarantee is tested piecemeal (corpus round-trip tests,
-  per-object create/delete round-trip tests) but not wired into one blocking gate the way T-1 enforces
-  the PCB-side guarantee.
-- The schematic editor's own usability check (a timed session with real KiCad users) has never been
-  run.
+- No per-project local symbol or footprint library — a project is portable only via the hosted
+  libraries it references.
+- Object-level multi-select, lock, copy/paste/duplicate, and alignment tools do not exist anywhere in
+  the frontend — checked directly (grep, not inference) during the 2026-09-09 restructure. These read
+  as "obviously basic," and their absence is worth stating plainly rather than assuming.
+- The schematic editor's own usability check (a timed session with real KiCad users, S3-5) has never
+  been run.
+- A real board designed in this tool has never been fabricated by a real vendor (Phase 5's S5-1
+  equivalent — see `docs/plan/phase_05.md`).
 
-**Fixed, since an earlier version of this document flagged it as an unresolved, interacting risk**: a
-footprint's sub-element (pad/text) identities used to regenerate randomly on every replay instead of
-being derived deterministically. This silently broke the event-sourced save path's byte-for-byte
-revision-download verification for any project containing a session-created footprint — replay
-produced different pad UUIDs than the in-memory AST, so the hash comparison failed on a board that
-was never actually wrong. Fixed by deriving each sub-element's identity from the footprint's own
-server-assigned UUID plus its fixed walk position (`kicad.NewDeterministicUUID`), so replay reproduces
-the exact same identities the original live call produced. **The general lesson outlives this
-specific fix**: an event-sourced save path makes replay byte-significant in a way a direct-
-serialization save path never was — any future "not yet observable" justification for a similar gap
-should be checked against replay specifically, not just against the live/happy path. This is directly
-relevant to Part III below, since the overlay refactor makes replay even more central, not less.
+See each topical subdoc for area-specific gaps (e.g. `fp_arc` not transformed on flip, lives in
+`kicad-format-and-parsing.md`; forward-instantiation-only sync, lives in `schematic-editor.md`).
 
-## 1.5 The largest unhedged risk
+## 1.9 Placeholders, honestly labelled
 
-**The corpus is three boards.** Nearly every "verified against real data" claim in this project rests
-on `small`, `medium`, and `large`. Several disclosed gaps above are justified by "absent from both
-corpus boards." Those are bets that real user boards resemble your three, and they will not. The
-first arc-routed RF board hits several at once.
+An earlier pass of this restructure grepped for these four claims, found nothing for three of them,
+and left all four as an open question rather than guess. That grep was wrong on two counts — a second,
+more targeted check (correct file locations, not just keyword grep) resolved all four:
 
-This is also a hard prerequisite for Parts III, IV and IX. It is the highest-leverage work available
-and it is not architecture work, which is probably why it hasn't happened.
+- **AI assistant panel: real, present, honestly labelled.**
+  `frontend/src/ui/panels/AiAssistantPanel.tsx` exists, is shared between the PCB and schematic right
+  sidebars, and every control (the suggestion buttons, the input box) routes to a `notImplemented()`
+  toast rather than faking a response — its own doc comment states plainly that no AI backend exists
+  yet. This is exactly the honestly-labelled placeholder the original claim described; it was missed
+  the first time because the earlier check searched for generic terms ("assistant panel") rather than
+  the actual component name and location.
+- **Rival-importer plugin surface: real, but narrower than "a plugin map" implies.**
+  `internal/convert.pluginNames` is a real `map[Format]string`, but it has exactly **one** populated
+  entry (`FormatEasyEDA`). Its own comment names the formats the underlying `pcbnew.PCB_IO_MGR`
+  binding actually supports — Altium, Eagle, PCAD, Cadstar, SolidWorks, IPC-2581, ODB++ — and states
+  deliberately that none of them belong in the map "yet because none has been verified against a real
+  source file." So there is no user-facing or API-facing choice of importer beyond EasyEDA today
+  (`IsSupportedFormat` accepts exactly one value); what exists is a private extensibility point with
+  room for more, not a placeholder UI surface. Calling it a "plugin map placeholder" overstates it in
+  one direction (nothing is exposed to a user) and understates it in another (the hook is real
+  engineering, not a stub).
+- **Autosave: does not exist. Corrected from an earlier, wrong claim in this same restructure pass.**
+  Grepped `frontend/src` and `backend/cmd/server` for `autosave`/`autoSave`/`auto_save`, and for any
+  `setInterval`/debounce-driven save trigger in the frontend: zero hits, all three searches. The only
+  persistence action is the explicit `"Save"` command (`frontend/src/App.tsx`, wired through the
+  command palette) — every mutation lands in `session_commands` immediately regardless, but that is
+  event-sourced durability, not a periodic or automatic save distinct from a user's own Save action.
+  An earlier draft of this section stated the opposite ("autosave is real and built") without
+  re-checking it against real code; that was wrong and is corrected here.
+- **Focus/"Zen" mode: not found, on two independent greps.** No component, route, or toggle for one
+  exists anywhere searched. Treated as not built rather than merely "unknown," since two separate
+  passes turned up nothing — though the caveat that absence-of-evidence is not proof still applies at
+  the margin.
 
-## 1.6 Process topology and session residency
+## 1.10 The largest unhedged risk
 
-**Decision: single-instance, with an eviction policy, not multi-instance sticky routing.**
-
-`ProjectRegistry`/`SchematicRegistry` (`cmd/server/registry.go`) cache one in-process, in-memory
-session per project — the parsed AST, undo/redo stacks, and net table — the first time anyone opens
-it. Before this section's fix landed, that cache never shrank except on project deletion: "open" meant
-"opened once since process start," not "someone is editing." Two consequences, independent of each
-other:
-
-- **Unbounded memory.** A large open project costs real, measured memory — see
-  `backend/bench_results/README.md`: median ~1.3MB across the corpus, but up to ~286MB on the largest
-  real board on hand (`jetson-agx-thor-baseboard.kicad_pcb`, 11.6M nodes). A project opened once,
-  years ago, by a user who never came back, still holds that memory today.
-- **No multi-instance safety.** A project's session exists in exactly one process's heap. Nothing
-  routes that project's connections to that specific process, and patch fanout doesn't cross
-  processes. Running two backend instances behind a load balancer would let two viewers of the same
-  project each hold a valid-looking Postgres write lease, each mutate their own independent in-memory
-  copy, and never see each other's edits — worse than no lease at all, since the Postgres lease makes
-  this look safe when it isn't.
-
-**Why single-instance, not sticky routing:** nothing in `docs/ROADMAP.md` or any `docs/plan/phase_0N.md`
-states a target concurrent-user or concurrent-project count, or any multi-instance deployment need —
-checked directly before this decision was made, not assumed. Sticky routing (consistent hashing or a
-project→instance table at the load balancer, lease enforcement moved to the process layer) is a
-materially larger build that would be solving a scaling problem this project has no stated evidence
-for yet. If that changes — a real multi-instance deployment becomes necessary — this decision should
-be revisited as its own decision, not organically grown into by patching around single-instance
-assumptions.
-
-**What single-instance means in practice, as built:**
-
-- Every WS connect, message, and close is tracked per cached router (`connCount`, `lastActive`) —
-  bookkeeping the generic `Registry[T]` shell does itself, so it applies identically to both the PCB
-  and schematic registries without either concrete router type needing to know about eviction.
-- **Idle eviction**: a cached router with zero active connections, idle past `EVICTION_IDLE_TIMEOUT`
-  (default 20 minutes), is dropped from the cache. Piggybacked on every `routerFor` call (every new
-  connect, and every one-shot HTTP handler that touches a project) rather than a background ticker —
-  this codebase has no periodic-goroutine pattern anywhere else, and connects/requests are frequent
-  enough to sweep promptly. Runs under the same lock as the cache lookup it piggybacks on, so a sweep
-  can never race a connect for the same project.
-- **Resident-count backstop**: if the registry grows past `EVICTION_MAX_RESIDENT` (default 200) even
-  with connections open elsewhere, the oldest-idle entries are evicted first, down toward the cap.
-  This is a project-count cap, not a byte cap — the review's original framing wanted a "total resident
-  bytes" LRU, but nothing in this codebase exposes a live per-session byte-size hook today (the
-  `bench_results` measurement above is an offline, one-shot tool, not a running gauge). Approximating
-  with count instead of bytes was a deliberate scope cut for this pass, not an oversight.
-- **A resident project is never evicted while it has an active connection**, regardless of how idle it
-  looks or how far over the cap the registry is — this is a hard invariant, not a heuristic: evicting
-  a router a live `*ws.Conn` is still attached to would silently drop every message that connection
-  sends afterward, since `HandleMessage`/`HandleClose` look the router up by project ID and do nothing
-  on a cache miss.
-- Both knobs are env-configurable (`EVICTION_IDLE_TIMEOUT`, `EVICTION_MAX_RESIDENT`), not hardcoded,
-  following the same pattern ISS-03's `CHECKPOINT_PROMOTION_BYTES`/`CHECKPOINT_RETENTION_DEPTH`
-  established — because, as above, nothing in this project's own docs states the deployment scale a
-  hardcoded number would need to be correct for. The defaults are reasoned placeholders, not measured
-  facts; retune them once a real RAM ceiling and usage pattern exist to measure against.
-
-**Disclosed, deliberate scope cut: eviction does not force a checkpoint first.** The original review
-wanted eviction to "ensure a checkpoint exists" before dropping a session, so the next re-open replays
-from a recent checkpoint rather than from the original upload. This is a *performance* concern, not a
-*correctness* one — ISS-03's retained-checkpoint mechanism already makes `Reconstruct` correct from
-whatever checkpoint exists (or the original source, if none does) regardless of when or why a session
-was evicted; no data is ever at risk. Wiring a forced checkpoint into the eviction path safely means
-reusing `handleSave`'s checkpoint-promotion logic (`cmd/server/handlers.go`), which is deeply coupled
-to the save-request flow (new blob write, `revisions` insert, demotion/thinning) — extracting a
-safely-reusable subset of that path is real, separate work, not a small addition to this one. Left as
-a known follow-up rather than rushed: the cost of not having it is bounded (a replay from the nearest
-existing checkpoint or, in the worst case, the original upload — both already-supported, already-
-correct paths), not unbounded or unsafe.
-
-**Not built in this pass, and why:** multi-instance sticky routing (no stated need, see above); a
-true resident-*bytes* LRU (no live per-session byte-size hook exists to measure against, see above).
+**The corpus is three boards** (`small`, `medium`, `large`). Nearly every "verified against real data"
+claim in this project rests on them. Several disclosed gaps above are justified by "absent from both
+corpus boards" — those are bets that real user boards resemble your three, and they will not. This is
+also the first, hardest prerequisite for Phase 6 (Part VIII step 1 below) — it is the highest-leverage
+work available in the whole project and it is not architecture work, which is probably why it hasn't
+happened.
 
 ---
+
+**Proposed design, not yet built — this is Phase 6 (AI-Assisted Design) of `docs/ROADMAP.md`.**
+Everything from here to Part XI is a real, reviewed design for how AI assistance and (optionally,
+later) real-time collaboration would be built on top of Part I's system — none of it exists yet,
+including its own first prerequisite step (corpus expansion, immediately above).
 
 # Part II — The core insight
 
@@ -276,22 +248,18 @@ property a semantic exporter would have downgraded to a test suite.
 
 ## 2.3 Why this is a generalization, not a replacement
 
-**You already have this shape.** `session_commands` replayed over an immutable source *is* an
+**The system already has this shape.** `session_commands` replayed over an immutable source *is* an
 overlay model — it just has a total order instead of a merge function, and the write lease exists to
 enforce that total order.
 
 So the change is: loosen one constraint on a structure already in place. That is a materially better
-risk profile than replacing the core data model, and it is why this design survives objections the
-earlier entity-graph proposal did not.
+risk profile than replacing the core data model.
 
 ## 2.4 Two free side effects
 
-**The arena's monotonic-growth problem disappears.** The arena has no free list — deliberately, since
-removal-only-rewrites-links is what makes remove/re-insert an exact inverse and therefore the undo
-mechanism. Under Phase 1 that was fine because nothing was created after parse. Object lifecycle
-changed that, and routing is churn-heavy over hours-long sessions. Under base+overlay, the arena
-holds only immutable base. Creates and deletes live in the overlay. The growth problem is gone
-without touching the undo mechanism.
+**The arena's monotonic-growth problem disappears.** Under base+overlay, the arena holds only
+immutable base; creates and deletes live in the overlay. The growth problem is gone without touching
+the undo mechanism.
 
 **Proposal branching becomes free.** A fork is an empty overlay over a shared base. No document copy.
 This is Part IV.
@@ -303,7 +271,8 @@ This is Part IV.
 ## 3.1 Base
 
 Immutable parsed source. No field writes, no creates, no deletes. Content-addressed, shared by every
-session and every proposal branch. Loaded once, cached, evictable.
+session and every proposal branch. Loaded once, cached, evictable — the same eviction mechanism
+described in §1.2 already exists for exactly this purpose.
 
 ## 3.2 Overlay
 
@@ -328,7 +297,7 @@ Field patches key on identity, so base nodes need something stable beyond arena 
   so paths are stable by construction.
 
 **Open:** whether every node kind anyone can edit has one or the other. This is a corpus query, not a
-design decision, and it answers itself once Part I §1.5 lands.
+design decision, and it answers itself once §1.10's corpus expansion lands.
 
 ## 3.4 The load-bearing problem: generated formatting must be deterministic
 
@@ -345,14 +314,15 @@ This is the single assumption the design rests on. Part IX is the spike that val
 
 ## 3.5 Insert order
 
-A sequence structure gives deterministic convergence. Phase 2 already established empirically that
-KiCad's own top-level insertion order is neither obvious nor semantically meaningful, and that this
-platform appends every new top-level node to the end — so deterministic-but-arbitrary is sufficient.
+A sequence structure gives deterministic convergence. This platform's own top-level insertion order
+(append every new top-level node to the end) is already deterministic-but-arbitrary, established
+empirically during Phase 2 — sufficient, since KiCad's own insertion order was found not to be
+semantically meaningful either.
 
 ## 3.6 What degrades, stated plainly
 
-**This section applies to Part V only.** Under a total order (Parts III and IV), none of it applies —
-which is the strongest available argument for the build order in Part VIII.
+**This section applies to Part V only.** Under a total order (Parts III and IV, i.e. Phase 6), none
+of it applies — which is the strongest available argument for the build order in Part VIII.
 
 **Server-side pre-validation weakens.** Today every mutation is gated before apply: lease held,
 target exists, not locked, version current, params in range, `NACK` otherwise. Concurrent overlay
@@ -367,8 +337,7 @@ client has already applied it and must roll back.
 
 **Rollback is its own workstream, not a footnote.** A locally-applied edit that gets silently
 reverted is a product design problem — flicker, toast, whether the next edit compounds on the wrong
-base. This is the part of collaborative-editing systems that mature product teams spend years on.
-Size it accordingly when it is actually built.
+base.
 
 **Undo becomes per-actor** rather than a global stack. Correct for multiplayer, but a behavioral
 change; the exact-inverse mechanism is replaced by tombstone un-deletion.
@@ -394,13 +363,13 @@ the same undo as a human's.
 Under the existing write lease, a proposal is simply a second overlay that the single writer chooses
 to apply. No CRDT library, no merge-conflict UX, no concurrent-editing product risk.
 
-This is why Parts III and IV are near-term and Part V is not.
+This is why Parts III and IV are Phase 6 and Part V is not a phase at all.
 
 ## 4.3 Typed operation API
 
 The agent does not write fields. It calls operations: `place_footprint`, `route_net`,
 `set_net_class`, `add_via`, `create_zone`, `move_component` — the same vocabulary as the existing
-action enum.
+action enum (`docs/architecture/session-and-protocol.md`).
 
 This gives validated parameters, per-operation permissions (an agent may route but not edit the board
 outline), and a surface that matches how an engineer describes work, which makes it a natural tool
@@ -418,12 +387,12 @@ region of interest — plus retrieval over the component library.
 propose → serialize fork → real KiCad DRC → violations feed back → iterate → human reviews diff
 ```
 
-Real DRC as the signal is what makes this trustworthy rather than plausible. It is the project's own
-verify-don't-guess discipline applied to model output.
+Real DRC as the signal is what makes this trustworthy rather than plausible.
 
 **Start with DRC violation triage and fix proposals.** Bounded, objective success criterion, small
 reviewable diffs, immediately useful. Autorouting and auto-placement are the obvious ambitions and
-much harder; same substrate, later.
+much harder; same substrate, later. This ordering is `docs/plan/phase_06.md`'s own recommended first
+milestone.
 
 ## 4.6 Rate limiting
 
@@ -432,7 +401,7 @@ externally metered, so they need platform-wide backpressure, not only per-accoun
 
 ---
 
-# Part V — Collaboration (option, not commitment)
+# Part V — Collaboration (option, not a phase)
 
 ## 5.1 What the swap is
 
@@ -443,13 +412,9 @@ Part III §3.6 comes due at this point and only at this point.
 ## 5.2 Sync layer
 
 One room server per active project holding base plus live overlay, WebSocket fanout, sharded by
-project ID. Rehydration is source blob plus overlay log, so eviction is cheap.
-
-**Design the eviction policy up front.** Each active session currently holds a full parsed AST —
-142 MB of arena alone for the large board, before index, undo stacks and render buffers — and
-sessions run for hours. That is a hard per-server ceiling on concurrent open boards and it does not
-improve with more servers unless sessions can be evicted and rehydrated. The mechanism already
-exists; nothing triggers it.
+project ID. Rehydration is source blob plus overlay log, so eviction is cheap — §1.2's existing
+eviction mechanism already does the hard part; nothing new needs inventing here, only triggering at
+the right layer.
 
 **Awareness channel**, ephemeral and never persisted: cursors, selections, "user X is routing GND."
 In practice this prevents collisions more than merge semantics do. Geometric conflicts — two traces
@@ -460,16 +425,18 @@ catches them, because that is a design conflict, not a data conflict.
 
 **Trigger for building this: evidence that single-writer is blocking real adoption. Not a date.**
 
-Nobody has used the tool yet. The write lease is a ceiling for *teams*; it is not a ceiling for one
-engineer laying out a board, which is who tries a new EDA first. If the first complaints are about
-import fidelity, speed, or missing features, this section stays unbuilt and the byte-exact guarantee
-turns out to have been the right trade all along.
+Nobody has used the tool at scale yet. The write lease is a ceiling for *teams*; it is not a ceiling
+for one engineer laying out a board, which is who tries a new EDA first. If the first complaints are
+about import fidelity, speed, or missing features, this section stays unbuilt and the byte-exact
+guarantee turns out to have been the right trade all along. This is why real-time collaboration has
+**no phase number** in `docs/ROADMAP.md` — assigning one now would misrepresent it as scheduled work.
 
 ---
 
 # Part VI — Verification and the KiCad boundary
 
-Unchanged from what is built. This is the strongest decision in the project.
+Unchanged from what is built (§1.4 above; full detail in `docs/architecture/manufacturing-and-
+batch-tooling.md`). Restated here because Phase 6's verification loop (§4.5) depends on it directly.
 
 ## 6.1 Sandbox
 
@@ -491,13 +458,11 @@ Correctness requirements learned empirically and not to be re-derived:
 ## 6.2 Version capability
 
 Two registered builds. KiCad 7.0.11 lacks `drc` and `erc` entirely and cannot open KiCad-9-format
-files — two of three corpus tiers. `kicad/kicad:9.0` has both and opens all three. Real KiCad 9/10
-schematic and board format support has also been verified directly against real files, extending this
-beyond the original 7/9 split.
+files — two of three corpus tiers. `kicad/kicad:9.0` has both and opens all three.
 
 **This surface does not shrink.** KiCad 7/9/10 have already diverged on net representation, subcommand
 availability, and openable-format ceilings, and KiCad keeps shipping. Route by file version
-explicitly; never assume the boundary is version-agnostic. Note this is a genuine advantage of the
+explicitly; never assume the boundary is version-agnostic. This is a genuine advantage of the
 base+overlay design over a semantic exporter: it stays an import-side and sandbox-side problem rather
 than becoming a permanent per-version *writer* maintenance burden.
 
@@ -510,39 +475,23 @@ not a protocol change.
 
 Separately, a real tier-2-routing latency spike (`docs/spikes/phase02_tier2_latency_spike.md`,
 2026-08-13) measured a client-side obstacle-index query at p99 ≈0.001-0.002ms versus a same-machine
-server-round-trip floor of p99 ≈0.9-1.2ms, against Phase 4's ≤8ms budget — confirming a client-side
+server-round-trip floor of p99 ≈0.9-1.2ms, against Phase 7's ≤8ms budget — confirming a client-side
 obstacle index (not this section's server-side batch-tooling boundary) is the right shape for that
 different, higher-frequency query. This section's own latency numbers are about batch DRC/export, a
-fundamentally different request shape and rate.
+fundamentally different request shape and rate than Phase 7's live routing work.
 
 ## 6.4 Import codecs
 
 One interface per format, a pure translator between foreign format and this platform's tree. No
 knowledge of overlays, rendering or sessions. EasyEDA is the one format actually built and verified
-(Part I §1.1); the interface is designed to add more, but only EasyEDA has a real fixture behind it.
+(§1.7); the interface is designed to add more, but only EasyEDA has a real fixture behind it.
 
 **Every codec emits a fidelity report, and an unrecognized construct produces a warning entry, never
-silence.** Silent drops are the failure mode that scales worst as foreign formats drift, and
-EasyEDA's format is proprietary with no reference implementation to check against — the fidelity
-report is doing far heavier lifting there than any other mitigation in the system, with nothing
-behind it.
+silence.**
 
 ---
 
-# Part VII — Client and platform
-
-## 7.1 Rendering
-
-Unchanged and correct. PixiJS/WebGL; one `Graphics` per layer baked in world coordinates; drag lifts
-the selected footprint into a `HotContainer` and transforms only; re-bake on commit. Own hit-testing
-over a spatial grid recomputed from live geometry on every rebake. Chunked `earcut` for zone fills so
-first paint is not blocked. Client-side grid snap. Binary float32 geometry buffers for display;
-anything authoritative is float64 from server state.
-
-Back-side rendering (`scale.x = -1`, inverted rotation sense, mirrored text) is an acceptance item,
-not polish.
-
-## 7.2 Live DRC
+# Part VII — Live DRC (proposed design, Phase 7)
 
 Client-side, incremental, in a Web Worker: clearance, shorts, minimum width, self-intersection,
 dangling endpoints, annular ring. All spatially local, so a spatial index makes them cheap per
@@ -555,57 +504,29 @@ pours, thermals, length matching, impedance, ERC.
 both sides. Two independent implementations will drift, and the drift shows up as "client said clean,
 manufacturing rejected it." Client DRC is advisory and never gates an export.
 
-## 7.3 Platform
+This design belongs to `docs/plan/phase_07.md` (Live DRC & Tier-2 Routing) — nothing in this section
+is built. Rendering, platform, and export mechanics that **are** built live in Part I (§1.5, §1.4,
+§1.6) with pointers to their topical subdocs, not here.
 
-Accounts with hashed sessions; CSRF once a cookie flow exists. Tenant isolation checked in every
-handler and on WS upgrade. Storage and project quotas checked *before* accepting bytes, tracked as a
-counter, never by scanning.
-
-Content-addressed blobs with refcounting. Note that per-account `storage_bytes_used` charges each
-account fully for shared blobs, so the sum of counters deliberately exceeds physical storage. That is
-the right billing choice; write it down before someone "fixes" it.
-
-Three rate-limit tiers with genuinely different cost profiles: WS mutations (cheap, per-connection),
-batch tooling (expensive, per-account, set below pool capacity so one account cannot starve the
-pool), external APIs (metered elsewhere, needs platform-wide backpressure).
-
-Distributor pricing and stock cached **platform-wide keyed by part number**, not per account — it is
-public catalog data, and per-account caching multiplies external cost for no benefit. TTL respects
-the distributor's actual terms, which is a contract constraint, not a tuning knob.
-
-## 7.4 Export and manufacturing
-
-New call sites on the existing batch boundary, plus zip packaging — the pattern Gerber/drill export
-(Part I §1.1) already validates in production. Route to the version-appropriate build (§6.2) — export
-was originally verified against 7.0.11 and `medium` only. Cache exports keyed on
-`(doc_version, export_type)`; re-running a 42-second job for an unchanged board is exactly the
-redundancy content-addressing was built to avoid.
-
-BOM is derived from schematic symbol fields, keyed by symbol UUID. **Open:** under hierarchy, whether
-that means the definition-level symbol or the instance path — those give different, both
-plausible-looking, silently wrong quantities. Moot today (no multi-sheet hierarchy exists — Part I
-§1.4), live the moment R-SCH-8 is built.
+**Open, carried from an earlier version of this document:** BOM is derived from schematic symbol
+fields, keyed by symbol UUID. Under multi-sheet hierarchy, whether that means the definition-level
+symbol or the instance path gives different, both plausible-looking, silently wrong quantities. Moot
+today (no hierarchy exists — §1.3), live the moment R-SCH-8 is built (tracked in Part X).
 
 ---
 
-# Part VIII — Build order
+# Part VIII — Build order (Phase 6)
 
 | # | Step | Depends on | Notes |
 |---|---|---|---|
-| 1 | **Corpus** | — | Few hundred real KiCad boards, real EasyEDA projects, in CI. Prerequisite for 2, 3, and the fidelity report. Useful under every path. Not started. |
+| 1 | **Corpus** | — | Few hundred real KiCad boards, real EasyEDA projects, in CI. Prerequisite for 2, 3, and the fidelity report. Not started. |
 | 2 | **Formatting spike** | 1 | Part IX. Validates or kills the design in about a day. Not started. |
 | 3 | **Overlay refactor** | 2 | `session_commands` → base+overlay. Same total order, same lease, no user-visible change. This is the step that buys optionality. Not started. |
 | 4 | **AI as branch writer** | 3 | Works on single-writer overlays. Serves the AI pillar directly. Not started. |
-| 5 | **CRDT swap** | 4, evidence | Only when single-writer demonstrably blocks adoption. Not started. |
+| 5 | **CRDT swap** | 4, evidence | Only when single-writer demonstrably blocks adoption (Part V). Has no phase number. Not started. |
 
-Steps 3 and 4 are the point. They are useful immediately, they do not require multiplayer, and they
-turn step 5 from a rewrite into a swap.
-
-**The replay/save interaction gap flagged in an earlier version of this document (Part I §1.4) — the
-concrete prerequisite this row used to name for step 3 — is now fixed.** It no longer blocks
-scheduling step 3; the general lesson it left behind (replay is byte-significant under an
-event-sourced save path) still applies and is worth re-checking once the overlay refactor makes
-replay even more central.
+Steps 3 and 4 are the point of Phase 6. They are useful immediately, they do not require multiplayer,
+and they turn step 5 from a rewrite into a swap if it's ever needed.
 
 ---
 
@@ -615,10 +536,10 @@ Gates everything downstream. Cheap. Should be run before step 3 is scheduled.
 
 ## 9.1 Two success criteria, both required
 
-An earlier draft of this design specified only the first. That was an error that would have produced
-a false green light: a formatting function that always emits four spaces and never a trailing zero is
-perfectly deterministic and would have passed, while producing files that read as machine-generated
-to anyone diffing them — a direct violation of a standing non-negotiable.
+A formatting function that always emits four spaces and never a trailing zero is perfectly
+deterministic and would pass a naive check, while producing files that read as machine-generated to
+anyone diffing them — a direct violation of a standing non-negotiable. Both criteria below are
+required for exactly this reason.
 
 **Criterion 1 — order independence.** Two clients apply the same set of concurrent edits over one
 base in different orders. Both serialize. Output must be byte-identical.
@@ -648,24 +569,25 @@ concurrency.
 
 | Question | Blocks | Status |
 |---|---|---|
-| Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole design | **Spike first** (Part IX) |
+| Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole Phase 6 design | **Spike first** (Part IX) |
 | Does every editable base node kind have stable identity? | Field patch keying | Corpus query |
-| Multi-sheet instance-path identity | Schematic↔PCB sync under hierarchy | Open since Phase 3; R-SCH-8 not built, and whether it's even required was never formally decided (`docs/plan/phase_03.md` §6, OQ-2) |
+| Multi-sheet instance-path identity | Schematic↔PCB sync under hierarchy | Open since Phase 3; R-SCH-8 not built, and whether it's even required was never formally decided (`docs/plan/phase_03.md`) |
 | BOM identity under hierarchy: definition or instance? | Quantity correctness | Open, currently moot (no hierarchy exists) |
-| Yjs performance for edit-set-shaped data at real volumes | Step 5 library choice | Unmeasured |
-| Is single-writer blocking adoption? | Trigger for step 5 | **No users yet** |
+| Yjs performance for edit-set-shaped data at real volumes | The (unphased) CRDT swap library choice | Unmeasured |
+| Is single-writer blocking adoption? | Trigger for the (unphased) CRDT swap | **No users at scale yet** |
 | Export/DRC version routing per corpus tier | Correctness on 2 of 3 tiers | Verify, don't assume |
-| Are hosted footprint/symbol libraries redistributable under a commercial SaaS? | Public launch, both library types | **Open, legal — engineering proceeded ahead of sign-off** (`docs/plan/phase_02.md` D-6, `docs/plan/phase_03.md` OQ-7) |
+| Are hosted footprint/symbol libraries redistributable under a commercial SaaS? | Public launch, both library types | **Open, legal — engineering proceeded ahead of sign-off** (`docs/plan/phase_02.md`, `docs/plan/phase_03.md`) |
+| Whether a frontend focus/"Zen" mode exists at all | §1.9's corrected placeholder claim | **Resolved: not found, on two independent greps — treated as not built, not merely unknown** |
 
 ---
 
 # Part XI — Risks and honest caveats
 
-**The corpus is three boards.** Stated in Part I and repeated here because it is the top risk in the
+**The corpus is three boards.** Stated in §1.10 and repeated here because it is the top risk in the
 system and the cheapest to fix.
 
-**I am reasoning from architecture, not from having built an overlay CRDT.** It is a less standard
-shape than document-CRDT, so more is modeled by hand, and library performance for this data shape is
+**Reasoning from architecture, not from having built an overlay CRDT.** It is a less standard shape
+than document-CRDT, so more is modeled by hand, and library performance for this data shape is
 unverified. The core claim — untouched bytes never enter the merge, so byte-exactness holds
 structurally — is independent of library choice and is exactly what Part IX tests.
 
@@ -676,24 +598,31 @@ it. Loud failure on unrecognized constructs is the only real mitigation.
 **Multiplayer's value is unvalidated.** Part V is gated on evidence for exactly this reason.
 
 **Cross-platform import contradicts this project's own stated scope, and that contradiction is
-unresolved.** `docs/ROADMAP.md` names multi-EDA import as explicitly deferred beyond this entire arc;
-EasyEDA import was built and shipped anyway (Part I §1.1), justified by an uncommitted planning file
+unresolved.** `docs/ROADMAP.md` names additional EDA import as explicitly deferred beyond this entire
+arc; EasyEDA import was built and shipped anyway (§1.7), justified by an uncommitted planning file
 rather than any `docs/plan/` document. This is either a roadmap line that should be corrected, or
-real scope creep — recorded here as genuinely undecided, not resolved unilaterally by this document.
+real scope creep — recorded as genuinely undecided, not resolved unilaterally by this document.
 
-**Documentation drift is a live risk to the method itself — and it materialized once already.** An
-earlier version of this document, and this project's own `docs/plan/phase_03.md`/
-`docs/architecture/phase_03.md`, stated the schematic editor as "not started"/"planned" for nearly two
-full days after it had actually shipped, and no phase document anywhere mentioned the EasyEDA importer
-or the Gerber/drill export at all until 2026-09-01. Fixed in the same pass that produced this document
-— but the fact that it happened, silently, for real shipped work, is itself the finding. Nothing
-dishonest happened (every gap was a real, disclosed choice in code comments), but this project's core
-asset is that its written record is trustworthy enough to build the next verification on, and that
-asset erodes exactly this way: quietly, one shipped feature at a time, until a reviewer can no longer
-tell what's real without re-deriving it from git history. **A per-phase status header updated in the
-same commit — or at latest the same day — as the feature it describes is the actual fix, not a
-one-time cleanup pass like this one**, which will itself go stale the same way if it isn't kept
-current.
+**Documentation drift is a live risk to the method itself, and it has now materialized three times in
+one restructure.** The first time: an earlier version of this document, and `docs/plan/phase_03.md`/
+`docs/architecture/phase_03.md` (now archived), stated the schematic editor as "not started"/"planned"
+for nearly two full days after it had actually shipped, and no phase document anywhere mentioned the
+EasyEDA importer or the Gerber/drill export at all until 2026-09-01. The second time: this document's
+§1.9 originally listed the AI assistant panel, a rival-importer plugin surface, autosave, and a
+focus/"Zen" mode as present-but-non-functional placeholders. The third time was this restructure
+itself getting it wrong in the other direction: a first-pass keyword grep during this very rewrite
+found no trace of any of the four and, rather than investigate further, guessed that autosave "must
+have shipped" without re-checking — exactly the kind of unverified claim this project's own discipline
+exists to prevent. A second, more careful pass (real file paths, not just keywords) found the AI panel
+and the importer hook are both real (§1.9), and that the autosave guess was simply wrong — it doesn't
+exist. Nothing dishonest happened any of the three times — every gap was a real, disclosed choice, and
+the wrong guess was caught before it shipped in this document rather than after — but this project's
+core asset is that its written record is trustworthy enough to build the next verification on, and
+that asset erodes exactly this way: quietly, one unverified claim at a time, until a reviewer can no
+longer tell what's real without re-deriving it from git history or a grep. **A per-phase status
+update in the same commit — or at latest the same day — as the feature it describes is the actual
+fix, not a periodic restructure like this one**, which will itself go stale the same way if it isn't
+kept current.
 
 ---
 
@@ -706,12 +635,11 @@ current.
 | Overlay as a `session_commands` refactor | Loosens one constraint on an existing structure rather than replacing the core |
 | Generated whitespace derived at serialize time | Only way concurrent creation converges to identical bytes |
 | AI proposals as overlays, not a privileged path | Same validation, same log, same undo; forking is free |
-| AI before collaboration | Proposals need overlays, not concurrency; avoids all of §3.6's cost |
-| CRDT swap evidence-gated | Multiplayer's value is unvalidated and single-writer is not a ceiling for the first users |
+| AI (Phase 6) sequenced ahead of routing/sourcing (Phases 7-8), not after | It's one of the product's two main pitches (`docs/ROADMAP.md` Positioning) and has no technical dependency on either |
+| Collaboration is evidence-gated with no phase number | Multiplayer's value is unvalidated and single-writer is not a ceiling for the first users |
 | KiCad remains the DRC/ERC authority | Checks are the engine professionals trust, not a reimplementation |
 | Client DRC advisory only | One rule set, two scopes; drift shows up as a rejected manufacturing order |
 | Corpus before everything | Every "verified" claim and the spike's second criterion depend on it |
-| This document rewritten alongside a phase-doc correction pass, not in isolation | A whole-system architecture doc citing per-phase docs that are themselves stale would just relocate the drift problem (Part XI), not fix it |
-| Single-instance topology, not multi-instance sticky routing (§1.6, ISS-04) | No doc anywhere states a multi-instance need; sticky routing solves a problem with no stated evidence |
-| Session eviction by idle timeout + resident-count backstop, not resident bytes (§1.6, ISS-04) | No live per-session byte-size hook exists yet; count is a safe, buildable approximation, env-configurable pending real usage data |
-| Eviction does not force a checkpoint first (§1.6, ISS-04) | Bounded, already-safe replay-cost tradeoff, not a correctness gap; forcing one safely means reusing save's promotion logic, which is separate work |
+| Single-instance topology, not multi-instance sticky routing (§1.2) | No doc anywhere states a multi-instance need; sticky routing solves a problem with no stated evidence |
+| Session eviction by idle timeout + resident-count backstop, not resident bytes (§1.2) | No live per-session byte-size hook exists yet; count is a safe, buildable approximation, env-configurable pending real usage data |
+| This document, ROADMAP.md, and every phase plan doc rewritten together (2026-09-09) | A whole-system architecture doc citing per-phase docs that are themselves stale just relocates the drift problem (Part XI), not fixes it |
