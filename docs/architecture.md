@@ -167,6 +167,80 @@ first arc-routed RF board hits several at once.
 This is also a hard prerequisite for Parts III, IV and IX. It is the highest-leverage work available
 and it is not architecture work, which is probably why it hasn't happened.
 
+## 1.6 Process topology and session residency
+
+**Decision: single-instance, with an eviction policy, not multi-instance sticky routing.**
+
+`ProjectRegistry`/`SchematicRegistry` (`cmd/server/registry.go`) cache one in-process, in-memory
+session per project — the parsed AST, undo/redo stacks, and net table — the first time anyone opens
+it. Before this section's fix landed, that cache never shrank except on project deletion: "open" meant
+"opened once since process start," not "someone is editing." Two consequences, independent of each
+other:
+
+- **Unbounded memory.** A large open project costs real, measured memory — see
+  `backend/bench_results/README.md`: median ~1.3MB across the corpus, but up to ~286MB on the largest
+  real board on hand (`jetson-agx-thor-baseboard.kicad_pcb`, 11.6M nodes). A project opened once,
+  years ago, by a user who never came back, still holds that memory today.
+- **No multi-instance safety.** A project's session exists in exactly one process's heap. Nothing
+  routes that project's connections to that specific process, and patch fanout doesn't cross
+  processes. Running two backend instances behind a load balancer would let two viewers of the same
+  project each hold a valid-looking Postgres write lease, each mutate their own independent in-memory
+  copy, and never see each other's edits — worse than no lease at all, since the Postgres lease makes
+  this look safe when it isn't.
+
+**Why single-instance, not sticky routing:** nothing in `docs/ROADMAP.md` or any `docs/plan/phase_0N.md`
+states a target concurrent-user or concurrent-project count, or any multi-instance deployment need —
+checked directly before this decision was made, not assumed. Sticky routing (consistent hashing or a
+project→instance table at the load balancer, lease enforcement moved to the process layer) is a
+materially larger build that would be solving a scaling problem this project has no stated evidence
+for yet. If that changes — a real multi-instance deployment becomes necessary — this decision should
+be revisited as its own decision, not organically grown into by patching around single-instance
+assumptions.
+
+**What single-instance means in practice, as built:**
+
+- Every WS connect, message, and close is tracked per cached router (`connCount`, `lastActive`) —
+  bookkeeping the generic `Registry[T]` shell does itself, so it applies identically to both the PCB
+  and schematic registries without either concrete router type needing to know about eviction.
+- **Idle eviction**: a cached router with zero active connections, idle past `EVICTION_IDLE_TIMEOUT`
+  (default 20 minutes), is dropped from the cache. Piggybacked on every `routerFor` call (every new
+  connect, and every one-shot HTTP handler that touches a project) rather than a background ticker —
+  this codebase has no periodic-goroutine pattern anywhere else, and connects/requests are frequent
+  enough to sweep promptly. Runs under the same lock as the cache lookup it piggybacks on, so a sweep
+  can never race a connect for the same project.
+- **Resident-count backstop**: if the registry grows past `EVICTION_MAX_RESIDENT` (default 200) even
+  with connections open elsewhere, the oldest-idle entries are evicted first, down toward the cap.
+  This is a project-count cap, not a byte cap — the review's original framing wanted a "total resident
+  bytes" LRU, but nothing in this codebase exposes a live per-session byte-size hook today (the
+  `bench_results` measurement above is an offline, one-shot tool, not a running gauge). Approximating
+  with count instead of bytes was a deliberate scope cut for this pass, not an oversight.
+- **A resident project is never evicted while it has an active connection**, regardless of how idle it
+  looks or how far over the cap the registry is — this is a hard invariant, not a heuristic: evicting
+  a router a live `*ws.Conn` is still attached to would silently drop every message that connection
+  sends afterward, since `HandleMessage`/`HandleClose` look the router up by project ID and do nothing
+  on a cache miss.
+- Both knobs are env-configurable (`EVICTION_IDLE_TIMEOUT`, `EVICTION_MAX_RESIDENT`), not hardcoded,
+  following the same pattern ISS-03's `CHECKPOINT_PROMOTION_BYTES`/`CHECKPOINT_RETENTION_DEPTH`
+  established — because, as above, nothing in this project's own docs states the deployment scale a
+  hardcoded number would need to be correct for. The defaults are reasoned placeholders, not measured
+  facts; retune them once a real RAM ceiling and usage pattern exist to measure against.
+
+**Disclosed, deliberate scope cut: eviction does not force a checkpoint first.** The original review
+wanted eviction to "ensure a checkpoint exists" before dropping a session, so the next re-open replays
+from a recent checkpoint rather than from the original upload. This is a *performance* concern, not a
+*correctness* one — ISS-03's retained-checkpoint mechanism already makes `Reconstruct` correct from
+whatever checkpoint exists (or the original source, if none does) regardless of when or why a session
+was evicted; no data is ever at risk. Wiring a forced checkpoint into the eviction path safely means
+reusing `handleSave`'s checkpoint-promotion logic (`cmd/server/handlers.go`), which is deeply coupled
+to the save-request flow (new blob write, `revisions` insert, demotion/thinning) — extracting a
+safely-reusable subset of that path is real, separate work, not a small addition to this one. Left as
+a known follow-up rather than rushed: the cost of not having it is bounded (a replay from the nearest
+existing checkpoint or, in the worst case, the original upload — both already-supported, already-
+correct paths), not unbounded or unsafe.
+
+**Not built in this pass, and why:** multi-instance sticky routing (no stated need, see above); a
+true resident-*bytes* LRU (no live per-session byte-size hook exists to measure against, see above).
+
 ---
 
 # Part II — The core insight
@@ -638,3 +712,6 @@ current.
 | Client DRC advisory only | One rule set, two scopes; drift shows up as a rejected manufacturing order |
 | Corpus before everything | Every "verified" claim and the spike's second criterion depend on it |
 | This document rewritten alongside a phase-doc correction pass, not in isolation | A whole-system architecture doc citing per-phase docs that are themselves stale would just relocate the drift problem (Part XI), not fix it |
+| Single-instance topology, not multi-instance sticky routing (§1.6, ISS-04) | No doc anywhere states a multi-instance need; sticky routing solves a problem with no stated evidence |
+| Session eviction by idle timeout + resident-count backstop, not resident bytes (§1.6, ISS-04) | No live per-session byte-size hook exists yet; count is a safe, buildable approximation, env-configurable pending real usage data |
+| Eviction does not force a checkpoint first (§1.6, ISS-04) | Bounded, already-safe replay-cost tradeoff, not a correctness gap; forcing one safely means reusing save's promotion logic, which is separate work |

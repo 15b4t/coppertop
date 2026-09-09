@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"sort"
 	"sync"
 	"time"
 
@@ -33,25 +34,69 @@ const leaseTTL = 30 * time.Second
 // Loading project A blocks HandleConnect for an unrelated project B for
 // the duration. Acceptable for Phase 1's expected connection volume; a
 // per-project lock would remove this if it ever matters.
+//
+// ISS-04: routerFor used to cache a router indefinitely -- "open" meant
+// "opened once since process start," not "someone is editing," so a
+// project's memory was never reclaimed short of deletion. See
+// docs/architecture.md's "Process topology and session residency" section
+// for the decision (single-instance with a documented RAM ceiling, not
+// multi-instance sticky routing) this eviction policy implements.
 type Registry[T ws.Handler] struct {
 	mu      sync.Mutex
-	routers map[string]T
+	routers map[string]*routerEntry[T]
 
 	load func(ctx context.Context, projectID string) (T, error)
+
+	// idleTimeout and maxResident are ISS-04's two eviction knobs; either
+	// zero disables the corresponding mechanism. See EvictionConfig
+	// (main.go) for where these come from and why they're env-configurable
+	// rather than hardcoded.
+	idleTimeout time.Duration
+	maxResident int
 }
 
-func newRegistry[T ws.Handler](load func(ctx context.Context, projectID string) (T, error)) *Registry[T] {
-	return &Registry[T]{routers: make(map[string]T), load: load}
+// routerEntry is what Registry actually caches: the router plus enough
+// bookkeeping to decide, without touching T itself, whether it's safe to
+// evict. connCount is the number of currently-open *ws.Conn using this
+// router; a router is only ever eligible for eviction at connCount == 0.
+// This isn't a heuristic -- evicting one with connCount > 0 would silently
+// drop every message its live connections send afterward, since
+// HandleMessage/HandleClose look the router up by project ID and do
+// nothing on a cache miss (see their own bodies below).
+type routerEntry[T ws.Handler] struct {
+	router     T
+	lastActive time.Time
+	connCount  int
+}
+
+func newRegistry[T ws.Handler](
+	load func(ctx context.Context, projectID string) (T, error),
+	evictionCfg EvictionConfig,
+) *Registry[T] {
+	return &Registry[T]{
+		routers:     make(map[string]*routerEntry[T]),
+		load:        load,
+		idleTimeout: evictionCfg.IdleTimeout,
+		maxResident: evictionCfg.MaxResidentSessions,
+	}
 }
 
 // routerFor returns the cached router for projectID, calling load to
-// build and cache it on first use.
+// build and cache it on first use. Called both by HandleConnect (a real WS
+// connection) and directly by one-shot HTTP handlers (save, export, DRC,
+// manufacturing readiness, sync-pcb, netlist, ...) that need a project's
+// live session without holding a connection open -- so this method must
+// never touch connCount itself; only HandleConnect/HandleClose do, since
+// only they know a *ws.Conn's real lifetime.
 func (reg *Registry[T]) routerFor(ctx context.Context, projectID string) (T, error) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
 
-	if r, ok := reg.routers[projectID]; ok {
-		return r, nil
+	reg.evictLocked()
+
+	if e, ok := reg.routers[projectID]; ok {
+		e.lastActive = time.Now()
+		return e.router, nil
 	}
 
 	r, err := reg.load(ctx, projectID)
@@ -60,23 +105,90 @@ func (reg *Registry[T]) routerFor(ctx context.Context, projectID string) (T, err
 		return zero, err
 	}
 
-	reg.routers[projectID] = r
+	reg.routers[projectID] = &routerEntry[T]{router: r, lastActive: time.Now()}
 	return r, nil
 }
 
 func (reg *Registry[T]) cachedRouter(projectID string) (T, bool) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	r, ok := reg.routers[projectID]
-	return r, ok
+	e, ok := reg.routers[projectID]
+	if !ok {
+		var zero T
+		return zero, false
+	}
+	e.lastActive = time.Now()
+	return e.router, true
 }
 
 // evict drops a cached router, if any, so a deleted or re-uploaded
-// project's in-memory session doesn't linger reachable.
+// project's in-memory session doesn't linger reachable. Unconditional
+// (unlike idle eviction) -- the project is gone, so connCount no longer
+// matters.
 func (reg *Registry[T]) evict(projectID string) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
 	delete(reg.routers, projectID)
+}
+
+// evictLocked drops idle routers and, if the registry has grown past
+// maxResident, the oldest additional idle ones on top. Piggybacked on
+// every routerFor call (itself invoked on every new WS connect and every
+// one-shot HTTP handler that touches a project) rather than a background
+// goroutine or ticker: this codebase has no periodic-goroutine pattern
+// anywhere yet, connects/requests are frequent enough to sweep promptly,
+// and running it under the exact same lock as the cache lookup it
+// piggybacks on makes eviction race-free by construction -- a sweep can
+// never interleave with a connect for the same project, since both require
+// this same mutex. Caller must hold reg.mu.
+func (reg *Registry[T]) evictLocked() {
+	if reg.idleTimeout > 0 {
+		now := time.Now()
+		for id, e := range reg.routers {
+			if e.connCount == 0 && now.Sub(e.lastActive) > reg.idleTimeout {
+				delete(reg.routers, id)
+			}
+		}
+	}
+	if reg.maxResident > 0 && len(reg.routers) > reg.maxResident {
+		reg.evictOldestIdleLocked(len(reg.routers) - reg.maxResident)
+	}
+}
+
+// evictOldestIdleLocked evicts up to n entries with zero active
+// connections, oldest lastActive first -- the resident-count backstop for
+// handling many concurrently *active* projects at once (ISS-04's "total
+// resident bytes LRU," approximated by project count rather than measured
+// bytes: nothing in this codebase exposes a live per-session byte-size
+// hook today; see backend/bench_results/README.md for the offline corpus
+// measurement that exists instead, and docs/architecture.md for why count
+// was chosen over bytes for this pass). Never evicts a project with an
+// active connection, regardless of how far over maxResident the registry
+// is -- eviction safety depends on connCount == 0, not on this cap; if
+// every resident project is actively connected, the registry simply stays
+// over maxResident until one closes.
+//
+// Soft cap, not a hard ceiling: evictLocked runs before routerFor decides
+// whether this call will insert a new entry (a cache hit inserts nothing),
+// so a run of distinct new projects arriving back-to-back can leave the
+// registry oscillating at maxResident+1 rather than settling exactly at
+// maxResident. Acceptable for a backstop; not worth the extra bookkeeping
+// to make exact.
+func (reg *Registry[T]) evictOldestIdleLocked(n int) {
+	type candidate struct {
+		id         string
+		lastActive time.Time
+	}
+	var candidates []candidate
+	for id, e := range reg.routers {
+		if e.connCount == 0 {
+			candidates = append(candidates, candidate{id, e.lastActive})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].lastActive.Before(candidates[j].lastActive) })
+	for i := 0; i < n && i < len(candidates); i++ {
+		delete(reg.routers, candidates[i].id)
+	}
 }
 
 // HandleConnect implements ws.Handler.
@@ -87,6 +199,14 @@ func (reg *Registry[T]) HandleConnect(c *ws.Conn) {
 		c.Close()
 		return
 	}
+
+	reg.mu.Lock()
+	if e, ok := reg.routers[c.ProjectID]; ok {
+		e.connCount++
+		e.lastActive = time.Now()
+	}
+	reg.mu.Unlock()
+
 	r.HandleConnect(c)
 }
 
@@ -99,8 +219,18 @@ func (reg *Registry[T]) HandleMessage(c *ws.Conn, msg []byte) {
 
 // HandleClose implements ws.Handler.
 func (reg *Registry[T]) HandleClose(c *ws.Conn) {
-	if r, ok := reg.cachedRouter(c.ProjectID); ok {
-		r.HandleClose(c)
+	reg.mu.Lock()
+	e, ok := reg.routers[c.ProjectID]
+	if ok {
+		if e.connCount > 0 {
+			e.connCount--
+		}
+		e.lastActive = time.Now()
+	}
+	reg.mu.Unlock()
+
+	if ok {
+		e.router.HandleClose(c)
 	}
 }
 
@@ -109,7 +239,7 @@ func (reg *Registry[T]) HandleClose(c *ws.Conn) {
 // `*ProjectRegistry` call site keeps compiling unchanged.
 type ProjectRegistry = Registry[*ws.SessionRouter]
 
-func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore) *ProjectRegistry {
+func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore, evictionCfg EvictionConfig) *ProjectRegistry {
 	leases := store.NewLeaseStore(pool)
 	commandLog := store.NewCommandLog(pool)
 	quota := store.NewQuotaStore(pool)
@@ -159,7 +289,7 @@ func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore) *Project
 		router.AccountID = accountID
 		router.Quota = quota
 		return router, nil
-	})
+	}, evictionCfg)
 }
 
 func readAll(ctx context.Context, objStore store.ObjectStore, key string) ([]byte, error) {

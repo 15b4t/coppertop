@@ -47,7 +47,7 @@ func main() {
 	if err := os.MkdirAll(batchWorkDir, 0o700); err != nil {
 		log.Fatalf("creating batch work dir: %v", err)
 	}
-	mux := newMux(pool, objStore, allowedOrigins(), authSvc, batchWorkDir, retentionConfigFromEnv())
+	mux := newMux(pool, objStore, allowedOrigins(), authSvc, batchWorkDir, retentionConfigFromEnv(), evictionConfigFromEnv())
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -74,8 +74,8 @@ func main() {
 
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
-func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string, retentionCfg RetentionConfig) http.Handler {
-	registry := newProjectRegistry(pool, objStore)
+func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string, retentionCfg RetentionConfig, evictionCfg EvictionConfig) http.Handler {
+	registry := newProjectRegistry(pool, objStore, evictionCfg)
 	hub := ws.NewHub(origins, registry, authSvc)
 	limits := newLimits(pool)
 	blobStore := store.NewBlobStore(objStore, pool)
@@ -87,8 +87,9 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	// (not a second route dispatched through the same one) since Hub binds
 	// one Handler for its whole lifetime, and registry/schRegistry must
 	// never share an in-memory router cache (see SchematicRegistry's own
-	// doc comment).
-	schRegistry := newSchematicRegistry(pool, blobStore)
+	// doc comment). Each gets its own EvictionConfig instance (same
+	// values) since ISS-04's eviction is per-Registry, not shared state.
+	schRegistry := newSchematicRegistry(pool, blobStore, evictionCfg)
 	schHub := ws.NewHub(origins, schRegistry, authSvc)
 
 	mux := http.NewServeMux()
@@ -210,6 +211,67 @@ func retentionConfigFromEnv() RetentionConfig {
 			cfg.RetentionDepth = n
 		} else {
 			log.Printf("CHECKPOINT_RETENTION_DEPTH=%q invalid, using default %d", v, defaultCheckpointRetentionDepth)
+		}
+	}
+	return cfg
+}
+
+// EvictionConfig controls ISS-04's session-eviction policy: how long an
+// idle (zero active connections) cached router survives before being
+// dropped, and a resident-count backstop for handling many concurrently
+// *active* projects at once. Either field zero disables that mechanism.
+// See docs/architecture.md's "Process topology and session residency"
+// section for the topology decision this implements (single-instance with
+// a documented RAM ceiling, not multi-instance sticky routing).
+type EvictionConfig struct {
+	IdleTimeout         time.Duration
+	MaxResidentSessions int
+}
+
+// Defaults for ISS-04's eviction policy, overridable via
+// EVICTION_IDLE_TIMEOUT / EVICTION_MAX_RESIDENT (evictionConfigFromEnv
+// below), following the same env-configurable-with-a-documented-default
+// pattern as ISS-03's RetentionConfig -- deliberately not hardcoded to a
+// single "correct" number, because nothing in docs/ROADMAP.md or any
+// docs/plan/phase_0N.md states a target concurrent-user or concurrent-
+// project count to derive one from (verified by direct search before this
+// was written). defaultEvictionIdleTimeout is a conservative guess at a
+// reasonable "stepped away" grace period, not a measured number.
+// defaultEvictionMaxResident is grounded in real data where a guess isn't
+// needed: backend/bench_results/corpus_bench.ndjson's
+// session_resident_bytes_total across the full 34-board corpus has a
+// median of ~1.3MB but a max of ~286MB (the largest real board on hand,
+// jetson-agx-thor-baseboard.kicad_pcb) -- 200 residents is comfortably
+// bounded (a few GB) if most concurrently-open projects are corpus-typical
+// size, but could reach tens of GB in a worst case of all-large-boards;
+// operators should retune this once a real RAM ceiling is decided for the
+// actual deployment target, which this project has not chosen yet.
+const (
+	defaultEvictionIdleTimeout = 20 * time.Minute
+	defaultEvictionMaxResident = 200
+)
+
+// evictionConfigFromEnv reads EVICTION_IDLE_TIMEOUT (a Go duration string,
+// e.g. "20m") and EVICTION_MAX_RESIDENT, falling back to the defaults above
+// when unset or unparsable -- same malformed-override-is-logged-not-fatal
+// behavior as retentionConfigFromEnv.
+func evictionConfigFromEnv() EvictionConfig {
+	cfg := EvictionConfig{
+		IdleTimeout:         defaultEvictionIdleTimeout,
+		MaxResidentSessions: defaultEvictionMaxResident,
+	}
+	if v := os.Getenv("EVICTION_IDLE_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			cfg.IdleTimeout = d
+		} else {
+			log.Printf("EVICTION_IDLE_TIMEOUT=%q invalid, using default %s", v, defaultEvictionIdleTimeout)
+		}
+	}
+	if v := os.Getenv("EVICTION_MAX_RESIDENT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.MaxResidentSessions = n
+		} else {
+			log.Printf("EVICTION_MAX_RESIDENT=%q invalid, using default %d", v, defaultEvictionMaxResident)
 		}
 	}
 	return cfg

@@ -29,7 +29,7 @@ type SchematicRegistry = Registry[*ws.SchematicRouter]
 // schematic document itself (no NewBlankSchematic exists, and guessing one
 // into existence risks fabricating file-format facts this project's own
 // discipline forbids).
-func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore) *SchematicRegistry {
+func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore, evictionCfg EvictionConfig) *SchematicRegistry {
 	leases := store.NewSchematicLeaseStore(pool)
 	commandLog := store.NewSchematicCommandLog(pool)
 	quota := store.NewQuotaStore(pool)
@@ -85,5 +85,5 @@ func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore) *Schem
 		router.AccountID = accountID
 		router.Quota = quota
 		return router, nil
-	})
+	}, evictionCfg)
 }
