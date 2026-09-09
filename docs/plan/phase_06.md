@@ -41,7 +41,7 @@ product risk. That is what makes this phase realistic near-term work instead of 
 
 | ID | Criterion |
 | --- | --- |
-| **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from 3 boards to a few hundred real KiCad and EasyEDA projects, in CI. This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
+| **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from its current 76 real files (34 `.kicad_pcb`, 29 `.kicad_sch`, plus EasyEDA/Altium import fixtures — a 2026-09-01 "Track 0" sourcing pass, commit `dcb101d`, corrected here 2026-09-09 after this row previously undercounted it as "3 boards") to a few hundred real KiCad and EasyEDA projects. "In CI" does **not** mean full-corpus round-trip on every push — the corpus is deliberately gitignored (size) and `internal/kicad/roundtrip_test.go`/schview's round-trip test already skip explicitly when `CI=true`; a dev's local `make verify` exercises the full on-disk corpus today, and no dedicated periodic/cron job exists beyond that by explicit choice (2026-09-09). This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
 | **S6-2** | The formatting-determinism spike (`docs/architecture.md` Part IX) runs and reports a real result against both required criteria (order independence, indistinguishability from real corpus lines) — not against a rule inferred from memory. |
 | **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. |
 | **S6-4** | The first real AI capability — DRC-violation triage and fix proposals — ships end to end: an agent proposes an overlay, it's serialized to a fork, real `kicad-cli` DRC runs against that fork (not a mock), violations feed back for iteration, and a human reviews the result as a diff before it can merge. |
@@ -66,9 +66,13 @@ plan doc:
 Sequenced as `docs/architecture.md` Part VIII's build order — each step depends on the one before it:
 
 - **R-AI-1 (build order step 1): Corpus expansion.** A few hundred real KiCad boards and real
-  EasyEDA projects, in CI, replacing the current 3-board corpus. `docs/ROADMAP.md`'s RK-8 names this
-  as "the cheapest top risk in the system to fix" and this phase is where that gets paid down — not a
-  prerequisite floating outside the phase, but its literal first line item.
+  EasyEDA projects, growing the corpus past its current 76 real files (see S6-1). Correctness checks
+  against the corpus (T-1, the schematic round-trip test) already run locally via `make verify` and
+  are deliberately CI-skipped (the corpus is gitignored for size) — this requirement is about growing
+  the corpus's size and diversity, not about wiring push-blocking CI against it, which was never the
+  intent despite this row's own earlier "in CI" phrasing. `docs/ROADMAP.md`'s RK-8 names growing this
+  further as "the cheapest top risk in the system to fix" and this phase is where that gets paid down
+  — not a prerequisite floating outside the phase, but its literal first line item.
 - **R-AI-2 (step 2): Formatting-determinism spike.** Validates or kills the one assumption the whole
   overlay model rests on: that generated whitespace for a created node is a pure function of converged
   position, never stored at creation time. Two required criteria (`docs/architecture.md` Part IX):
@@ -94,7 +98,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 
 | Metric | Target |
 | --- | --- |
-| Corpus size (R-AI-1) | A few hundred real projects, not a fixed number picked in advance — "enough that Part IX's indistinguishability criterion and every future 'verified against real data' claim in this codebase stop resting on 3 boards." |
+| Corpus size (R-AI-1) | A few hundred real projects, not a fixed number picked in advance — "enough that Part IX's indistinguishability criterion and every future 'verified against real data' claim in this codebase stop resting on" the current 76 real files. |
 | Overlay refactor regression | Zero — full existing test suite (`make verify`, T-1 through T-13) passes unchanged, per S6-3. |
 | AI proposal verification | Every proposal is checked against real `kicad-cli` DRC before a human ever sees it as reviewable — never a mocked or simulated DRC result standing in for the real sandbox. |
 | LLM rate limiting | Platform-wide backpressure exists before this phase's capability is exposed to real users, not added reactively after a cost incident. |
@@ -103,7 +107,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 
 | ID | Item | Why it matters | Status |
 | --- | --- | --- | --- |
-| RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is three boards.** | An AI proposal "verified" against a 3-board-trained sense of "normal" is not verified against anything real — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open. Not started.** |
+| RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
 | OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. If the spike (R-AI-2) fails, the overlay model as designed is unsound. | **Unresolved — the spike has not been run.** If it fails, the documented fallback (`docs/architecture.md` §9.3) is: keep the existing total order, and note that R-AI-4/R-AI-5 (AI as branch writer) never actually depended on concurrent merge in the first place — a single-writer overlay is sufficient for a proposal a human reviews serially, so a failed spike constrains Part V (collaboration) far more than it constrains this phase's own AI capability. State this plainly if it happens rather than treating a failed spike as blocking Phase 6 outright. |
 | OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Open — a corpus query, not a design decision.** Answers itself once R-AI-1 lands. |
 | — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |

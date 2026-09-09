@@ -101,9 +101,14 @@ not blocked by anything this spike found** — but the spike is one prerequisite
 
 ## The honest risk underneath all of it
 
-**The real-file corpus is three boards for round-trip purposes historically** (`small`/`medium`/
-`large`), though format-version and Track 1 verification work has since pulled in ~29 boards for
-narrower checks. `docs/ROADMAP.md`'s RK-8 names this as the cheapest, highest-leverage risk in the
-whole system: every "verified against real data" claim in this document, and in every phase document
-that cites T-1, is only as strong as whatever corpus actually backed the check being cited. This is
-Phase 6's own first prerequisite step (corpus expansion) — not yet started as of this writing.
+**The real-file round-trip corpus (T-1) is 34 real `.kicad_pcb` files**, not three — `small`/`medium`/
+`large`/`small_v10` plus 30 more added in a 2026-09-01 "Track 0" sourcing pass (commit `dcb101d`),
+which also added 29 real `.kicad_sch` files and EasyEDA/Altium import fixtures (76 real files total,
+verified by directly listing `backend/testdata/` on 2026-09-09 — this section previously undercounted
+it as "three boards... ~29 boards for narrower checks," itself a smaller instance of the same
+documentation drift `docs/ROADMAP.md`'s RK-8 tracks). `docs/ROADMAP.md`'s RK-8 names growing this
+further as the cheapest, highest-leverage risk still open in the whole system: every "verified against
+real data" claim in this document, and in every phase document that cites T-1, is only as strong as
+whatever corpus actually backed the check being cited, and 76 files is real progress but still not
+"a few hundred." This is Phase 6's own first prerequisite step (corpus expansion, R-AI-1) — in
+progress as of 2026-09-09, not unstarted.

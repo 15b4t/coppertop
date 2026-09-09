@@ -201,12 +201,17 @@ more targeted check (correct file locations, not just keyword grep) resolved all
 
 ## 1.10 The largest unhedged risk
 
-**The corpus is three boards** (`small`, `medium`, `large`). Nearly every "verified against real data"
-claim in this project rests on them. Several disclosed gaps above are justified by "absent from both
-corpus boards" — those are bets that real user boards resemble your three, and they will not. This is
-also the first, hardest prerequisite for Phase 6 (Part VIII step 1 below) — it is the highest-leverage
-work available in the whole project and it is not architecture work, which is probably why it hasn't
-happened.
+**The corpus is 76 real files, not three boards** — corrected 2026-09-09 by directly listing
+`backend/testdata/`, after an earlier draft of this section (and `docs/ROADMAP.md`'s RK-8) stated "the
+corpus is three boards" without re-checking it: 34 real `.kicad_pcb` (`small`/`medium`/`large`/
+`small_v10`, plus 30 more from a 2026-09-01 "Track 0" sourcing pass, commit `dcb101d`), 29 real
+`.kicad_sch`, and real EasyEDA + Altium (schematic/PCB) import fixtures. This is real progress, but
+still nowhere near Phase 6's "a few hundred" target (S6-1), and several disclosed gaps elsewhere in
+this document are still justified by "absent from the small original 3-tier set" — those bets are
+somewhat less bad than "your three" now, but the underlying risk (real user boards will not resemble
+whatever the corpus happens to contain) doesn't go away until the corpus is genuinely large and
+diverse. This is also Phase 6's own first prerequisite (Part VIII step 1 below, `docs/plan/
+phase_06.md`'s R-AI-1) — in progress as of 2026-09-09, not "hasn't happened."
 
 ---
 
@@ -583,8 +588,9 @@ concurrency.
 
 # Part XI — Risks and honest caveats
 
-**The corpus is three boards.** Stated in §1.10 and repeated here because it is the top risk in the
-system and the cheapest to fix.
+**The corpus is 76 real files, growing toward "a few hundred," not three boards.** Stated in §1.10 and
+repeated here because it is still the top risk in the system even after the 2026-09-01 Track 0
+sourcing pass — 76 is real progress, not a finished job.
 
 **Reasoning from architecture, not from having built an overlay CRDT.** It is a less standard shape
 than document-CRDT, so more is modeled by hand, and library performance for this data shape is
