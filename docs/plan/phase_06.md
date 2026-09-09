@@ -1,0 +1,134 @@
+# Phase 6 Plan — AI-Assisted Design
+
+**Project:** AI-Native PCB Engineering Platform
+
+**Document:** Phase 6 Plan (the *what* and *why*)
+
+**Version:** v0.1.0 (new, written 2026-09-09 as part of the whole-roadmap restructure —
+`docs/ROADMAP.md`, `docs/architecture.md`, and every `docs/plan/phase_0N.md` were rewritten together)
+
+**Status:** Planned. Not started, including its own first prerequisite step. This phase never had a
+plan document before this restructure — `docs/architecture.md` had a fully worked technical design
+(its Parts II-XI) but deliberately left it unnumbered, since assigning it a phase number was treated
+as a real Product decision, not something an architecture document should make unilaterally. That
+decision has now been made explicitly: this is Phase 6, sequenced ahead of Phase 7 (Live DRC & Tier-2
+Routing) and Phase 8 (Sourcing), not after them.
+
+**Depends on:** Phase 2 (`docs/plan/phase_02.md`), complete — specifically its object lifecycle
+protocol (the typed operation vocabulary this phase's agents call) and real `kicad-cli` DRC (the
+verification signal this phase's whole loop is built around). **Explicitly does not depend on Phase 7
+or Phase 8** — nothing in this phase's build order (§4) touches live/interactive routing or
+distributor sourcing, and both of those depend on things (a real obstacle index, a distributor
+contract) this phase has no stake in either.
+
+---
+
+## 1. Purpose
+
+This is one of the two things this product is actually being sold on. Per the 2026-08-27 MVP scoping
+(`docs/ROADMAP.md`'s Positioning section): **AI assistance and cross-platform interoperability
+outrank raw editor feature breadth.** Cross-platform import is already substantially shipped (Phase 2,
+EasyEDA). AI assistance is not — this phase is that other pillar, and it is sequenced early precisely
+because it's a headline claim, not a nice-to-have layered on once the "real" EDA work is finished.
+
+The framing that makes this phase tractable, from `docs/architecture.md` §0: **the overlay model is
+the AI substrate; real-time human collaboration is a later option it happens to preserve, not a
+prerequisite for it.** An AI proposal is just a second overlay over the same immutable base that the
+existing single write-lease already assumes — no CRDT, no merge-conflict UX, no concurrent-editing
+product risk. That is what makes this phase realistic near-term work instead of a research project.
+
+## 2. Success Criteria
+
+| ID | Criterion |
+| --- | --- |
+| **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from 3 boards to a few hundred real KiCad and EasyEDA projects, in CI. This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
+| **S6-2** | The formatting-determinism spike (`docs/architecture.md` Part IX) runs and reports a real result against both required criteria (order independence, indistinguishability from real corpus lines) — not against a rule inferred from memory. |
+| **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. |
+| **S6-4** | The first real AI capability — DRC-violation triage and fix proposals — ships end to end: an agent proposes an overlay, it's serialized to a fork, real `kicad-cli` DRC runs against that fork (not a mock), violations feed back for iteration, and a human reviews the result as a diff before it can merge. |
+| **S6-5** | At least one real proposal produced by S6-4's loop is exercised on a real board from the expanded corpus and either merged or rejected by a human reviewer — the loop is demonstrated working, not just unit-tested in isolation. |
+
+## 3. Decisions Already Taken
+
+These come from `docs/architecture.md` Parts II-IV, already reviewed design, not invented for this
+plan doc:
+
+| ID | Decision | Rationale |
+| --- | --- | --- |
+| **D-7** | **Agents are branch writers, not a privileged code path.** A proposal is a second overlay over the same base the human's session already uses. The agent gets no lock, races no human, and touches nothing unreviewed. | Nothing lands unreviewed; failed proposals cost nothing; multiple proposals can run in parallel and be compared; every agent edit lands in the same log with the same undo as a human's — no new mechanism needed beyond the overlay refactor itself. |
+| **D-8** | **This phase does not need real-time collaboration.** Under the existing single write lease, a proposal is simply a second overlay the human chooses to apply or not. | No CRDT library, no merge-conflict UX, no concurrent-editing product risk — this is exactly why Phase 6 is near-term and the CRDT swap (`docs/architecture.md` Part V) is not a phase at all. |
+| **D-9** | **Agents call the same typed operation API a human's frontend calls** (`place_footprint`, `route_net`, `set_net_class`, `add_via`, `create_zone`, `move_component` — the existing action vocabulary, `docs/architecture/session-and-protocol.md`), never raw field writes. | Validated parameters, per-operation permissions (an agent may route but not edit the board outline), and a surface that already matches how an engineer describes work — a natural tool interface for a model, not a new one invented for it. |
+| **D-10** | **Context is queryable, not dumped.** The agent gets a query interface — netlist, current DRC violations, board dimensions and stackup, component list with values/footprints, a described region of interest, plus retrieval over the component library. | Boards vastly exceed any context window; dumping is not an option regardless of model context size. |
+| **D-11** | **The verification loop is the product**: propose → serialize fork → real KiCad DRC → violations feed back → iterate → human reviews diff. | Real DRC as the signal is what makes a proposal trustworthy rather than plausible — this project's own verify-don't-guess discipline applied to model output, not a new principle invented for AI. |
+| **D-12** | **LLM calls are a third rate-limit cost profile**, distinct from WS mutations (cheap, per-connection) and `kicad-cli` invocations (expensive, per-account, pool-capacity-bounded). | Externally metered, so they need platform-wide backpressure, not only per-account fairness — the same reasoning that already split WS/batch into two tiers in Phase 2. |
+
+## 4. Functional Requirements
+
+Sequenced as `docs/architecture.md` Part VIII's build order — each step depends on the one before it:
+
+- **R-AI-1 (build order step 1): Corpus expansion.** A few hundred real KiCad boards and real
+  EasyEDA projects, in CI, replacing the current 3-board corpus. `docs/ROADMAP.md`'s RK-8 names this
+  as "the cheapest top risk in the system to fix" and this phase is where that gets paid down — not a
+  prerequisite floating outside the phase, but its literal first line item.
+- **R-AI-2 (step 2): Formatting-determinism spike.** Validates or kills the one assumption the whole
+  overlay model rests on: that generated whitespace for a created node is a pure function of converged
+  position, never stored at creation time. Two required criteria (`docs/architecture.md` Part IX):
+  order independence (two clients apply the same concurrent edits in different orders, output must be
+  byte-identical) and indistinguishability (every generated line checked against real corpus lines of
+  the same node kind — a deterministic-but-obviously-machine-generated formatter fails this even if it
+  passes the first criterion). **Has not been run as of this writing** — `docs/architecture.md` Part
+  VIII and Part IX both list it as "Not started," and no result exists to report. Do not treat this as
+  a checked box; it is this phase's actual first technical risk.
+- **R-AI-3 (step 3): Overlay refactor.** Generalize `session_commands`'s total order into base+overlay
+  (`docs/architecture.md` Part III) — same total order, same write lease, no user-visible change. This
+  is the step that buys optionality: it's what makes step 4 possible without also requiring
+  concurrency.
+- **R-AI-4 (step 4): AI as branch writer.** Implement the typed operation API (D-9) and context-query
+  interface (D-10) for agents, and wire the verification loop (D-11) end to end.
+- **R-AI-5: First real capability — DRC-violation triage and fix proposals.** `docs/architecture.md`
+  §4.5 names this explicitly as the correct bounded starting point: an objective success criterion
+  (does the proposed fix actually clear the violation per real DRC), small reviewable diffs, and
+  immediately useful even before any placement or routing capability exists. **Autorouting and
+  auto-placement suggestions are not this phase's starting scope** — same substrate, explicitly later.
+
+## 5. Non-Functional Requirements
+
+| Metric | Target |
+| --- | --- |
+| Corpus size (R-AI-1) | A few hundred real projects, not a fixed number picked in advance — "enough that Part IX's indistinguishability criterion and every future 'verified against real data' claim in this codebase stop resting on 3 boards." |
+| Overlay refactor regression | Zero — full existing test suite (`make verify`, T-1 through T-13) passes unchanged, per S6-3. |
+| AI proposal verification | Every proposal is checked against real `kicad-cli` DRC before a human ever sees it as reviewable — never a mocked or simulated DRC result standing in for the real sandbox. |
+| LLM rate limiting | Platform-wide backpressure exists before this phase's capability is exposed to real users, not added reactively after a cost incident. |
+
+## 6. Risks and Open Questions
+
+| ID | Item | Why it matters | Status |
+| --- | --- | --- | --- |
+| RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is three boards.** | An AI proposal "verified" against a 3-board-trained sense of "normal" is not verified against anything real — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open. Not started.** |
+| OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. If the spike (R-AI-2) fails, the overlay model as designed is unsound. | **Unresolved — the spike has not been run.** If it fails, the documented fallback (`docs/architecture.md` §9.3) is: keep the existing total order, and note that R-AI-4/R-AI-5 (AI as branch writer) never actually depended on concurrent merge in the first place — a single-writer overlay is sufficient for a proposal a human reviews serially, so a failed spike constrains Part V (collaboration) far more than it constrains this phase's own AI capability. State this plainly if it happens rather than treating a failed spike as blocking Phase 6 outright. |
+| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Open — a corpus query, not a design decision.** Answers itself once R-AI-1 lands. |
+| — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |
+
+## 7. Explicit Non-Goals (this phase)
+
+- ❌ **Autonomous full-board design.** `docs/architecture.md` §4.5 names this as the wrong first
+  target — "much harder," explicitly deferred behind DRC-triage on the same substrate, not a goal of
+  this phase's initial milestone.
+- ❌ **AI-generated arbitrary or unvalidated geometry.** The design's central constraint, restated
+  here as a hard non-goal: the AI is never the source of truth for electrical correctness. Every
+  proposal goes through the exact same validated typed-operation API and real DRC as a human edit —
+  there is no separate, looser AI-only mutation path, and building one is explicitly out of scope.
+- ❌ **Real-time multi-user collaboration.** Not this phase's dependency and not its output — see D-8.
+  The CRDT swap (`docs/architecture.md` Part V) has no phase number and is gated on adoption evidence
+  this phase does not produce.
+- ❌ **Autorouting / auto-placement suggestions.** Explicitly later, same substrate (§4).
+
+## 8. Exit Gate
+
+S6-1 through S6-5 all pass. In particular: the corpus is genuinely expanded (not a token addition of a
+handful of boards), the formatting-determinism spike has actually run and reported a real pass/fail
+(not been skipped or assumed), the overlay refactor is invisible to every existing test and user, and
+the first AI capability produces at least one real, human-reviewed proposal against a real board,
+verified against real `kicad-cli` DRC output end to end. If R-AI-2's spike fails, this gate is not
+"phase blocked" — per OQ-9 above, the fallback path (single-writer overlays, no concurrent merge) is
+explicitly still sufficient for R-AI-4/R-AI-5, and the exit gate should be re-evaluated against that
+fallback rather than treated as an automatic phase failure.

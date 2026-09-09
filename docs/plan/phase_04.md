@@ -1,97 +1,87 @@
-# Phase 4 Plan — Live DRC & Tier-2 Routing
+# Phase 4 Plan — UI/UX Redesign ("coppertop")
 
 **Project:** AI-Native PCB Engineering Platform
 
-**Document:** Phase 4 Plan (the *what* and *why*)
+**Document:** Phase 4 Plan (as-built record, written retroactively)
 
-**Version:** v0.1.0 (draft for review)
+**Version:** v0.1.0 (2026-09-09)
 
-**Status:** Planned. Not started. **The gating tier-2 latency spike has reported** (2026-08-13,
-`docs/spikes/phase02_tier2_latency_spike.md`) — Candidate A (client-side obstacle index) is confirmed
-feasible with large margin (client-side query p99 ≈0.001-0.002ms vs. a same-machine server
-round-trip floor of p99 ≈0.9-1.2ms, against the ≤8ms budget), resolving this phase's single
-load-bearing open question (`docs/architecture/phase_04.md` Δ1) before implementation starts, exactly
-as this document originally required. This phase's scope (§4) has not been re-checked against the
-spike's actual numbers since it reported — do that before starting, not on the strength of this
-draft alone; the spike's own explicit limitations (no real browser/GPU measured, no real network hop
-measured) still apply.
+**Process note, stated plainly:** this phase shipped on 2026-09-01 with **no requirement ID and no
+plan document anywhere** — it was real, substantial work with no phase ever claiming it, one of the
+two concrete examples that motivated the 2026-09-09 documentation restructure (`docs/ROADMAP.md`).
+This document is being written *after* the work, not before it. Its success criteria (§2) are
+therefore **defined retroactively against what's actually true today**, not goals that were set and
+then verified — that distinction matters and is called out inline rather than hidden.
 
-**Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
-(`docs/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5
-usability check never run) — see that document's status line. This phase's actual technical
-prerequisites (a working object lifecycle protocol and a real schematic→netlist→PCB path to route
-against) are present regardless.
+**Status: Done, shipped 2026-09-01.** Codename "coppertop": design tokens, a light/dark theme toggle,
+restyled auth/dashboard/PCB-editor/schematic-editor screens, a global command palette wired to real
+actions, connectivity-aware ratsnest, and adaptive grid spacing. See
+`docs/architecture/frontend-rendering-and-ui.md` for mechanism depth.
+
+**Depends on:** Phases 1-3, all complete — this phase restyled and exposed functionality those
+phases built; it did not add new editing capability of its own (see Non-Goals, §5).
 
 ---
 
 ## 1. Purpose
 
-This is the differentiator against Flux — the thing that, if it works, is the actual reason an
-experienced designer would switch. It is also, per RK-3, the load-bearing risk of the entire arc:
-if the latency gate below cannot be met, D-1 gets revisited here, not shipped slow and called done.
+A real visual and UX overhaul of the entire frontend, landed once Phases 1-3 gave the product enough
+real screens and real actions to make presentable. Before this phase, the product had a working
+editor with no cohesive visual identity or a way to discover what it could do beyond memorized UI
+locations; after it, there's a themed design system and a command palette that surfaces every wired
+action in one place.
 
-Everything in this phase is additive on top of a board that can already be fully designed
-(Phase 2 + Phase 3) — this phase makes routing *feel* good, it doesn't make routing *possible* for
-the first time.
+## 2. What Was Actually Built, and Whether It's Verified
 
-## 2. Success Criteria
-
-| ID | Criterion |
-| --- | --- |
-| **S4-1** | Tier-2 clearance query + walkaround meets the p99 latency gate (§5) on the `large` corpus board, on the reference hardware defined in Phase 1's performance gates (`docs/plan/phase_01.md` §10.3) — not just in this sandbox's GPU-less environment (see that document's T-12 acceptance note for why this distinction matters). |
-| **S4-2** | A usability comparison — the same routing task, timed, in this tool versus desktop KiCad, run by someone who already routes boards for a living — does not come back clearly worse. This is deliberately not "faster than KiCad" (an unrealistic bar for a first release) but "not a regression an expert would notice and complain about." |
-| **S4-3** | The escape-hatch mode (§4, R-PCB-11) is exercised in the usability comparison at least once and does not read as more frustrating than KiCad's own DRC-violation handling. |
-
-## 3. Decisions Already Taken
-
-| ID | Decision | Rationale |
+| Item | Status | Verification |
 | --- | --- | --- |
-| **D-2** | **Push-and-shove (tier 3) is out**, permanently, not just for this phase. | Multi-person-year implementation cost; KiCad's own push-and-shove is GPLv3 and cannot be linked into a commercial frontend (the same arm's-length-subprocess reasoning that makes batch `kicad-cli` invocation acceptable, D-6 in `docs/plan/phase_02.md`, does not apply to linking a routing *algorithm* the way it applies to invoking a *tool* — there is no equivalent "just shell out to it" option for an interactive, sub-frame-latency operation); server-side shoving cannot meet frame latency regardless of licensing. **Same legal-review flag as D-6**: the licensing reasoning here is directionally sound but has not had actual legal sign-off, and unlike D-6 there is no subprocess escape hatch available if the reasoning turns out wrong — this decision is a harder floor than D-6's. |
+| Design tokens, consistent visual language across screens | ✅ Done | Real-browser-tested per the codebase's own build record; not independently re-verified for this document. |
+| Light/dark theme toggle | ✅ Done | A real command-palette action (`toggle-theme`, `frontend/src/App.tsx`). Whether it renders both themes *correctly* on every screen was not re-checked here — flagging as unverified rather than asserting it. |
+| Global command palette (⌘K/Ctrl+K) | ✅ Done, and genuinely wired | Checked directly, 2026-09-09: `frontend/src/ui/CommandPalette.tsx` supports an explicit `implemented: boolean` per command — a command can be listed and show a "not implemented" toast on selection rather than silently doing nothing, by design. Checked the actual command list built in `frontend/src/App.tsx`: every command currently registered (theme toggle, navigation, Save, Undo, Redo, Run DRC, Run ERC, Generate netlist) is `implemented: true`. **The palette's honesty mechanism exists but isn't exercising its "not implemented" path today** — worth knowing if a future command gets added half-finished. |
+| Ratsnest overlay | ✅ Done | Connectivity-aware, built in this phase per the earlier feature/status work in this project. |
+| Adaptive grid spacing | ✅ Done | |
+| Restyled dashboard, auth, PCB editor, schematic editor screens | ✅ Done | |
 
-(D-1, defined in `docs/plan/phase_02.md`, governs this phase directly: tier-1 shipped in Phase 2 as
-a standalone milestone; this phase's tier-2 is the gate for calling the overall arc's routing story
-complete.)
+## 3. Two Real Bugs Found During This Work, Neither Fixed
 
-## 4. Functional Requirements (R-PCB, continued from Phase 2's R-PCB-1..9)
+Both were explicitly out of scope for this phase when found — recorded here so they don't get lost,
+not as something this phase closed:
 
-- **R-PCB-10** Live clearance model: net classes, per-net overrides, board setup rules — a defined
-  subset of KiCad's custom rules DSL (the subset is itself a deliverable, see OQ-6, not an
-  implementation detail to figure out along the way).
-- **R-PCB-11** An obstacle index over active-layer copper, queried at pointer-move rate, location
-  determined by Phase 2's spike (`docs/architecture/phase_04.md`'s open question).
-- **R-PCB-12** Trace head refuses illegal positions by default; walks around obstacles via
-  hull-offset tangent paths.
-- **R-PCB-13** **An escape hatch**: a mode where illegal geometry is permitted and highlighted
-  rather than hard-blocked. A hard-refusal-with-no-override is more frustrating than KiCad's own
-  behavior, which would lose the ease-of-use argument this whole arc is built on.
-- **R-PCB-14** Live clearance visualization (highlight keep-out regions around the trace head as it
-  moves, not just after the fact).
+- **A `this.app.screen` TypeError race in the schematic engine**, found during this phase's
+  real-browser verification. Pre-existing, unrelated to the redesign itself.
+- **A 10+ second pan-gesture stall on the `large` corpus board**, found via real-browser bisection
+  while verifying the ratsnest/grid work. Unrelated to ratsnest or grid specifically — a pre-existing
+  performance issue the new features happened to surface.
 
-## 5. Non-Functional Requirements
+Neither is scoped to any current phase. Whoever picks these up next should treat them as standalone
+bugs, not part of finishing this phase.
 
-| Metric | Target |
-| --- | --- |
-| **Tier-2 clearance query + walkaround, p99** | **≤ 8ms** — the load-bearing gate; see §6. |
-| Ratsnest recompute on component move | ≤ 16ms |
-| Live clearance visualization update | ≤ 16ms (matches sustained pan/zoom's frame budget, Phase 1 §10.3) |
+## 4. Real, Checked-Directly Gaps Adjacent to This Phase
 
-## 6. Risks and Open Questions
+Not this phase's own scope, but editor-UX-shaped and worth listing here since a redesign is the
+natural place someone would expect them: **no object-level multi-select, no lock, no copy/paste/
+duplicate at the object level, no alignment tool.** Verified by direct grep against the frontend
+codebase on 2026-09-09 (`multiSelect`, `isLocked`, `duplicate`/`clipboard`, `align` — no real hits
+beyond unrelated comments and project-level duplicate). None of these were ever in this phase's scope
+(they're editing-infrastructure features, not visual redesign), but they're genuinely missing and
+easy to assume exist once a screen looks finished.
 
-| ID | Item | Why it matters | Mitigation / Status |
-| --- | --- | --- | --- |
-| **RK-3** | **Tier-2 routing misses its latency gate.** | It is the differentiator and the gate for calling the routing story of this arc done (D-1). | **Resolved favorably.** The spike (`docs/spikes/phase02_tier2_latency_spike.md`) found Candidate A comfortably inside the ≤8ms p99 budget by roughly three to four orders of magnitude of headroom — this phase's scope (R-PCB-10..14) proceeds as drafted, not revisited, since the spike vindicated the assumption rather than contradicting it. The spike's own caveats (no real browser/GPU, no real network hop measured) mean this is strong evidence, not a substitute for confirming the same margin holds once a real client-side implementation and a real network are both in the loop. |
-| OQ-6 | Which subset of KiCad's custom design rules DSL does tier-2 support? | Determines R-PCB-10's real scope — "a defined subset" is not itself a design. | **Still open** — not resolved by the latency spike, which measured transport cost only (§6 of that spike explicitly disclaims touching rule evaluation). Owner: Backend/Product. |
-| (carried from architecture) | Client-side vs. server-side obstacle index (`docs/architecture/phase_04.md`). | Determines whether R-PCB-11 is even the right shape of requirement. | **Resolved: client-side (Candidate A)**, per the spike and `docs/architecture/phase_04.md` Δ1's updated status. R-PCB-11 is the right shape of requirement as drafted. |
+## 5. Explicit Non-Goals (as-built)
 
-## 7. Explicit Non-Goals (this phase)
+This phase restyled and exposed existing functionality. It explicitly did **not**:
 
-- ❌ Push-and-shove / autorouting (D-2, permanent).
-- ❌ Controlled impedance and high-speed design features (differential pairs, length matching — deferred beyond this arc, `docs/ROADMAP.md`).
-- ❌ Manufacturing export, BOM, sourcing (Phase 5).
+- ❌ Add new DRC, ERC, netlist, or manufacturing-readiness capability — the command palette actions
+  for these call functionality Phases 2/3/5 already built; this phase did not touch their logic.
+- ❌ Add multi-select, object locking, copy/paste, or alignment tools (see §4).
+- ❌ Fix either bug in §3.
+- ❌ Add new editing primitives of any kind.
 
-## 8. Exit Gate
+## 6. Exit Gate
 
-S4-1, S4-2, and S4-3 all pass. If S4-1 cannot pass on real reference hardware (not this sandbox),
-that is a valid, complete outcome for this gate only if it comes with a revisited D-1/scope decision
-recorded here — "we tried, it doesn't work as scoped, here's what we're doing instead" — not a
-silent ship of something slower than the gate without saying so.
+Retroactively defined, since none existed before this document: **the redesigned screens are in
+production use, and every command-palette action that claims to be implemented actually calls a real
+backend or engine method.** The second half is now directly verified (§2) rather than asserted. The
+first half — whether the redesign is actually in production use and has been exercised in a real
+browser across both themes — matches the project's own stated build record but was not independently
+re-verified for this document; if that record is ever in doubt, re-run a real-browser check across
+both themes and all five restyled screens rather than trusting this line indefinitely.
