@@ -9,17 +9,24 @@ syntax tree, streams a flat view model over WebSockets, and a pure-TypeScript Pi
 it at 60fps and lets the user move, rotate and flip footprints. Edits are applied as coordinate
 patches to the tree and written to a new file revision.
 
-Authoritative specs: start at `docs/ROADMAP.md`. Each phase has two documents — `docs/architecture/phase_0N.md`
-(mechanism: data structures, protocols, algorithms) and `docs/plan/phase_0N.md` (goals, requirements,
-success criteria, open questions). These are the contract; if this file disagrees with them, they
-win and this file needs fixing.
+Authoritative specs: start at `docs/ROADMAP.md`. `docs/architecture.md` is the single current-state
+architecture overview (not phase-organized), with topical subdocs under `docs/architecture/*.md` for
+depth on one area (kicad format/parsing, session/protocol, storage/revisions, schematic editor,
+manufacturing/batch tooling, frontend rendering/UI); `docs/architecture/archive/phase_0N.md` is the
+old, superseded per-phase mechanism doc set — frozen, historical, never cite as current.
+`docs/plan/phase_0N.md` (self-contained: goals, requirements, success criteria, open questions) is
+per phase, 1 through 8. These are the contract; if this file disagrees with them, they win and this
+file needs fixing.
 
-**Current implementation phase (updated 2026-09-01 — this paragraph was stale before this update and
-had claimed Phase 3 was unstarted when it wasn't; verify against `docs/ROADMAP.md`'s phase table
-directly if this paragraph is ever in doubt again rather than trusting it blindly): Phase 1 complete;
-Phase 2 implemented; Phase 3 (Schematic Editor) substantially built but its own exit gate not yet
-formally exercised; Phase 4 and Phase 5 not started** (`docs/plan/phase_02.md` §4.1-§4.2,
-`docs/plan/phase_03.md`).
+**Current implementation phase (rewritten 2026-09-09 as part of a full docs restructure — the old
+phase sequence had drifted badly from reality, see `docs/ROADMAP.md`'s restructure note; verify
+against that file's phase table directly if this paragraph is ever in doubt again rather than trusting
+it blindly): Phases 1-5 done** (Ingestion & Placement MVP; Platform Foundations & PCB Core Editor,
+including cross-platform/EasyEDA import; Schematic Editor, own usability exit gate never formally run;
+UI/UX Redesign "coppertop"; Manufacturing Output) **— Phases 6-8 planned, not started** (AI-Assisted
+Design; Live DRC & Tier-2 Routing; Sourcing & Distributor Integration). Phase 6 is one of the
+product's two main pitches (alongside cross-platform import, already substantially shipped in Phase
+2) and is sequenced ahead of Phases 7-8 for that reason, not because of any technical dependency.
 
 **Phase 2**, backend: real accounts/sessions/password reset (`internal/auth`, dev-stub email via
 `internal/mail`), per-account storage quotas and two-tier rate limiting
@@ -28,7 +35,7 @@ event-sourced revision reconstruction (`internal/store.BlobStore`, architecture 
 (list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON reader/writer
 (`internal/kicadpro`, resolving OQ-11) driving **net-class/design-rules editing**
 (`GET/POST/PATCH/DELETE /api/projects/{id}/net-classes[/{name}]`, `/net-class-patterns[/{index}]`,
-`/design-rule-presets` — the rules *model* only; live enforcement is Phase 4), a `kicad-cli`
+`/design-rule-presets` — the rules *model* only; live enforcement is Phase 7), a `kicad-cli`
 batch-tooling sandbox with a version-capability model (`internal/batch`, architecture Δ3 — real KiCad
 7.0.11 export operations plus a Docker-backed KiCad 9.0 build for real DRC/ERC), the object lifecycle
 protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
@@ -36,7 +43,7 @@ protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`C
 across creation, `internal/session`), an in-house zone-fill algorithm (`internal/zonefill`,
 resolving OQ-3), and a hosted footprint library (`internal/footprintlib`, R-LIB-1/2/4). Both
 end-of-phase spikes have reported (`docs/spikes/phase02_kicad_sch_spike.md`,
-`docs/spikes/phase02_tier2_latency_spike.md` — the latter resolved Phase 4's Δ1 obstacle-index
+`docs/spikes/phase02_tier2_latency_spike.md` — the latter resolved Phase 7's Δ1 obstacle-index
 question in Candidate A's favor). Frontend has a browser tool for every object type the protocol
 supports (trace/via, zone drawing, footprint search-and-place F.Cu-only, board-outline/silkscreen-text,
 net-class/design-rules editor panel) and a real DRC panel wired to on-canvas jump-to-location. A real
@@ -45,14 +52,18 @@ reconstruction) was found and fixed 2026-09-01. **Disclosed gaps, not blocking**
 multi-file `project_revisions` manifest, R-LIB-3 (per-project local footprint library), layer stack
 configuration, curved board-level graphics (`gr_arc`/`gr_rect`/`gr_circle`), zone canvas
 hit-test/selection, and `CREATE_ZONE`'s fill not yet treating footprint pads as obstacles (mitigated
-by the DRC panel). Also disclosed, found 2026-09-02 during the Track 1 overlay-formatting spike
-(`docs/spikes/track1_overlay_formatting_spike.md`): `NewVia`/`NewSegment`/`NewGraphic`/`NewText`/
-`NewZone` (`internal/kicad/create.go`) always emit the pre-8.0 single-line node shape, which reads as
-machine-authored on any real KiCad 8.0+-format board (the majority of the corpus) since those emit
-one field per line — a real, independently fixable content-generation gap, not a hard constraint (see
-the spike report for why `NewSegment`'s own R-DAT-3 rationale doesn't actually block a fix). See
-`docs/plan/phase_02.md`'s and `docs/architecture/phase_02.md`'s status lines for the fully cited
-version of all of the above.
+by the DRC panel). The Track 1 overlay-formatting spike (`docs/spikes/track1_overlay_formatting_spike.md`)
+originally found `NewVia`/`NewSegment`/`NewGraphic`/`NewText`/`NewZone` (`internal/kicad/create.go`)
+always emitting the pre-8.0 single-line node shape, reading as machine-authored on any real KiCad
+8.0+-format board — **this has since been fixed** (commits `538ea07`, `0ee0e99`; verify
+`create.go`'s current branching before citing this either way again, per this project's own
+verify-don't-guess rule). **Also added to this phase, later than its original scope: cross-platform
+(EasyEDA) PCB import** (`internal/convert`, `POST /api/projects/import`, real Docker/`pcbnew`-based,
+verified against a real sourced fixture) — this directly contradicts `docs/ROADMAP.md`'s own
+"multi-EDA import deferred beyond this arc" line, flagged there as an open Product question, not
+resolved by folding it into this phase. See `docs/plan/phase_02.md` and `docs/architecture/
+storage-and-revisions.md`/`manufacturing-and-batch-tooling.md`/`session-and-protocol.md` for the
+fully cited version of all of the above.
 
 **Phase 3** (built 2026-08-30 through 2026-09-01 — a real schematic editor exists and is wired end
 to end; do not repeat the earlier mistake of assuming it's unstarted): a second, independent WS
@@ -71,19 +82,27 @@ but not wired into a blocking T-1-style gate for `.kicad_sch`. **S3-5 (the 5-use
 check) has never been run** — see `docs/plan/phase_03.md`'s status line and exit gate before treating
 this phase as closed.
 
-**Work built outside the phase-2/3/4/5 sequence** (see `docs/ROADMAP.md`'s "Work built outside the
-documented phase sequence" section for the fully cited version): a UI redesign ("coppertop": design
-tokens, a global command palette wired to real actions, ratsnest, adaptive grid) and manufacturing
-export (genuinely Phase 5 scope, R-MFG-1, built ahead of Phase 5 starting) both shipped 2026-09-01.
-Manufacturing export now covers all of Gerbers, drill, pick-and-place, BOM, fabrication drawing, a
-real 5-gate pre-flight readiness check (DRC/ERC/footprints-assigned/zones-filled/schematic-PCB-sync),
-and a "Generate package" combined download — the last four landed 2026-09-02, each verified against
-real kicad-cli output and real-browser-tested end to end (see `tmp/planning/
-architecture_and_ai_feature_build_checklist.md` Track 2 for citations). **Cross-platform PCB import**
-(`internal/convert`, real EasyEDA import verified against a sourced fixture) also shipped 2026-09-01
-and has no home in any phase document — worse, it directly contradicts `docs/ROADMAP.md`'s own
-"Deferred beyond this arc" list, which names multi-EDA import as explicitly out of scope for this
-entire arc. Flagged there for Product to resolve, not resolved unilaterally here.
+**Phase 4** (UI/UX Redesign, "coppertop," shipped 2026-09-01 — this phase had no plan document at all
+until the 2026-09-09 restructure gave it one retroactively, `docs/plan/phase_04.md`): design tokens,
+a theme toggle, restyled auth/dashboard/PCB-editor/schematic-editor screens, a global command palette
+(`frontend/src/ui/CommandPalette.tsx`, real `implemented: boolean` per command with an honest
+"not implemented" toast for stubs — every currently-registered command is genuinely wired, not a
+mockup), connectivity-aware ratsnest, adaptive grid spacing. **Two real bugs found during this work,
+still open, explicitly out of that phase's own scope**: a `this.app.screen` TypeError race in the
+schematic engine, and a 10+ second pan-gesture stall on the `large` corpus board. **Checked directly,
+not assumed**: object-level multi-select, lock, copy/paste/duplicate, and an alignment tool do **not**
+exist anywhere in the frontend, despite reading as basic editor table-stakes.
+
+**Phase 5** (Manufacturing Output, shipped 2026-09-01 through 09-02, ahead of Phase 3 formally
+closing and well ahead of Phase 7 — manufacturing export needs a finished board, not live routing,
+`docs/plan/phase_05.md`): Gerbers, drill, pick-and-place, BOM, fabrication-drawing PDF, a real
+**6**-gate pre-flight readiness check (`manufacturing_readiness.go`'s actual struct: DRC clean, ERC
+clean, footprints assigned, zones filled, zones **not degraded**, schematic-PCB in sync — not 5 gates
+as some earlier drafts of this file said), and a "Generate package" combined download, each verified
+against real kicad-cli output and real-browser-tested end to end. **S5-1, this phase's own exit
+gate — a real board fabricated by a real vendor and confirmed working — has never been run.** Sourcing
+(distributor pricing/stock/BOM part numbers) was split out to Phase 8, blocked on an open legal/ToS
+question, not engineering.
 
 Do not treat a later phase's plan document as already built, or as not yet started, without checking
 its own status line — that mistake (in both directions) is exactly what made this paragraph wrong
@@ -100,7 +119,8 @@ Violating any of these should fail review regardless of how well the code works.
 
 1. **No Rust, no WASM, no C++ bindings, no cgo.** Pure Go backend, pure TS/React frontend. This
    does **not** prohibit invoking `kicad-cli` as an arm's-length OS subprocess (Phase 2 onward,
-   `docs/architecture/phase_02.md` Δ3) — exec-and-wait is not a binding or a cgo link. It does
+   `docs/architecture/manufacturing-and-batch-tooling.md`) — exec-and-wait is not a binding or a cgo
+   link. It does
    prohibit linking any C++ library into the Go binary, or compiling anything to WASM for either
    side.
 2. **Never overwrite the uploaded source file.** Saving writes `rev_{n}.kicad_pcb` via
@@ -116,10 +136,11 @@ Violating any of these should fail review regardless of how well the code works.
 7. **No React re-render inside the render loop.** The engine owns the canvas; React owns the DOM
    shell; they talk via the event bus at ≤10Hz.
 8. **Phase 1's implemented scope is four commands:** `MOVE_COMPONENT`, `ROTATE_COMPONENT`,
-   `FLIP_COMPONENT`, `UNDO`/`REDO`. This is closed and done. Later phases add real, planned scope
-   on top of it (object creation/deletion, schematic editing, live DRC, manufacturing export —
-   `docs/ROADMAP.md`) — "scope is four commands" describes what's *built*, not a permanent ceiling
-   on what's *planned*. See "Scope guard" below for what that means for any given task.
+   `FLIP_COMPONENT`, `UNDO`/`REDO`. This is closed and done. Later phases added real scope on top of
+   it — object creation/deletion and schematic editing (both done, Phases 2-3), a UI redesign (done,
+   Phase 4), manufacturing export (done, Phase 5), and AI-assisted design/live DRC/sourcing (planned,
+   Phases 6-8, `docs/ROADMAP.md`) — "scope is four commands" describes what was *originally* built,
+   not a permanent ceiling. See "Scope guard" below for what that means for any given task.
 
 ## Layout
 
@@ -142,11 +163,19 @@ Violating any of these should fail review regardless of how well the code works.
   src/ui/                React + Tailwind shell. No PixiJS imports.
   src/shared/            protocol types shared by both
 /docs
-  ROADMAP.md                 multi-phase index; start here
-  architecture.md            whole-system synthesis (cross-phase; proposed overlay/AI design);
-                              phase docs below win on any disagreement about what's actually built
-  architecture/phase_0N.md   mechanism per phase (delta docs from phase_02 onward)
-  plan/phase_0N.md           goals/requirements/open-questions per phase (self-contained)
+  ROADMAP.md                    8-phase index; start here (rewritten 2026-09-09, see its own
+                                 restructure note)
+  architecture.md                single current-state whole-system overview; not phase-organized.
+                                 Includes the proposed AI/overlay design (Phase 6), clearly marked
+                                 as proposed, not built
+  architecture/<topic>.md        topical depth docs: kicad-format-and-parsing, session-and-protocol,
+                                 storage-and-revisions, schematic-editor, manufacturing-and-batch-
+                                 tooling, frontend-rendering-and-ui
+  architecture/archive/phase_0N.md   old per-phase mechanism docs, superseded 2026-09-09. Frozen;
+                                 never cite as current
+  plan/phase_0N.md              goals/requirements/open-questions, one per phase, 1 through 8,
+                                 self-contained. Done phases (1-5) are as-built records, not
+                                 original-intent snapshots
 /tmp/                        scratch/temporary files (gitignored). Use this for anything
                               transient during work on this project -- notes, one-off scripts,
                               downloaded artifacts -- rather than the OS temp dir or the repo root.
@@ -231,26 +260,25 @@ the fastest way to desync the canvas from the AST.
 
 ## Scope guard
 
-The Phase 1 mutation set is closed and implemented. Object creation/deletion, `kicad-cli`/DRC, and
-schematic editing (Phases 2-3) are now **implemented** — check `docs/ROADMAP.md`'s phase table for
-current status rather than assuming otherwise. Live tier-2 routing (Phase 4) remains **planned** but
-**not yet implemented**; manufacturing export (Phase 5) is further along than its own phase document
-implies (see the "Work built outside the phase sequence" paragraph above) but distributor
-pricing/stock integration (R-MFG-2) remains blocked on an open legal question, not an engineering
-task — a plan document existing is not the same as a green light to start building unimplemented
-scope against `main`. If a task implies scope from an unimplemented phase (or scope this document
-doesn't describe at all — see
-`docs/ROADMAP.md`'s "Work built outside the documented phase sequence" for a real example of that
-happening once already):
+Phases 1-5 (placement editing, object creation/`kicad-cli`/DRC, schematic editing, the UI redesign,
+manufacturing export) are **implemented** — check `docs/ROADMAP.md`'s phase table for current status
+rather than assuming otherwise. Phases 6-8 (AI-assisted design, live tier-2 routing, sourcing) remain
+**planned but not yet implemented** — a plan document existing is not the same as a green light to
+start building unimplemented scope against `main`. Sourcing (Phase 8) specifically is blocked on an
+open legal question (which distributor API, ToS/caching terms), not an engineering one. If a task
+implies scope from an unimplemented phase (or scope no phase document describes at all — see
+`docs/plan/phase_02.md`'s section on cross-platform import for a real example of scope that shipped
+without ever being planned, and the unresolved Product question it left behind):
 
 1. Check whether it's covered by an existing phase plan (`docs/plan/phase_0N.md`). If not, **stop
    and say so** rather than improvising scope no document describes.
 2. If it is covered, check whether the phases it depends on are actually done (`docs/ROADMAP.md`'s
-   table) — e.g. don't start Phase 4 routing work before Phase 2's object lifecycle protocol and
+   table) — e.g. don't start Phase 7 routing work before Phase 2's object lifecycle protocol and
    tier-2 latency spike exist. If a prerequisite phase isn't done, **stop and say so.**
 3. Real multi-user collaboration (CRDTs, concurrent editing) stays out of scope through every
-   currently-planned phase (D-7, `docs/plan/phase_02.md`) — this one has no future phase that lifts
-   it, unlike the others above.
+   currently-planned phase (D-7, `docs/plan/phase_02.md`; D-8, `docs/plan/phase_06.md`) — this one
+   has no phase number at all, unlike the others above, and is gated on evidence of real demand, not
+   a date (`docs/architecture.md` Part V).
 
 Each phase's own Non-Goals section (its plan document's final numbered section) is the authoritative
 list for that phase. "It's only a small addition" is how a placement editor becomes an unfinished
@@ -258,12 +286,15 @@ PCB editor — this applies within a phase too, not just across the Phase-1 boun
 
 ## Do not guess file-format facts
 
-`docs/plan/phase_01.md` §11 lists Phase 1's open questions (mostly resolved now); every later
-phase's own plan document has its own §-numbered open-questions section in the same spirit
-(e.g. `docs/plan/phase_02.md` §6). Unresolved KiCad file-format details (version integers, zone
-fill hole representation, whitespace determinism, corpus files, and now — as of Phase 2 onward —
-node-insertion order on creation and `.kicad_sch` schema facts) follow the same rule below
-regardless of which phase's document they live in.
+`docs/plan/phase_01.md` §11 lists Phase 1's open questions (mostly resolved now, numbering preserved
+from the original for citation continuity). Done phases' plan docs (2-5) were rewritten as as-built
+records in the 2026-09-09 restructure and use fresh section numbers per doc — their open items now
+live under a "Real, disclosed gaps" section instead (e.g. `docs/plan/phase_02.md` §3); planned phases'
+docs (6-8) keep a dedicated Risks/Open-Questions section. Check each doc's own table of contents
+rather than assuming a section number carries across phases. Unresolved KiCad file-format details
+(version integers, zone fill hole representation, whitespace determinism, corpus files, node-insertion
+order on creation, `.kicad_sch` schema facts) follow the same rule below regardless of which phase's
+document they live in.
 
 **Do not write a plausible-looking value into the code or spec for any of these.** Verify against a
 real file in `testdata/boards/`, cite what you checked, or leave a `// OQ-N:` marker and raise it.
