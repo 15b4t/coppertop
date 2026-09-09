@@ -46,6 +46,7 @@ func (s *Session) EditObject(targetUUID string, p EditObjectParams) error {
 	if err != nil {
 		return err
 	}
+	s.recordFieldOverlayLocked(node, inverse)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: targetUUID, cmd: inverse})
 	s.redoStack = nil

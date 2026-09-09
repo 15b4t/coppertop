@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
+	"github.com/15b4t/pcb_design_ai/backend/internal/overlay"
 )
 
 // undoEntry is one entry on the undo/redo stack. Exactly one of cmd or
@@ -37,6 +38,17 @@ type Session struct {
 	mu        sync.RWMutex
 	undoStack []undoEntry
 	redoStack []undoEntry
+
+	// baseSnap/acc are R-AI-3's dual-write bookkeeping (docs/plan/
+	// phase_06.md): an independent, immutable snapshot of the document
+	// (baseSnap) plus a staging area for equivalent overlay entries (acc),
+	// kept alongside the live arena mutation this package has always done.
+	// Neither is read by anything in this file except OverlaySnapshot/
+	// rebaseOverlayLocked/the record* hooks (overlay_base.go,
+	// overlay_accumulator.go, overlay_hooks.go) -- every existing method's
+	// behavior is unchanged.
+	baseSnap baseSnapshot
+	acc      *overlayAccumulator
 }
 
 // New builds a Session from a freshly parsed document, indexing every
@@ -54,7 +66,24 @@ func New(id, projectID string, doc *kicad.Document) *Session {
 		Doc:       doc,
 		Index:     kicad.BuildFullIndex(doc.Root()),
 		NetTable:  kicad.BuildNetTable(doc.Root()),
+		baseSnap:  newBaseSnapshot(doc),
+		acc:       newOverlayAccumulator(),
 	}
+}
+
+// OverlaySnapshot returns the current dual-write state: an immutable Base
+// (independent of the live, still-mutating s.Doc) plus an Overlay of every
+// field patch/tombstone/created subtree recorded against it since the last
+// rebase (session creation, Compact, or one of the two edit shapes
+// overlay.FieldPatch can't express -- see overlay_hooks.go). Serializing
+// the two together (overlay.Serialize) must always reproduce exactly
+// kicad.Serialize(s.Doc) -- this is what overlay_fidelity_test.go checks
+// after every mutation, and what R-AI-4's AI-proposal work (not built here)
+// will call to get a real base to layer its own, independent overlay over.
+func (s *Session) OverlaySnapshot() (overlay.Base, overlay.Overlay) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.baseSnap.base, s.acc.snapshot()
 }
 
 // Snapshot returns the current state serialized, and the doc_version it
@@ -91,6 +120,7 @@ func (s *Session) Apply(targetUUID string, cmd Command) error {
 	if err != nil {
 		return err
 	}
+	s.recordFieldOverlayLocked(footprint, inverse)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: targetUUID, cmd: inverse})
 	s.redoStack = nil
@@ -189,6 +219,7 @@ func (s *Session) applyEntryLocked(entry undoEntry) (reverse undoEntry, action, 
 	if err != nil {
 		return undoEntry{}, "", "", nil, err
 	}
+	s.recordFieldOverlayLocked(footprint, redoCmd)
 	s.DocVersion++
 
 	action = entry.cmd.ActionName()

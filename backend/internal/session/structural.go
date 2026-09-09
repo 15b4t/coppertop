@@ -56,6 +56,7 @@ func (s *Session) CreateSegment(identity string, p CreateSegmentParams) error {
 	node := s.Doc.NewSegment(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
+	s.recordAppearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
@@ -86,6 +87,7 @@ func (s *Session) CreateVia(identity string, p CreateViaParams) error {
 	node := s.Doc.NewVia(p.X, p.Y, p.Size, p.Drill, p.Layer1, p.Layer2, p.Net, s.NetTable.Name(p.Net), s.NetTable.Synthesized(), identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
+	s.recordAppearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
@@ -119,6 +121,7 @@ func (s *Session) CreateGraphic(identity string, p CreateGraphicParams) error {
 	node := s.Doc.NewGraphic(p.StartX, p.StartY, p.EndX, p.EndY, p.Width, p.Layer, identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
+	s.recordAppearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
@@ -153,6 +156,7 @@ func (s *Session) CreateText(identity string, p CreateTextParams) error {
 	node := s.Doc.NewText(p.Text, p.X, p.Y, p.Angle, p.Layer, p.Height, p.Thickness, identity, style, shape)
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
+	s.recordAppearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
@@ -183,6 +187,7 @@ func (s *Session) DeleteObject(targetUUID string) error {
 		return ErrUnknownTarget
 	}
 	delete(s.Index, targetUUID)
+	s.recordDisappearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: targetUUID, structural: &structuralOp{insert: true, node: node, index: index}})
 	s.redoStack = nil
@@ -203,6 +208,7 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 	if st.insert {
 		kicad.InsertChildAt(s.Doc.Root(), st.node, st.index)
 		s.Index[entry.targetUUID] = st.node
+		s.recordAppearLocked(st.node)
 		s.DocVersion++
 
 		action, params, err = createActionAndParams(st.node, s.NetTable)
@@ -218,6 +224,7 @@ func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, act
 		return undoEntry{}, "", "", nil, ErrUnknownTarget
 	}
 	delete(s.Index, entry.targetUUID)
+	s.recordDisappearLocked(st.node)
 	s.DocVersion++
 
 	return undoEntry{targetUUID: entry.targetUUID, structural: &structuralOp{insert: true, node: st.node, index: index}},

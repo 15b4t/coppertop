@@ -108,6 +108,7 @@ func (s *Session) CreateFootprint(identity string, p CreateFootprintParams) erro
 
 	kicad.AppendTopLevel(s.Doc.Root(), node)
 	s.Index[identity] = node
+	s.recordAppearLocked(node)
 
 	s.undoStack = append(s.undoStack, undoEntry{targetUUID: identity, structural: &structuralOp{insert: false, node: node}})
 	s.redoStack = nil
