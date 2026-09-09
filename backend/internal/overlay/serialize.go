@@ -24,16 +24,19 @@ type ctx struct {
 	deleted    map[NodeIdentity]bool
 	patchesFor map[NodeIdentity][]FieldPatch
 	createsFor map[NodeIdentity][]CreatedSubtree
-	unit       string // Base's own real depth-1 indentation, sniffed once from Base itself
+	lineBreak  string // Base's own real line break ("\r\n" or "\n"), sniffed once from Base itself
+	unit       string // Base's own real depth-1 indentation (line break already stripped)
 }
 
 func newCtx(base Base, overlays []Overlay) *ctx {
+	lineBreak, unit := detectIndent(base)
 	c := &ctx{
 		root:       base.Root,
 		deleted:    map[NodeIdentity]bool{},
 		patchesFor: map[NodeIdentity][]FieldPatch{},
 		createsFor: map[NodeIdentity][]CreatedSubtree{},
-		unit:       detectIndentUnit(base),
+		lineBreak:  lineBreak,
+		unit:       unit,
 	}
 	for _, o := range overlays {
 		for _, p := range o.Patches {
@@ -57,22 +60,40 @@ func newCtx(base Base, overlays []Overlay) *ctx {
 	return c
 }
 
-// detectIndentUnit reads Base's own real last top-level child's Leading --
-// e.g. "\n\t" or "\n  " -- rather than hardcoding either convention (the
-// same corpus-verified mechanism internal/kicad.detectDepthUnit uses for
-// Track 4.0's NodeShape). Reading it from a real Base child (never from
-// another just-created, overlay-only sibling) is what makes indentation
-// order-independent under concurrent creation.
-func detectIndentUnit(base Base) string {
+// detectIndent reads Base's own real last top-level child's Leading --
+// e.g. "\n\t", "\n  ", or a real third-party export's "\r\n  " -- rather
+// than hardcoding either indentation convention (the same corpus-verified
+// mechanism internal/kicad.detectDepthUnit uses for Track 4.0's NodeShape).
+// Reading it from a real Base child (never from another just-created,
+// overlay-only sibling) is what makes indentation order-independent under
+// concurrent creation.
+//
+// Returns the line break and the per-depth unit separately -- LOAD-BEARING,
+// found via this package's own corpus property test (backend/internal/
+// session/overlay_fidelity_test.go) against a real CRLF-formatted board
+// (backend/testdata/boards/ergotravel.kicad_pcb): a bare
+// strings.TrimPrefix(leading, "\n") does nothing when leading actually
+// starts with "\r\n" (it doesn't start with "\n"), so unit silently ends up
+// as "\r\n  " instead of "  ", and indent() then prepended its OWN
+// hardcoded "\n" on top of that, producing a mixed "\n\r\n" sequence that
+// matched neither line-ending convention. Splitting the line break out
+// explicitly, and having indent() use exactly what was detected rather than
+// hardcoding "\n", fixes both the extraction and the reconstruction sides
+// of the same bug.
+func detectIndent(base Base) (lineBreak, unit string) {
 	last := base.Root.LastChild()
 	if last.IsNil() {
-		return "  " // no real children to sniff from; arbitrary, never hit by the corpus
+		return "\n", "  " // no real children to sniff from; arbitrary, never hit by the corpus
 	}
-	return strings.TrimPrefix(last.Leading(), "\n")
+	leading := last.Leading()
+	if rest, ok := strings.CutPrefix(leading, "\r\n"); ok {
+		return "\r\n", rest
+	}
+	return "\n", strings.TrimPrefix(leading, "\n")
 }
 
 func (c *ctx) indent(depth int) string {
-	return "\n" + strings.Repeat(c.unit, depth)
+	return c.lineBreak + strings.Repeat(c.unit, depth)
 }
 
 func (c *ctx) identityOf(n kicad.Node) NodeIdentity {
