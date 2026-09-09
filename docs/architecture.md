@@ -301,8 +301,16 @@ Field patches key on identity, so base nodes need something stable beyond arena 
 - **Derived path** — the child-index chain from root — where no UUID exists. The base is immutable,
   so paths are stable by construction.
 
-**Open:** whether every node kind anyone can edit has one or the other. This is a corpus query, not a
-design decision, and it answers itself once §1.10's corpus expansion lands.
+**Resolved, 2026-09-02 — no, not universally** (corrected 2026-09-09; this section previously called
+it an open corpus query still waiting on §1.10's expansion, but it had already been answered a week
+before this restructure). `internal/overlay`'s own `TestNodeIdentityCoverageAcrossCorpus` found
+`filmscanner.kicad_pcb` (real, MIT-licensed, on the write allowlist) has real `footprint` and
+`gr_text` nodes carrying **neither** a `(uuid ...)` nor a `(tstamp ...)`, and `NodeIdentity` has no
+derived-path fallback for this case. This is not new breakage from the overlay work — the
+already-shipped `MOVE_COMPONENT`/`DELETE_OBJECT`/`EDIT_OBJECT` can't target such a node either
+(`kicad.BuildFullIndex` simply omits it) — but it means the overlay's field-patch keying inherits a
+real, pre-existing gap rather than starting from a clean identity model. Flagged as necessary,
+not-yet-scoped follow-up for whoever finishes R-AI-3 or next touches this corner of Phase 1/2.
 
 ## 3.4 The load-bearing problem: generated formatting must be deterministic
 
@@ -526,7 +534,7 @@ today (no hierarchy exists — §1.3), live the moment R-SCH-8 is built (tracked
 |---|---|---|---|
 | 1 | **Corpus** | — | Few hundred real KiCad boards, real EasyEDA projects. Prerequisite for 2, 3, and the fidelity report. **In progress**: 148 real files as of 2026-09-09, up from 3 at this doc's original writing — still short of the target. |
 | 2 | **Formatting spike** | 1 | Part IX. Validates or kills the design in about a day. **Done — ran 2026-09-02, verdict PASS** (corrected 2026-09-09; this row previously said "Not started," wrongly — see `docs/spikes/track1_overlay_formatting_spike.md`). |
-| 3 | **Overlay refactor** | 2 | `session_commands` → base+overlay. Same total order, same lease, no user-visible change. This is the step that buys optionality. Not started — the next real open step. |
+| 3 | **Overlay refactor** | 2 | `session_commands` → base+overlay. Same total order, same lease, no user-visible change. This is the step that buys optionality. **Partially done**, corrected 2026-09-09: `internal/overlay` (base+overlay merge, nested-path field patches, tombstone deletion) exists and is corpus-tested (commit `694f385`), promoted from the Track 1 spike. The obvious way to wire it into `internal/session` — re-serialize+re-parse after every mutation — was benchmarked and **rejected**: ~373ms/482MB per mutation on the `large` board (~204,000× today's cost), disqualifying for both interactive use and AI-routing churn (`tmp/planning/track4_2_rematerialize_benchmark.md`, 2026-09-02). The benchmark's own "periodic, not per-mutation" recommendation was independently built as `Session.Compact` (`internal/session/compact.go`) — but that solves the arena-growth problem specifically via full re-serialize+re-parse on a timer/threshold, and is **not** the same thing as `session_commands` actually producing overlay entries; it gives Track 5/R-AI-4 no proposal-branch mechanism. The benchmark's other recommended path (dual-write: keep live arena mutation, additionally record overlay entries) has not been designed or built. This is the real remaining work in this step. |
 | 4 | **AI as branch writer** | 3 | Works on single-writer overlays. Serves the AI pillar directly. Not started. |
 | 5 | **CRDT swap** | 4, evidence | Only when single-writer demonstrably blocks adoption (Part V). Has no phase number. Not started. |
 
@@ -573,7 +581,10 @@ the corpus shows are most commonly hand-edited should be prioritized over exotic
 for the mechanism the spike introduces (base-derived indentation), correct for both real format
 families the corpus spans, with one real pre-existing gap surfaced and separately tracked (§4.3 of
 the spike report — since fixed, commits `538ea07`/`0ee0e99`). Step 3 (overlay refactor) is scheduled
-next; it is not blocked.
+next; it is not blocked, and it is **partially done** — see §3.3's correction above and Part VIII's
+own row 3 for the real state (the `internal/overlay` package exists and is corpus-tested; wiring it
+into `internal/session`'s live mutation path does not exist yet, and one concrete way to do that has
+already been benchmarked and rejected).
 
 (Had it failed, the fallback would have been the existing total order with AI proposals still
 reachable via single-writer overlays, since Part IV never depended on concurrency — recorded here for
@@ -585,8 +596,8 @@ completeness, not because it happened.)
 
 | Question | Blocks | Status |
 |---|---|---|
-| Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole Phase 6 design | **Spike first** (Part IX) |
-| Does every editable base node kind have stable identity? | Field patch keying | Corpus query |
+| Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole Phase 6 design | **Resolved: PASS, 2026-09-02** (Part IX) |
+| Does every editable base node kind have stable identity? | Field patch keying | **Resolved: no — `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither `uuid` nor `tstamp`** (§3.3), a pre-existing gap the overlay inherits, not a new one it creates |
 | Multi-sheet instance-path identity | Schematic↔PCB sync under hierarchy | Open since Phase 3; R-SCH-8 not built, and whether it's even required was never formally decided (`docs/plan/phase_03.md`) |
 | BOM identity under hierarchy: definition or instance? | Quantity correctness | Open, currently moot (no hierarchy exists) |
 | Yjs performance for edit-set-shaped data at real volumes | The (unphased) CRDT swap library choice | Unmeasured |

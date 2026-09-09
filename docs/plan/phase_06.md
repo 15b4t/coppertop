@@ -12,7 +12,11 @@ before this doc was first written (2026-09-09), and this doc's original draft wr
 hadn't happened. Corrected 2026-09-09 after finding `docs/spikes/track1_overlay_formatting_spike.md`
 directly — a real instance of this same restructure introducing the kind of drift it was meant to
 fix. R-AI-1 (corpus) is genuinely in progress, not done (76 → 148 real files as of this writing, still
-short of "a few hundred"). R-AI-3 through R-AI-5 are genuinely not started. This phase never had a
+short of "a few hundred"). **R-AI-3 is also further along than this doc's original draft said** — the
+`internal/overlay` package (base+overlay merge) is built and corpus-tested, and one concrete way to
+wire it into `internal/session` was benchmarked and rejected with real numbers (373ms/mutation on the
+`large` board) — see §4's R-AI-3 entry below for the corrected detail. R-AI-4 and R-AI-5 are genuinely
+not started. This phase never had a
 plan document before this restructure — `docs/architecture.md` had a fully worked technical design
 (its Parts II-XI) but deliberately left it unnumbered, since assigning it a phase number was treated
 as a real Product decision, not something an architecture document should make unilaterally. That
@@ -95,7 +99,24 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 - **R-AI-3 (step 3): Overlay refactor.** Generalize `session_commands`'s total order into base+overlay
   (`docs/architecture.md` Part III) — same total order, same write lease, no user-visible change. This
   is the step that buys optionality: it's what makes step 4 possible without also requiring
-  concurrency.
+  concurrency. **Partially done, corrected 2026-09-09** (this row previously said "not started,"
+  wrongly): `internal/overlay` (base+overlay merge, nested-path field patches via the same
+  descend-and-set addressing `EDIT_OBJECT` already uses, tombstone deletion with no positional
+  bookkeeping needed) is built and corpus-tested, promoted from the Track 1 spike (commit `694f385`).
+  Its own corpus test also resolved Part III §3.3's open node-identity question: **no**, not every
+  node has stable identity — `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither
+  `uuid` nor `tstamp`, a pre-existing gap the already-shipped `MOVE_COMPONENT`/`DELETE_OBJECT`/
+  `EDIT_OBJECT` share, not one this work introduces. The actual remaining work — wiring
+  `internal/session` to produce/consume overlay entries — has not been done, and the most obvious way
+  to do it was tried and rejected: re-serializing and re-parsing after every mutation costs ~373ms and
+  ~483MB per mutation on the `large` board (~204,000× today's ~1.8µs in-place cost), disqualifying for
+  interactive use or AI-routing churn (`tmp/planning/track4_2_rematerialize_benchmark.md`, 2026-09-02).
+  That benchmark's "periodic, not per-mutation" recommendation was independently built as
+  `Session.Compact` (`internal/session/compact.go`) — but that only solves the arena's unbounded
+  growth problem; it does not give `session_commands` an overlay-based mutation path, so it does not
+  advance R-AI-4's proposal-branch mechanism. The benchmark's other recommended path — dual-write: keep
+  mutating the arena live for speed, additionally record equivalent overlay entries — has not been
+  designed or built. That is the real next piece of this step.
 - **R-AI-4 (step 4): AI as branch writer.** Implement the typed operation API (D-9) and context-query
   interface (D-10) for agents, and wire the verification loop (D-11) end to end.
 - **R-AI-5: First real capability — DRC-violation triage and fix proposals.** `docs/architecture.md`
@@ -119,7 +140,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 | --- | --- | --- | --- |
 | RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
 | OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. | **Resolved, 2026-09-02 — PASS.** Corrected 2026-09-09 (this row previously said unresolved). See `docs/spikes/track1_overlay_formatting_spike.md`. R-AI-3 is not blocked. |
-| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Open — a corpus query, not a design decision.** Answers itself once R-AI-1 lands. |
+| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Resolved, 2026-09-02 — no.** Corrected 2026-09-09 (this row previously said open/pending R-AI-1). `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither `uuid` nor `tstamp` — a pre-existing gap shared by the already-shipped mutation commands, not new. Not yet fixed; no derived-path fallback exists for this case. |
 | — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |
 
 ## 7. Explicit Non-Goals (this phase)
