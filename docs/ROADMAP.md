@@ -3,7 +3,18 @@
 **Project:** AI-Native PCB Engineering Platform
 
 **Status:** Living document. Update whenever a phase boundary, sequencing decision, or exit gate
-changes — this file is the map; each phase's own plan/architecture pair is the territory.
+changes — this file is the map; each phase's own plan document is the territory.
+
+**2026-09-09 restructure note:** this file was rewritten from scratch. The previous phase sequence
+(1-5) was set at project start and had drifted badly from reality — features got expanded or cut,
+whole chunks of real work (a full UI redesign, most of manufacturing export) shipped with no phase
+ever claiming them, and the old `docs/architecture/phase_0N.md` delta-doc structure no longer matched
+how the system is actually built. Rather than patch that drift again, every phase below reflects what
+was **actually built and in what order**, not what was originally planned. The old architecture
+phase-delta docs are preserved untouched in `docs/architecture/archive/` as a historical record of
+what was believed at the time; nothing reads them going forward. See `tmp/planning/
+feature_scope_by_phase.md` for the companion feature-level (not phase-level) view of the same
+ground truth.
 
 ## Positioning
 
@@ -14,142 +25,96 @@ believe a browser tool can be faster, more predictable, and no worse a place to 
 data. Every phase below is evaluated against "does this help that person choose this over Flux,"
 not against KiCad completeness.
 
-Three claims, inherited from Phase 1 and extended, in priority order:
+Three claims, inherited from the earliest planning and extended, in priority order:
 
 1. **Your file is yours.** Every project is a real KiCad project on disk, byte-exact round-trip,
    openable in desktop KiCad, no lock-in.
-2. **It is fast.** Numeric performance gates, enforced in CI — the same discipline as Phase 1's
-   §4.6/§10.3, extended per phase.
+2. **It is fast.** Numeric performance gates, enforced in CI.
 3. **It is predictable.** Nothing changes your board that you did not ask for.
+
+The three things this product is actually being sold on, per the 2026-08-27 MVP scoping: **AI
+assistance** and **cross-platform interoperability** (import from other tools, no lock-in) outrank
+raw editor feature breadth. That ordering is why Phase 6 (AI-Assisted Design) is sequenced where it
+is below, ahead of routing polish and sourcing — it is one of the two main pitches, not a late
+add-on.
 
 ## Document structure
 
-Each phase has two documents:
-
-* `docs/architecture/phase_0N.md` — **mechanism.** Data structures, protocols, algorithms,
-  component boundaries. Written as a **delta** against the previous phase's architecture — it does
-  not repeat what didn't change. Genuinely undecided design questions are marked open, not guessed.
-* `docs/plan/phase_0N.md` — **goals and requirements.** Purpose, success criteria, decisions
-  already taken, functional/non-functional requirements, risks, open questions, exit gate. Each
-  plan document is self-contained (not a delta) — it should be readable on its own.
-
-To understand phase N's full current architecture, read phase_01 through phase_N in order; each
-later document assumes everything before it.
-
-**`docs/architecture.md`** is a third document, at a different scope: a whole-system synthesis
-across phases, including the proposed overlay/AI-substrate design that doesn't belong to any single
-phase. It does not replace the per-phase documents above — where it disagrees with a phase document
-about what's actually built, the phase document is correct. Read it for the cross-cutting picture;
-read the phase pair above for the cited, per-mechanism detail.
+- **`docs/architecture.md`** — the single current-state architecture overview: what the system
+  actually is today, described once, not as a set of phase deltas. Includes the proposed AI/overlay
+  design as a clearly-marked *proposed, not built* section (Phase 6 depends on it).
+- **`docs/architecture/*.md`** — topical deep-dive subdocs, one per system area with enough real
+  depth to deserve its own document (kicad format/parsing, session/protocol, storage/revisions,
+  schematic editor, manufacturing/batch tooling, frontend rendering/UI). Read the overview first;
+  these are "for depth on X," not a second copy of the overview.
+- **`docs/architecture/archive/phase_0N.md`** — frozen, superseded. Do not update; do not cite as
+  current. Kept only so "what did we think before we knew better" is answerable.
+- **`docs/plan/phase_0N.md`** — one per phase below, **self-contained**. For a completed phase, this
+  is an as-built record (what the phase actually is, as shipped), not a snapshot of original intent.
+  For a planned phase, it's a forward-looking plan (goals, requirements, success criteria, open
+  questions, exit gate) same as before.
+- **`docs/spikes/*.md`** — one-off spike reports, unchanged by this restructure; they're dated
+  findings, not living docs.
 
 ## Phases
 
-| Phase | Name | Status | Plan | Architecture |
-| --- | --- | --- | --- | --- |
-| 1 | Ingestion & Placement Editing MVP | **Done** | [plan](plan/phase_01.md) | [architecture](architecture/phase_01.md) |
-| 2 | Platform Foundations & PCB Core Editor | **Implemented** (both end-of-phase spikes reported 2026-08-13; a handful of disclosed, non-blocking gaps remain) | [plan](plan/phase_02.md) | [architecture](architecture/phase_02.md) |
-| 3 | Schematic Editor | **Built, 2026-08-30 – 2026-09-01; own exit gate not yet formally exercised** (S3-5 usability check never run; R-SCH-8/R-LIB-8 disclosed not-built; sync is forward-instantiation only — see plan doc's status line) | [plan](plan/phase_03.md) | [architecture](architecture/phase_03.md) |
-| 4 | Live DRC & Tier-2 Routing | Planned, not started; **unblocked** — the tier-2 latency spike (Phase 2 §8) reported 2026-08-13 and resolved this phase's single load-bearing open question (client-side obstacle index) | [plan](plan/phase_04.md) | [architecture](architecture/phase_04.md) |
-| 5 | Manufacturing Output & Sourcing | Planned, not formally started as a phase; **R-MFG-1's full manufacturing export (Gerbers, drill, pick-and-place, BOM, fabrication drawing, pre-flight readiness gates, "Generate package") already shipped out of sequence** (2026-09-01 – 2026-09-02) — distributor pricing/sourcing (R-MFG-2) remains blocked on an open legal question — see plan doc's status line | [plan](plan/phase_05.md) | [architecture](architecture/phase_05.md) |
-
-Phases 2 through 5 together form one product arc: a browser-native EDA tool that an experienced
-PCB designer could actually finish a real board in, end to end, and would consider testable against
-Flux by the end of Phase 5. They are sequenced by risk retirement, not by visible-progress order —
-see each plan document's own Risks section for why.
-
-### Work built outside the documented phase sequence
-
-Recorded here, 2026-09-01, so it isn't lost or mistaken for phase-scoped work it wasn't planned as:
-
-- **A UI redesign** ("coppertop": design tokens, a theme toggle, restyled auth/dashboard/PCB-editor/
-  schematic-editor screens, a global command palette wired to real Save/Undo/Redo/DRC/ERC/netlist
-  actions, connectivity-aware ratsnest, adaptive grid spacing). Visual/UX work with no requirement ID
-  in any phase document — none currently owns "UI design system" as a tracked concern, so this landed
-  without updating any plan/architecture doc until now.
-- **Manufacturing export** (`backend/cmd/server/manufacturing_export.go`/`manufacturing_readiness.go`,
-  wired to real frontend downloads) — genuinely Phase 5 scope (R-MFG-1), built ahead of Phase 5
-  starting. Gerbers/drill shipped 2026-09-01; pick-and-place, BOM, fabrication drawing, a real 5-gate
-  pre-flight readiness check, and a combined "Generate package" download shipped 2026-09-02, each
-  verified against real kicad-cli output and real-browser-tested end to end (see
-  `tmp/planning/architecture_and_ai_feature_build_checklist.md` Track 2). Not a contradiction with
-  this document, just out of sequence — see `docs/plan/phase_05.md`'s status line.
-- **Cross-platform PCB import** (`backend/internal/convert`, `POST /api/projects/import`) — real,
-  Docker/`pcbnew`-based import, verified end-to-end against a real sourced EasyEDA fixture, with a
-  fidelity report. **This has no home in any current phase document**, and its own code comments cite
-  an uncommitted planning file (`tmp/planning/MVP_ROADMAP_V2.md`) as its actual origin, not anything
-  under `docs/plan/`. Worse: it directly contradicts this very document's "Deferred beyond this arc"
-  list below, which names multi-EDA import as explicitly out of scope for the whole arc. Flagged
-  plainly rather than quietly resolved one way: either that Deferred-list entry is wrong and should be
-  narrowed (e.g. to schematic import, which genuinely wasn't built), or this was scope creep against
-  this document's own stated boundary. **Owner: Product — decide which, then update this document.**
-
-**Deferred beyond this arc** (tracked so they're not silently lost, not because they're unimportant):
-back-annotation (PCB → schematic), user-uploaded and git-backed libraries, interactive length
-matching and differential-pair routing, push-and-shove routing (out entirely — GPLv3 licensing on
-KiCad's own implementation, see `docs/plan/phase_04.md`'s D-2), 3D/mechanical fit, SPICE simulation,
-multi-EDA import **(see "Work built outside the documented phase sequence" above — PCB import from
-EasyEDA now contradicts this line)**, real-time collaborative editing, team accounts.
-
-## Beyond this arc: the overlay/AI-substrate design (`docs/architecture.md`)
-
-This section used to say only: "a canonical, database-backed engineering graph... and an AI
-control-plane/orchestration layer on top of it. Revisit numbering once Phases 2-5 are underway." That
-was a placeholder from Phase 1's original single-file roadmap, vague enough that it's not clear it
-even describes the same thing as what's below — **flagged here rather than silently treated as the
-same design**: `docs/architecture.md` Parts II-X is a real, detailed design (a base+overlay data
-model replacing `session_commands`' total order, AI agents as branch writers over that overlay, and
-an evidence-gated CRDT swap for real-time collaboration), written and reviewed since that placeholder
-was drafted. **Owner: Product/Architecture — confirm whether this replaces the old "engineering
-graph" framing outright, or whether that was actually a separate, still-intended piece of scope**;
-this document does not resolve that unilaterally.
-
-What is settled, per `docs/architecture.md` Part VIII, is the build order for the design as drafted:
-
-| Step | What | Depends on | Status |
+| Phase | Name | Status | Plan |
 | --- | --- | --- | --- |
-| 1 | **Corpus expansion** — a few hundred real KiCad boards and EasyEDA projects, in CI | — | Not started. The single highest-leverage item outstanding across the whole project (`docs/architecture.md` Part I §1.5, Part XI) — every "verified against real data" claim in this codebase rests on 3 boards. |
-| 2 | **Formatting-determinism spike** (`docs/architecture.md` Part IX) — validates or kills the design's one load-bearing assumption (generated whitespace is a pure function of converged state) in about a day | 1 | Not started. |
-| 3 | **Overlay refactor** — `session_commands`'s total order generalized to base+overlay, no user-visible change | 2 (pass) | Not started. |
-| 4 | **AI as branch writer** — agent proposals as a second overlay, verified by real DRC, reviewed as a diff | 3 | Not started. |
-| 5 | **CRDT swap** for real-time collaboration | 4, **and evidence that single-writer is blocking real adoption — not a date** | Not started. Gated on evidence, same discipline as this document's own risk-retirement sequencing for Phases 2-5. |
+| 1 | Ingestion & Placement Editing MVP | **Done** | [plan](plan/phase_01.md) |
+| 2 | Platform Foundations & PCB Core Editor | **Done** | [plan](plan/phase_02.md) |
+| 3 | Schematic Editor | **Done** — own usability exit gate (S3-5) never formally run; see plan doc | [plan](plan/phase_03.md) |
+| 4 | UI/UX Redesign ("coppertop") | **Done** | [plan](plan/phase_04.md) |
+| 5 | Manufacturing Output | **Done** | [plan](plan/phase_05.md) |
+| 6 | AI-Assisted Design | **Planned, not started** — one of the product's two main pitches; no technical dependency on Phases 7-8 | [plan](plan/phase_06.md) |
+| 7 | Live DRC & Tier-2 Routing | **Planned, not started** — the tier-2 latency spike (2026-08-13) already reports favorably | [plan](plan/phase_07.md) |
+| 8 | Sourcing & Distributor Integration | **Planned, not started** — blocked on an open legal/ToS question (which distributor API), not engineering | [plan](plan/phase_08.md) |
 
-**Not yet given a phase number**, deliberately — assigning one is a real product/sequencing decision
-this document shouldn't make unilaterally, the same reasoning `docs/plan/phase_03.md`'s OQ-2 flagged
-for a different, smaller-scope decision that got made without going through this process. **What is
-observable without a decision either way**: steps 1 and 2 above have no dependency on Phase 4 or
-Phase 5 and could start in parallel with either — see "Sequencing rationale" below.
+Phases 1-5 are recorded in the order they actually shipped, not a re-derived "ideal" order — several
+of them (4 and 5 especially) were built ahead of what the original plan called for, and this
+restructure's whole point is to stop hiding that. Phases 6-8 are genuinely not started and are
+sequenced by product priority (AI and sourcing are both real pitches; routing polish is real but not
+one of the three headline claims above) tempered by dependency reality (see each plan doc's own
+Depends-on line).
 
 ## Arc-wide risks and open questions
 
-Not specific to one phase — cross-cutting, and easy to lose track of inside a per-phase document.
+Not specific to one phase — cross-cutting, easy to lose track of inside a per-phase document.
 
 | ID | Item | Why it matters | Status |
 | --- | --- | --- | --- |
-| RK-6 | **Scope creep from "as close to KiCad as we can."** Unfalsifiable by construction; it will absorb whatever time exists. | Every phase document's own success criteria are the definition of done for that phase. KiCad parity is a tiebreaker between two designs, never a requirement on its own — if a requirement can only be justified by "KiCad has it," that's a reason to question the requirement, not a reason to build it. | Ongoing discipline, not a one-time decision. |
-| RK-7 | **Positioning conflict with a future data flywheel.** "Your file is yours" (`docs/ROADMAP.md`'s Positioning) is the moat; training on user designs pulls against it. | A data-usage policy decided quietly, after the ownership promise is already public, is the kind of reversal that damages trust disproportionately to its actual scope. | **Open. Decide the data policy before the ownership promise is made publicly**, not after. Owner: Product. |
-| OQ-8 | Does the pricing/business model assume conversion of existing KiCad users, who are self-selected for having chosen a free tool? If so, what is actually being sold beyond convenience? | Business viability, not engineering — but it should inform which phase's usability gates (S3-5, S4-2) get the most scrutiny, since "convenience" is exactly what those gates measure. | **Open.** Owner: Product. |
-| RK-8 | **The real-file corpus is three boards** (`small`/`medium`/`large`), and nearly every "verified against real data" claim across every phase document rests on them. Real user boards will not resemble these three, and several disclosed gaps are justified only by "absent from both corpus boards." | The overlay/AI-substrate design (`docs/architecture.md` Part VIII step 1) is explicitly gated on fixing this first, but the exposure isn't limited to that design — any phase's "verified" claim is only as strong as this corpus. | **Open, and the cheapest top risk in the system to fix** (`docs/architecture.md` Part I §1.5, Part XI). Not started. |
+| RK-6 | **Scope creep from "as close to KiCad as we can."** Unfalsifiable by construction; it will absorb whatever time exists. | Every phase document's own success criteria are the definition of done for that phase. KiCad parity is a tiebreaker between two designs, never a requirement on its own. | Ongoing discipline, not a one-time decision. |
+| RK-7 | **Positioning conflict with a future data flywheel.** "Your file is yours" is the moat; training on user designs pulls against it. | A data-usage policy decided quietly, after the ownership promise is already public, is the kind of reversal that damages trust disproportionately to its actual scope. | **Open. Decide the data policy before the ownership promise is made publicly**, not after. Owner: Product. |
+| RK-8 | **The real-file corpus is three boards** (`small`/`medium`/`large`), and nearly every "verified against real data" claim across every phase document rests on them. | Phase 6 (AI-Assisted Design) is explicitly gated on fixing this first — an AI proposal verified against a 3-board-trained sense of "normal" is not verified against anything real. | **Open, and the cheapest top risk in the system to fix.** Not started — this is Phase 6's own step 1. |
+| OQ-8 | Does the pricing/business model assume conversion of existing KiCad users, who are self-selected for having chosen a free tool? If so, what is actually being sold beyond convenience? | Business viability, not engineering — but informs which phase's usability gates get the most scrutiny. | **Open.** Owner: Product. |
+| — | **Cross-platform (EasyEDA) PCB import shipped inside Phase 2 despite an earlier planning document naming multi-EDA import as out of scope for the whole arc.** | Either that earlier scope call was wrong and should be retired, or this was scope creep that happened to land well — this restructure gives it a home (Phase 2) without resolving which. | **Open.** Owner: Product. See `plan/phase_02.md`. |
 
-## Sequencing rationale (why 2 → 3 → 4 → 5, not some other order)
+## Sequencing rationale
 
-- **Phase 2 before everything else**: it retires the single largest architectural risk (a generic
-  object create/delete/edit protocol, replacing Phase 1's three fixed mutations) on the file format
-  the codebase already understands (`.kicad_pcb`), rather than taking on that risk and a new file
-  format (`.kicad_sch`) simultaneously. It also stands up the `kicad-cli` sandbox, which every later
-  phase depends on.
-- **Phase 2 ends with two spikes, not full builds**: a real `.kicad_sch` parse/render spike, and a
-  tier-2 clearance-query latency spike that specifically answers *where the query runs* (client or
-  server) before Phase 4 is estimated. Both are cheap relative to guessing wrong and discovering it
-  after a phase's full build.
-- **Phase 3 (schematic) before Phase 4 (live DRC)**: a complete from-scratch workflow (design →
-  layout → export) is a more convincing "this is a real tool" demonstration to an expert tester than
-  an isolated, polished routing feature bolted onto an incomplete workflow. This was a close call —
-  see `docs/plan/phase_04.md`'s risk notes for the alternative ordering and what would flip it.
-- **Phase 5 last**: manufacturing output is only meaningful once a board can actually be finished.
-- **The overlay/AI-substrate design's early steps don't wait for Phase 4/5.** Corpus expansion and
-  the formatting-determinism spike (`docs/architecture.md` Part VIII, steps 1-2) touch
-  `internal/kicad`'s serializer and the existing `session_commands` log, not tier-2 routing or
-  manufacturing export — there is no dependency forcing them to wait behind Phases 4-5, unlike the
-  strict 2→3→4→5 chain above. Whether to actually run them in parallel is a resourcing decision, not
-  an architectural constraint; recorded here so "wait until Phase 5 is done" isn't assumed by default
-  when it doesn't have to be.
+- **Phases 1-3 before everything else, in that order**: placement editing before object creation
+  before a second file format (`.kicad_sch`) — each retires a real risk on top of the previous one
+  rather than compounding new risks together.
+- **Phase 4 (UI/UX) and Phase 5 (Manufacturing Output) both landed ahead of any phase formally
+  claiming them**, once Phases 1-3 gave the product something worth making presentable and worth
+  finishing a board with. Recorded here in actual shipped order, not reordered to look more planned
+  than it was.
+- **Phase 6 (AI-Assisted Design) is next, not last**, because it's one of the two claims (alongside
+  cross-platform import, already substantially shipped in Phase 2) the product is actually being sold
+  on — see Positioning above. Its own prerequisite chain (corpus expansion, a formatting-determinism
+  spike, an overlay refactor, then AI as a branch writer) has no dependency on Phases 7 or 8, so
+  nothing technical forces it to wait behind them.
+- **Phase 7 (Live DRC & Tier-2 Routing) before Phase 8 (Sourcing)**: routing is real, both a
+  differentiator and this arc's load-bearing latency risk (its own plan doc's RK-3); sourcing is
+  comparatively low-risk API integration blocked on a legal decision, not a technical one, so there's
+  no cost to it landing last.
+- **Real multi-user collaboration (CRDTs, concurrent editing) has no phase number at all**, on
+  purpose — `docs/architecture.md`'s Part V treats it as gated on evidence that single-writer is
+  actually blocking adoption, not a date. Assigning it a phase now would misrepresent it as scheduled
+  work.
+
+## Deferred beyond this arc
+
+Tracked so they're not silently lost, not because they're unimportant: back-annotation (PCB →
+schematic), user-uploaded and git-backed libraries, interactive length matching and differential-pair
+routing, push-and-shove routing (out entirely — GPLv3 licensing on KiCad's own implementation, see
+`plan/phase_07.md`'s D-2), 3D/mechanical fit, SPICE simulation, additional EDA import/export beyond
+KiCad and EasyEDA (Altium, Eagle, PADS, Allegro), real-time collaborative editing, team accounts.
