@@ -186,18 +186,27 @@ more targeted check (correct file locations, not just keyword grep) resolved all
   room for more, not a placeholder UI surface. Calling it a "plugin map placeholder" overstates it in
   one direction (nothing is exposed to a user) and understates it in another (the hook is real
   engineering, not a stub).
-- **Autosave: does not exist. Corrected from an earlier, wrong claim in this same restructure pass.**
-  Grepped `frontend/src` and `backend/cmd/server` for `autosave`/`autoSave`/`auto_save`, and for any
-  `setInterval`/debounce-driven save trigger in the frontend: zero hits, all three searches. The only
-  persistence action is the explicit `"Save"` command (`frontend/src/App.tsx`, wired through the
-  command palette) — every mutation lands in `session_commands` immediately regardless, but that is
-  event-sourced durability, not a periodic or automatic save distinct from a user's own Save action.
-  An earlier draft of this section stated the opposite ("autosave is real and built") without
-  re-checking it against real code; that was wrong and is corrected here.
-- **Focus/"Zen" mode: not found, on two independent greps.** No component, route, or toggle for one
-  exists anywhere searched. Treated as not built rather than merely "unknown," since two separate
-  passes turned up nothing — though the caveat that absence-of-evidence is not proof still applies at
-  the margin.
+- **Autosave: the mechanism does not exist, but an honest-stub UI toggle for it does — corrected
+  2026-09-10, a second time.** The prior correction below (grepping for `autosave`/`autoSave`/
+  `auto_save`) genuinely found zero hits, but the grep itself was the problem: `SettingsScreen.tsx`
+  has a real "Auto-save" toggle (capital A, hyphen, space — none of those three patterns match it),
+  wired to `notImplemented("Auto-save")` like every other honest stub in this codebase (the AI panel,
+  the Eagle/Altium/Fusion-360 importer cards). The substantive claim — no periodic or debounce-driven
+  save trigger exists anywhere, only the explicit `"Save"` command — is still correct and re-verified;
+  what was wrong was "no UI trace of it either," which this restructure asserted without checking
+  `SettingsScreen.tsx` directly. An earlier draft before that stated the opposite extreme ("autosave
+  is real and built"), also wrong; both wrong claims are recorded here rather than silently replaced,
+  per this document's own §1.10/Part XI point about documentation drift compounding when corrections
+  aren't kept visible.
+- **Focus/"Zen" mode: exists as a real, honest-stub UI toggle — corrected 2026-09-10, reversing the
+  "not found" claim below.** `SettingsScreen.tsx` has a "Zen mode (hide panels)" toggle, wired to
+  `notImplemented("Zen mode")` exactly like Auto-save above — not a working feature, but a real,
+  present control the two prior greps missed (they searched for generic terms/routes rather than the
+  actual component). Restated as a caution about this document's own method, not just this one claim:
+  "two independent greps found nothing" is only as strong as what was actually searched for, and this
+  is the second time in this file that a keyword grep produced a false negative that a direct file
+  read would have caught (see the AI-panel and rival-importer corrections above, and Part XI's
+  documentation-drift discussion).
 
 ## 1.10 The largest unhedged risk
 
@@ -602,7 +611,7 @@ completeness, not because it happened.)
 | Is single-writer blocking adoption? | Trigger for the (unphased) CRDT swap | **No users at scale yet** |
 | Export/DRC version routing per corpus tier | Correctness on 2 of 3 tiers | Verify, don't assume |
 | Are hosted footprint/symbol libraries redistributable under a commercial SaaS? | Public launch, both library types | **Open, legal — engineering proceeded ahead of sign-off** (`docs/plan/phase_02.md`, `docs/plan/phase_03.md`) |
-| Whether a frontend focus/"Zen" mode exists at all | §1.9's corrected placeholder claim | **Resolved: not found, on two independent greps — treated as not built, not merely unknown** |
+| Whether a frontend focus/"Zen" mode exists at all | §1.9's corrected placeholder claim | **Resolved, reversed 2026-09-10: it exists, as an honest `notImplemented()` stub in `SettingsScreen.tsx`** — the "not found" verdict here was itself wrong, see §1.9 |
 
 ---
 

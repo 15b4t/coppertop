@@ -34,10 +34,15 @@ type View =
  * of it. No router dependency is added here -- three views, switched by
  * plain state, is simpler than pulling in a routing library for this.
  *
- * Manufacturing/Settings/Import are planned-feature previews (§ui: "show
- * only, say not implemented" -- the user's own framing for this pass):
- * real navigation, mostly inert content. See each screen's own doc
- * comment for exactly what is and isn't real.
+ * Manufacturing is real navigation to a real screen: pre-flight readiness
+ * checks and Gerber/drill/pick-and-place/BOM/fab-drawing export, wired to
+ * the actual batch-tooling endpoints (corrected 2026-09-10 -- this
+ * comment previously grouped it with Settings/Import as "planned-feature
+ * previews... mostly inert content," which was true when first written
+ * but went stale once manufacturing export shipped). Settings and part of
+ * Import are still real navigation to mostly-stub screens (each control
+ * honestly toasts "not implemented" rather than faking a response) -- see
+ * each screen's own doc comment for exactly what is and isn't real there.
  */
 function App() {
   const [view, setView] = useState<View>(() => (isAuthed() ? { name: "dashboard" } : { name: "auth" }));

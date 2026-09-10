@@ -92,7 +92,7 @@ export function Toolbar({
       <Button size="sm" title="Open this project's schematic" onClick={onOpenSchematic}>
         Schematic
       </Button>
-      <Button size="sm" title="Manufacturing (preview -- not built yet)" onClick={onOpenManufacturing}>
+      <Button size="sm" title="Manufacturing export & pre-flight checks" onClick={onOpenManufacturing}>
         Manufacturing
       </Button>
 
