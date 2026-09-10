@@ -13,18 +13,17 @@ import (
 // backend/testdata/boards/*.kicad_pcb files exist -- see that directory's
 // README.md/SOURCES.md for which tiers are currently sourced.
 //
-// Skipped explicitly in CI: the corpus is gitignored (not committed --
-// large.kicad_pcb alone was tripping GitHub's per-file size warning, see
-// docs/ROADMAP.md RK-8), so a fresh CI checkout has an empty
-// testdata/boards/. This is a deliberate, documented decision (skip when
-// CI=true, GitHub Actions' own standard env var), not the same as the
-// zero-files skip below -- that one is a real gap (an empty corpus on a
-// dev machine that hasn't run the sourcing step yet); this one is expected
-// and permanent until a corpus fetch mechanism exists.
+// No longer CI-skipped (corrected 2026-09-10): this used to hard-skip
+// whenever CI=true (GitHub Actions' own standard env var), because the
+// corpus was entirely gitignored and a fresh CI checkout had an empty
+// testdata/boards/ -- see docs/ROADMAP.md RK-8. That made T-1, this
+// project's own stated blocking correctness gate (CLAUDE.md non-negotiable
+// #4), a permanent no-op in CI regardless of what it found. Since
+// .gitignore now carves a small fixture subset back in specifically so CI
+// can exercise it, T-1 runs for real here against whatever's actually
+// present -- the zero-files check below still covers a genuinely empty
+// corpus (e.g. a dev machine that hasn't run the sourcing step).
 func TestT1ByteExactRoundTrip(t *testing.T) {
-	if os.Getenv("CI") != "" {
-		t.Skip("corpus is gitignored, not present in CI -- see docs/ROADMAP.md RK-8")
-	}
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
 	if err != nil {

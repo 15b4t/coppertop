@@ -12,15 +12,15 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad/overlayspike"
 )
 
-// boardsDir mirrors internal/kicad/roundtrip_test.go's own corpus path and
-// CI-skip discipline (the corpus is gitignored, not present in CI).
+// boardsDir mirrors internal/kicad/roundtrip_test.go's own corpus path.
+// No longer CI-skipped (corrected 2026-09-10, same reasoning as that
+// file): .gitignore now carves a small fixture subset back in specifically
+// so CI can exercise it -- the per-file os.ReadFile skip below already
+// handles a board genuinely not present, same as it always did.
 const boardsDir = "../../../testdata/boards"
 
 func loadBoard(t *testing.T, name string) (kicad.Node, string) {
 	t.Helper()
-	if os.Getenv("CI") != "" {
-		t.Skip("corpus is gitignored, not present in CI -- see docs/ROADMAP.md RK-8")
-	}
 	path := boardsDir + "/" + name
 	src, err := os.ReadFile(path)
 	if err != nil {
