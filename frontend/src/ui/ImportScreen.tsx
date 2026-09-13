@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { importProject, uploadBoard, UnauthorizedError, type ImportResponse, type UploadResponse } from "./api";
 import { Blueprint } from "./kit";
-import { notImplemented } from "./toast";
+import { notImplemented, showToast } from "./toast";
 
 export interface ImportScreenProps {
   onExit: () => void;
@@ -40,7 +40,6 @@ const IMPORTERS: Importer[] = [
 export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScreenProps) {
   const [picked, setPicked] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   // Non-optional (MVP v2 §4.1): a converted board silently becomes the
   // user's project, so what conversion actually verified is shown before
   // onImported hands off to the editor, not skipped past.
@@ -48,7 +47,6 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleUpload = async (file: File) => {
-    setUploadError(null);
     setUploading(true);
     try {
       const result = await uploadBoard(file);
@@ -58,7 +56,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
         onUnauthorized();
         return;
       }
-      setUploadError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -66,7 +64,6 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   };
 
   const handleImport = async (file: File) => {
-    setUploadError(null);
     setUploading(true);
     try {
       const result = await importProject("easyeda", file);
@@ -76,7 +73,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
         onUnauthorized();
         return;
       }
-      setUploadError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -138,7 +135,6 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   }}
                 />
               </label>
-              {uploadError && <span className="text-xs text-err">{uploadError}</span>}
             </div>
           )}
 
@@ -158,7 +154,6 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   }}
                 />
               </label>
-              {uploadError && <span className="text-xs text-err">{uploadError}</span>}
             </div>
           )}
 

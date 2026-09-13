@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Blueprint, Button, Divider, IconButton, Tag } from "./kit";
 import type { Theme } from "./theme";
+import { showToast } from "./toast";
 
 export interface ProjectDashboardProps {
   /** Opens the placement editor against an already-created project --
@@ -167,7 +168,6 @@ export function ProjectDashboard({
 
   const withBusy = async (id: string, action: () => Promise<void>) => {
     setBusyId(id);
-    setError(null);
     try {
       await action();
       await refresh();
@@ -176,7 +176,13 @@ export function ProjectDashboard({
         onUnauthorized();
         return;
       }
-      setError(err instanceof Error ? err.message : String(err));
+      // Toasted, not the inline `error` state below: withBusy always acts on
+      // one specific row (rename/archive/duplicate/delete), and that row has
+      // no visual link to an error message floating up near the "Show
+      // archived" checkbox -- unlike `error`, which is refresh()'s own "the
+      // whole list failed to load" state, genuinely worth showing inline
+      // where the list would otherwise be.
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyId(null);
     }

@@ -84,10 +84,78 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
   return resp;
 }
 
+// --- Friendly error messages (QA-4) -----------------------------------
+//
+// The backend reports failures two ways: writeError's JSON
+// {type:"ERROR", code, fatal} body (limits.go), or http.Error's
+// plain-text body -- sometimes prefixed "CODE: " (handlers.go/
+// schematic.go's upload validation), sometimes not ("forbidden", "not
+// found", ...). Every catch block across the UI already does
+// `err instanceof Error ? err.message : String(err)` and shows that
+// straight to the user, so translating a code to real copy here, once, at
+// the point every request error is thrown, reaches all of them without
+// editing each call site -- rather than every screen re-implementing its
+// own "is this raw text user-presentable?" judgment call.
+const FRIENDLY_MESSAGES: Record<string, string> = {
+  BATCH_FAILED: "That operation failed while running. Try again.",
+  INVALID_PARAMS: "That request wasn't valid. Try again.",
+  UNSUPPORTED_IMPORT_FORMAT: "That file format isn't supported for import.",
+  NET_CLASS_EXISTS: "A net class with that name already exists.",
+  SCHEMATIC_ALREADY_EXISTS: "This project already has a schematic.",
+  PROJECT_COUNT_LIMIT_EXCEEDED: "You've reached your project limit. Delete or archive a project to make room.",
+  BATCH_TIMEOUT: "That operation took too long and was stopped. Try again.",
+  NET_CLASS_NOT_FOUND: "That net class no longer exists.",
+  NO_SCHEMATIC: "This project doesn't have a schematic yet.",
+  OPERATION_NOT_SUPPORTED: "That operation isn't supported yet.",
+  STORAGE_QUOTA_EXCEEDED: "You're out of storage space. Delete or archive a project to free some up.",
+  BATCH_TOOLING_UNAVAILABLE: "That feature is temporarily unavailable. Try again shortly.",
+  IMPORT_UNAVAILABLE: "Import is temporarily unavailable. Try again shortly.",
+  RATE_LIMITED: "Too many requests -- wait a moment and try again.",
+  IMPORT_CONVERSION_FAILED: "That file couldn't be converted. Double-check it's a valid design file.",
+  KICAD_VERSION_TOO_NEW_FOR_SANDBOX: "That file was made with a newer KiCad version than this server supports yet.",
+  UPLOAD_TOO_LARGE: "That file is too large to upload.",
+};
+
+// Decodes ParseAs's own stable format string, "kicad: unsupported file:
+// first token is %q, want %q" (internal/kicad/parser.go's ParseAs) --
+// the one UNSUPPORTED_FILE case worth going further than the table
+// above, since it names exactly what the user picked vs. what this
+// upload expected.
+const ROOT_LABELS: Record<string, string> = {
+  kicad_pcb: "a PCB board (.kicad_pcb)",
+  kicad_sch: "a schematic (.kicad_sch)",
+  footprint: "a footprint library file (.kicad_mod)",
+  kicad_symbol_lib: "a symbol library file (.kicad_sym)",
+};
+
+function friendlyMessage(body: string): string {
+  const trimmed = body.trim();
+
+  const unsupportedFile = /^UNSUPPORTED_FILE:\s*(.*)$/s.exec(trimmed);
+  if (unsupportedFile) {
+    const tokens = /first token is "([a-z_]+)", want "([a-z_]+)"/.exec(unsupportedFile[1]);
+    if (tokens) {
+      const [, got, want] = tokens;
+      return `That looks like ${ROOT_LABELS[got] ?? "a different kind of"} file, not ${ROOT_LABELS[want] ?? "what's"} expected here.`;
+    }
+    return "That file isn't valid for this. Double-check you picked the right one.";
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as { code?: string };
+    if (parsed.code) return FRIENDLY_MESSAGES[parsed.code] ?? parsed.code;
+  } catch {
+    // Not JSON -- fall through to the plain-text table/fallback below.
+  }
+
+  return FRIENDLY_MESSAGES[trimmed] ?? (trimmed || "Something went wrong. Try again.");
+}
+
 async function throwIfNotOk(resp: Response, action: string): Promise<void> {
   if (!resp.ok) {
     const body = await resp.text().catch(() => "");
-    throw new Error(`${action} failed (${resp.status}): ${body}`);
+    if (import.meta.env.DEV) console.warn(`${action} failed (${resp.status}):`, body);
+    throw new Error(friendlyMessage(body));
   }
 }
 

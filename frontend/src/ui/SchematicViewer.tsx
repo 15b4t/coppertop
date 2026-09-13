@@ -14,6 +14,7 @@ import {
   type UploadResponse,
 } from "./api";
 import { Button } from "./kit";
+import { showToast } from "./toast";
 
 export interface SchematicViewerProps {
   /** The PCB project this schematic belongs to -- a schematic is a second,
@@ -78,12 +79,11 @@ export function SchematicViewer({
   const [hasSchematic, setHasSchematic] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  // Survives the reloadNonce bump into the live editor below (unlike
-  // uploadError, which only makes sense in the pre-load empty state) --
-  // the resolved/generic split is exactly the kind of thing a user should
-  // see prominently once landing in the result, not something buried in a
-  // response they never look at.
+  // Survives the reloadNonce bump into the live editor below (unlike an
+  // upload/generate failure, which is toasted and only makes sense in the
+  // pre-load empty state) -- the resolved/generic split is exactly the
+  // kind of thing a user should see prominently once landing in the
+  // result, not something buried in a response they never look at.
   const [generationReport, setGenerationReport] = useState<SchGenReport | null>(null);
   // Bumped after a successful upload to re-run the fetch effect below.
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -144,7 +144,6 @@ export function SchematicViewer({
   }, [project.id, reloadNonce]);
 
   const handleUpload = async (file: File) => {
-    setUploadError(null);
     setUploading(true);
     try {
       await uploadSchematic(project.id, file);
@@ -154,14 +153,13 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      setUploadError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }
   };
 
   const handleCreateBlank = async () => {
-    setUploadError(null);
     setUploading(true);
     try {
       await createBlankSchematic(project.id);
@@ -171,14 +169,13 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      setUploadError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }
   };
 
   const handleGenerateFromPCB = async () => {
-    setUploadError(null);
     setUploading(true);
     try {
       const result = await generateSchematicFromPCB(project.id);
@@ -189,7 +186,7 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      setUploadError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }
@@ -279,7 +276,6 @@ export function SchematicViewer({
                   {uploading ? "Working..." : "New blank schematic"}
                 </Button>
               </div>
-              {uploadError && <span className="text-xs text-err">{uploadError}</span>}
             </div>
           )}
 
