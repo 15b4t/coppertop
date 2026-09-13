@@ -4,7 +4,8 @@ import "net/http"
 
 // withCORS lets a browser-hosted frontend on one of origins call the plain
 // HTTP API (upload/save/download) cross-origin. It reuses the same
-// allowlist as the WS Origin check (§7.3's "explicit allowlist" applies
+// allowlist as the WS Origin check (docs/architecture/session-and-protocol.md's
+// "Authorization and tenancy": "explicit allowlist" applies
 // here too) -- there is no default-permissive fallback.
 func withCORS(origins []string, next http.Handler) http.Handler {
 	allowed := make(map[string]bool, len(origins))

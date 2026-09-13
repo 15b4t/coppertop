@@ -9,7 +9,8 @@ import (
 // (`/usr/share/kicad/template/kicad.kicad_pro`, owned by the `kicad` Debian
 // package -- see testdata/SOURCES.md), embedded verbatim. Used as the
 // starting point for a project that has no associated .kicad_pro yet (e.g.
-// one created from a bare .kicad_pcb upload, architecture Δ2 multi-file
+// one created from a bare .kicad_pcb upload -- see
+// docs/architecture/storage-and-revisions.md's multi-file project
 // model). Its net_settings.classes is a real, verified [] -- not a
 // fabricated "Default" class, since real corpus checking found no single
 // safe stand-in value set (testdata/SOURCES.md).

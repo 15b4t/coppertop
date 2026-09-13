@@ -15,9 +15,11 @@ import (
 
 // drcViolationItem is one object a DRC violation names, as kicad-cli's own
 // real JSON report shapes it (verified 2026-08-14 against kicad/kicad:9.0,
-// docs/architecture/phase_02.md Δ3, OQ-4's resolution) -- description, pos,
+// see docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+// two KiCad builds, not one") -- description, pos,
 // and, critically, a real uuid matching this platform's own UUID-is-identity
-// convention (architecture/phase_01.md §5.3).
+// convention (docs/architecture/session-and-protocol.md's "The object
+// model: UUID is identity, `ref` is a label").
 type drcViolationItem struct {
 	Description string `json:"description"`
 	UUID        string `json:"uuid"`
@@ -58,7 +60,7 @@ type drcResponse struct {
 // handleDRC runs OpDRC against a project's current live state (the same
 // in-memory snapshot handleExportSVG already uses) and returns a parsed
 // report with every violation's items mapped back to this project's live
-// UUID index (architecture/phase_02.md Δ3's S2-3 requirement) -- each
+// UUID index (S2-3's requirement) -- each
 // item's on_canvas field is true only if its uuid is still a real node in
 // the session's Index right now, so a client can tell a genuine on-canvas
 // marker from a report artifact.

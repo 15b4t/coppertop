@@ -30,7 +30,7 @@ func TestReconstructMatchesLiveSessionAtEachStep(t *testing.T) {
 		// Reconstruct "as of this point" using only the entries so far, and
 		// confirm it matches the live session's state at the same point --
 		// this is exactly what a download of a superseded (non-checkpoint)
-		// revision needs (architecture Δ2).
+		// revision needs (see docs/architecture/storage-and-revisions.md).
 		gotSerialized, gotDocVersion, err := Reconstruct(context.Background(), []byte(src), 0, entries)
 		if err != nil {
 			t.Fatalf("Reconstruct: %v", err)

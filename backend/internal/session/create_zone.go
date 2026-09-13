@@ -11,7 +11,7 @@ import (
 )
 
 // CreateZoneParams is the client-facing (and replay-facing) shape for
-// CREATE_ZONE (architecture Δ1, OQ-3 resolved: implement in-house).
+// CREATE_ZONE (see docs/architecture/session-and-protocol.md; OQ-3 resolved: implement in-house).
 // Outline is the pour boundary in board millimetres, at least 3 points.
 //
 // Scope of this first cut, stated plainly rather than silently narrowed:
@@ -20,14 +20,15 @@ import (
 // position/rotation/mirror transform is needed to place them. Footprint
 // PAD clearance is deliberately NOT computed here: correctly transforming
 // a pad's local coordinates through its footprint's board position, angle,
-// AND front/back mirroring (architecture §5.5's Flip transform) needs
-// dedicated verification against real rotated/mirrored corpus footprints
-// that this pass didn't have time to do safely, and getting a transform
-// sign wrong would silently produce a WRONG hole position -- exactly the
-// kind of correctness bug this project's culture treats as unacceptable to
-// guess at. The mitigation is real, not hand-waved: this platform's own
-// DRC endpoint (POST /api/projects/{id}/drc, architecture Δ3, OQ-15
-// resolved) runs a real KiCad DRC pass and will flag any pad-clearance
+// AND front/back mirroring (Phase 1's FLIP_COMPONENT mirror transform)
+// needs dedicated verification against real rotated/mirrored corpus
+// footprints that this pass didn't have time to do safely, and getting a
+// transform sign wrong would silently produce a WRONG hole position --
+// exactly the kind of correctness bug this project's culture treats as
+// unacceptable to guess at. The mitigation is real, not hand-waved: this
+// platform's own DRC endpoint (POST /api/projects/{id}/drc, see
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox: two
+// KiCad builds, not one") runs a real KiCad DRC pass and will flag any pad-clearance
 // violation a freshly created/filled zone introduces -- run it after
 // creating a zone near footprints, same as this project would recommend
 // for any other zone edit.
@@ -67,9 +68,9 @@ type ZonePoint struct {
 // recompute is provably identical) or whether it must instead reconstruct
 // the zone from this stored geometry directly (version differs --
 // recomputing could silently produce different polygons than what the
-// user's board actually contained). See docs/architecture/phase_02.md's
-// "Replay purity" subsection under Δ2 for the general rule this
-// implements.
+// user's board actually contained). See
+// docs/architecture/storage-and-revisions.md's "Replay purity" section for
+// the general rule this implements.
 //
 // Regions mirrors zonefill.FilledRegion's own outer-ring-plus-holes shape
 // directly, NOT the flattened single-ring keyhole-stitched shape the real
@@ -84,11 +85,11 @@ type ZonePoint struct {
 //
 // This does make CREATE_ZONE's stored row bigger -- a real, already-
 // anticipated tradeoff, not a new one this fix introduces:
-// tmp/reviews/storage_design_proposal.md §3.2 already argues that a
-// checkpoint-promotion trigger must count command log BYTES, not command
-// COUNT, specifically because rows like this one exist. That document's
-// own promotion-trigger design is out of scope here (blocked on a separate
-// open product decision) and nothing here implements it.
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning" section covers exactly this --
+// checkpoint promotion is triggered by accumulated command log BYTES
+// (CHECKPOINT_PROMOTION_BYTES), not command COUNT, specifically because
+// rows like this one exist.
 type StoredZoneFill struct {
 	Version string               `json:"version"`
 	Regions []StoredFilledRegion `json:"regions"`
@@ -189,7 +190,7 @@ func ringsFromStoredHoles(holes [][]ZonePoint) []zonefill.Ring {
 }
 
 // CreateZone creates a new copper pour under identity (the server-assigned
-// UUID, architecture Δ1), computing a real fill via internal/zonefill
+// UUID), computing a real fill via internal/zonefill
 // against this board's own same-layer vias and segments (see
 // CreateZoneParams's doc comment for this cut's disclosed scope).
 //
@@ -259,7 +260,7 @@ func (s *Session) CreateZoneWithFillResult(identity string, p CreateZoneParams) 
 // build's, so replay reproduces the ORIGINAL saved geometry byte-for-byte
 // instead of silently recomputing different geometry with today's
 // algorithm. See StoredZoneFill's doc comment and
-// docs/architecture/phase_02.md's "Replay purity" subsection.
+// docs/architecture/storage-and-revisions.md's "Replay purity" section.
 func (s *Session) createZoneWithGeometry(identity string, p CreateZoneParams, result zonefill.Result) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

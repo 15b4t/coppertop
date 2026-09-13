@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestT1ByteExactRoundTrip is the blocking corpus round-trip test (§6.4
-// T-1): parse -> serialize must be byte-identical to the input for every
+// TestT1ByteExactRoundTrip is the blocking corpus round-trip test (T-1,
+// docs/plan/phase_01.md §10.2): parse -> serialize must be byte-identical to the input for every
 // real file in the benchmark corpus. It runs against whatever
 // backend/testdata/boards/*.kicad_pcb files exist -- see that directory's
 // README.md/SOURCES.md for which tiers are currently sourced.

@@ -1,18 +1,23 @@
-// Update-PCB-from-schematic (Phase 3 slice 5, architecture/phase_03.md
-// Δ4). Single-sheet-only scope (tmp/phase-3/ROADMAP.md decision #3): a
+// Update-PCB-from-schematic (Phase 3 slice 5, see
+// docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+// forward-instantiation only"). Single-sheet-only scope (never formally
+// decided as a recorded product decision -- see docs/plan/phase_03.md's
+// OQ-2): a
 // netlist component is matched against an existing board footprint by
-// Reference alone -- Δ4's own real, disclosed open question (a symbol
+// Reference alone -- a real, disclosed open question (a symbol
 // placed twice via a shared sheet needs a sheet-instance-UUID path to
 // disambiguate) does not arise with exactly one sheet, where a reference
 // designator is already the platform's only meaningful identity a netlist
 // and a board can agree on.
 //
-// This first cut implements forward instantiation only (Δ4's own "first"
-// step): a netlist component missing from the board becomes a new
+// This first cut implements forward instantiation only (see
+// docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+// forward-instantiation only" -- this is documented there as the single
+// biggest real gap in the whole editor): a netlist component missing from the board becomes a new
 // CREATE_FOOTPRINT, placed in a simple staging grid (the netlist carries
 // no placement hint at all -- real KiCad's own "Update PCB from Schematic"
 // also drops new parts in an arbitrary cluster for the user to spread out
-// manually). Net-reassignment on already-placed pads (Δ4's "additive
+// manually). Net-reassignment on already-placed pads (an "additive
 // re-sync" second step) is NOT implemented -- a disclosed, narrower scope,
 // tracked in tmp/phase-3/TODO.md's backlog. A board footprint whose
 // reference no longer appears in the netlist is reported, never silently
@@ -234,8 +239,8 @@ type syncApplyResponse struct {
 // handleSyncApply re-computes the SAME diff handleSyncPreview would (never
 // trusting a client-supplied snapshot -- avoids acting on stale data), then
 // creates one real, undoable, logged CREATE_FOOTPRINT per "to add"
-// component via the board's own live session -- architecture Δ4's own
-// "sync is not a special, unaudited code path that bypasses the command
+// component via the board's own live session -- "sync is not a special,
+// unaudited code path that bypasses the command
 // log" requirement (ws.SessionRouter.LogSyncedMutation's own doc comment).
 func handleSyncApply(sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, schRegistry *SchematicRegistry, authSvc *auth.Service, limits *Limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

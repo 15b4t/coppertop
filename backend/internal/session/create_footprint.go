@@ -30,7 +30,7 @@ func loadedFootprintLibrary() (*footprintlib.Library, error) {
 }
 
 // CreateFootprintParams is the client-facing (and replay-facing) shape for
-// CREATE_FOOTPRINT (architecture Δ1, R-PCB-1). FootprintID is
+// CREATE_FOOTPRINT (see docs/architecture/session-and-protocol.md, R-PCB-1). FootprintID is
 // footprintlib's own stable "Library:Name" identity (R-LIB-1..4).
 type CreateFootprintParams struct {
 	FootprintID string  `json:"footprint_id"`
@@ -57,7 +57,7 @@ type CreateFootprintParams struct {
 
 // CreateFootprint places a hosted-library footprint on the board under
 // identity (the server-assigned UUID for the footprint's own top-level
-// node, architecture Δ1) -- the live caller generates a fresh one via
+// node) -- the live caller generates a fresh one via
 // kicad.NewUUID(); replay instead passes the identity already recorded in
 // session_commands, exactly the same discipline CreateSegment/CreateVia
 // already follow (structural.go).
@@ -68,8 +68,9 @@ type CreateFootprintParams struct {
 // footprintlib.Instantiate deliberately assigns none of these itself (see
 // that function's doc comment). Reusing the library file's own stored
 // sub-element identities across every placement of the same footprint
-// would silently collide UUID-is-identity's core guarantee (architecture
-// §5.3) the first time two instances of the same footprint landed on one
+// would silently collide UUID-is-identity's core guarantee
+// (docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label") the first time two instances of the same footprint landed on one
 // board -- deriving from identity (unique per placement) avoids that the
 // same way a fresh random UUID would, while also making replay
 // reproduce the exact same sub-element UUIDs the original live call did

@@ -30,7 +30,9 @@ type token struct {
 	start, end         uint32
 }
 
-// maxTokens bounds adversarial input per §7.1.
+// maxTokens bounds adversarial input, per
+// docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
+// hardening".
 const maxTokens = 50_000_000
 
 // lexer tokenizes KiCad S-expression source. Quoted atoms are scanned only

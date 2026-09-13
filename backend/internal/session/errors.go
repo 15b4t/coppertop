@@ -19,7 +19,7 @@ var (
 	// ErrUnsupportedLayer maps to NACK{reason: "invalid_params"}: this
 	// platform's first CREATE_FOOTPRINT cut only places on F.Cu -- back-side
 	// placement needs the same mirror transform Phase 1's FLIP_COMPONENT
-	// already implements (architecture §5.5), deliberately not duplicated
+	// already implements, deliberately not duplicated
 	// here for a not-yet-existing object; a follow-up can apply kicad.Flip
 	// to a freshly created front-side footprint instead of guessing a
 	// from-scratch back-side layout.

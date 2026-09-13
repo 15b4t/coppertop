@@ -1,9 +1,13 @@
 // Package batch is the single boundary all kicad-cli invocation lives
-// behind (R-ADP-3, docs/plan/phase_02.md §5.2; architecture Δ3). It never
+// behind (R-ADP-3; see
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox: two
+// KiCad builds, not one"). It never
 // touches a canonical stored file (R-DAT-6): every invocation runs against
 // an ephemeral scratch copy, wiped unconditionally when the job finishes.
 //
-// Version-capability model (docs/plan/phase_02.md OQ-15): the only KiCad
+// Version-capability model (see
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox: two
+// KiCad builds, not one"): the only KiCad
 // available in this dev environment, 7.0.11, has no drc/erc subcommand at
 // all and refuses to open KiCad-9-format files outright (confirmed, not
 // assumed -- see this package's own tests). Rather than hardcode one
@@ -223,7 +227,7 @@ func (s *Sandbox) selectBuild(op Operation, fileFormatVersion int) (KiCadBuild, 
 // canonical stored path, R-DAT-6), invoking kicad-cli with a wall-clock
 // timeout that kills the *entire process group* on expiry (not just the
 // direct child -- exec.CommandContext's default signal only reaches that
-// one process, architecture Δ3), and wiping the scratch directory
+// one process), and wiping the scratch directory
 // unconditionally before returning.
 func (s *Sandbox) Run(ctx context.Context, req Request) (Result, error) {
 	build, err := s.selectBuild(req.Operation, req.FileFormatVersion)

@@ -27,7 +27,8 @@ func TestNewDeterministicUUID_SameInputsSameOutput(t *testing.T) {
 }
 
 // TestNewDeterministicUUID_DifferentInputsDifferentOutput guards the other
-// half of UUID-is-identity (architecture §5.3): two placements of the same
+// half of UUID-is-identity (docs/architecture/session-and-protocol.md's "The
+// object model: UUID is identity, `ref` is a label"): two placements of the same
 // footprint must not share a sub-element identity (different parent), and
 // neither may two sub-elements within the same footprint (different
 // index) -- both already covered at the session level

@@ -2,8 +2,9 @@ package ws
 
 import "encoding/json"
 
-// SchAction is the closed set of Phase 3 schematic mutation commands
-// (architecture Δ5) -- the schematic-side counterpart of Action. A
+// SchAction is the closed set of Phase 3 schematic mutation commands (see
+// docs/architecture/schematic-editor.md's "The real action set") -- the
+// schematic-side counterpart of Action. A
 // separate string type (not a reuse of Action) so the two protocols can
 // never be dispatched against the wrong router by a type-level accident,
 // even though some string values below coincide with Action's own

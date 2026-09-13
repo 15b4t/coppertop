@@ -11,7 +11,8 @@ import (
 )
 
 // TestT6RecoveryReplayRestoresDocVersion is the blocking recovery test
-// (§6.4 T-6, §5.6): simulate a crash mid-session by discarding the live
+// (T-6, docs/plan/phase_01.md §10.2; see also
+// docs/architecture/storage-and-revisions.md's "Replay purity"): simulate a crash mid-session by discarding the live
 // in-memory Session and rebuilding a new one from the same immutable
 // source, then replaying the real session_commands log from Postgres. The
 // recovered doc_version and AST must exactly match what the live session
@@ -47,7 +48,9 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 
 	// "Live" session: apply commands, appending each to the real log
-	// before advancing -- mirroring the fixed order (§5.5): patch, then
+	// before advancing -- mirroring the fixed order
+	// (docs/architecture/session-and-protocol.md's "Mutation order is
+	// fixed, and the order matters"): patch, then
 	// append to session_commands, then (in production) ACK.
 	liveDoc, err := kicad.Parse(ctx, src)
 	if err != nil {

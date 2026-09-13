@@ -11,7 +11,8 @@ import (
 
 // SHA256Hex is the hex-digest convention already used by SaveResult's own
 // SHA256Hex field, exported here so reconstruction call sites (verifying a
-// replayed result against a recorded revision's sha256, architecture Δ2)
+// replayed result against a recorded revision's sha256 -- see
+// docs/architecture/storage-and-revisions.md)
 // don't each reimplement it.
 func SHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -19,7 +20,8 @@ func SHA256Hex(data []byte) string {
 }
 
 // Reconstruct rebuilds the exact serialized bytes of a project as of a past
-// doc_version (architecture Δ2's event-sourced revision reconstruction):
+// doc_version (see docs/architecture/storage-and-revisions.md's
+// event-sourced revision reconstruction):
 // parse source, seed the session's DocVersion at baseDocVersion, replay
 // entries (the caller is responsible for having already filtered/ordered
 // these to start strictly after baseDocVersion and end at the target

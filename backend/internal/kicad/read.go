@@ -21,7 +21,7 @@ func parseFloatArg(list Node, argIndex int, context string) (float64, error) {
 // (net N|"NAME") (uuid|tstamp ID)) node's current field values -- the
 // read-side counterpart to NewSegment, used to report a re-inserted
 // segment's state the same way its original CREATE_TRACE request would
-// have (architecture Δ1: undo-of-delete/redo-of-create must report as if
+// have (see docs/architecture/session-and-protocol.md: undo-of-delete/redo-of-create must report as if
 // freshly created). nt resolves the net field to this session's stable
 // numeric code (see NetTable) whether the document uses KiCad's pre-v10
 // numeric convention or v10's name-only one; pass nil when the caller

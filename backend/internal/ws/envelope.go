@@ -14,7 +14,8 @@ const (
 	ActionRedo            Action = "REDO"
 
 	// ActionCreateTrace/ActionCreateVia/ActionDeleteObject are Phase 2's
-	// object lifecycle protocol (architecture Δ1): CREATE_TRACE/CREATE_VIA
+	// object lifecycle protocol (see docs/architecture/session-and-protocol.md):
+	// CREATE_TRACE/CREATE_VIA
 	// carry no target_uuid on the request (the server assigns one and
 	// reports it back in ACK's target_uuid); DELETE_OBJECT targets any
 	// indexed object type by UUID, generically, like MOVE/ROTATE/FLIP but

@@ -183,7 +183,8 @@ func TestArchiveThenUnarchive(t *testing.T) {
 // TestDeleteProjectReleasesQuotaAndBlobs confirms delete isn't just a DB
 // row removal: the account's storage/project-count quota usage returns to
 // zero, and the underlying blob is actually garbage collected (not just
-// leaked forever), which architecture Δ2's ref-counting exists to guarantee.
+// leaked forever), which the content-addressed store's ref-counting (see
+// docs/architecture/storage-and-revisions.md) exists to guarantee.
 func TestDeleteProjectReleasesQuotaAndBlobs(t *testing.T) {
 	srv, authSvc, pool := newTestServerWithPool(t)
 	token := signupAndLogin(t, authSvc)

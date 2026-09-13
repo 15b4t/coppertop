@@ -18,7 +18,8 @@ import (
 var currentFillAlgorithmVersion = zonefill.FillAlgorithmVersion
 
 // ReplayEntry is one logged command, enough to reapply it deterministically
-// (§5.6). It mirrors store.LoggedCommand but session doesn't import store
+// (see docs/architecture/storage-and-revisions.md's "Replay purity"). It
+// mirrors store.LoggedCommand but session doesn't import store
 // (same domain/infra split as with ws -- see package doc comment), so
 // callers convert.
 type ReplayEntry struct {
@@ -31,7 +32,8 @@ type ReplayEntry struct {
 // doc_version and AST state a live session would have reached applying the
 // same commands one at a time. Recovery is: re-parse the immutable source
 // (or latest saved revision) into a fresh Session, then Replay the
-// session_commands log to reach the recorded doc_version (§5.6).
+// session_commands log to reach the recorded doc_version (see
+// docs/architecture/storage-and-revisions.md's "Replay purity").
 func Replay(s *Session, entries []ReplayEntry) error {
 	for _, e := range entries {
 		if err := replayOne(s, e); err != nil {
@@ -59,7 +61,7 @@ func replayOne(s *Session, e ReplayEntry) error {
 		return s.Apply(e.TargetUUID, FlipCommand{})
 	case ActionCreateTrace:
 		// e.TargetUUID is the server-assigned identity already recorded at
-		// the time this was first applied (architecture Δ1) -- replay
+		// the time this was first applied -- replay
 		// reuses it rather than generating a fresh one, so the
 		// reconstructed tree is byte-identical to the original.
 		var p CreateSegmentParams
@@ -101,8 +103,8 @@ func replayOne(s *Session, e ReplayEntry) error {
 		// replay time (deterministic, because replay always reaches the
 		// same intermediate board states in the same order for this
 		// project's strictly linear session_commands log) -- see
-		// docs/architecture/phase_02.md's "Replay purity" subsection for
-		// why version-gating, not "replay is always linear", is the actual
+		// docs/architecture/storage-and-revisions.md's "Replay purity"
+		// section for why version-gating, not "replay is always linear", is the actual
 		// safety argument. A row logged before this fix existed carries no
 		// "zone_fill" field at all; that's treated the same as a version
 		// match (recompute), since there is no stored geometry to fall

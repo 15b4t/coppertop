@@ -171,8 +171,8 @@ func TestCreateViaAndDeleteRoundTrip(t *testing.T) {
 	}
 }
 
-// TestMoveComponentRejectsViaTarget confirms Apply's footprint-type guard
-// (architecture Δ1): a via has its own (at ...) node too, so without this
+// TestMoveComponentRejectsViaTarget confirms Apply's footprint-type guard:
+// a via has its own (at ...) node too, so without this
 // check MOVE_COMPONENT against a via's UUID would silently succeed at the
 // wrong semantic.
 func TestMoveComponentRejectsViaTarget(t *testing.T) {

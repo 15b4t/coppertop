@@ -1,6 +1,8 @@
 package main
 
-// ISS-03 retained-checkpoint tests (storage_design_proposal.md §3.1-§3.4):
+// ISS-03 retained-checkpoint tests (see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning"):
 // promotion, thinning, pruning, and the reconstructRevision base-switch, all
 // against a real Postgres and real object store -- no mocks, matching this
 // project's own established testing culture (CLAUDE.md "Definition of
@@ -60,7 +62,8 @@ func TestPromotionFiresOnByteThreshold(t *testing.T) {
 func TestPromotionFiresOnEngineVersionChange(t *testing.T) {
 	// A huge byte threshold that a single small save can never cross, so the
 	// only thing that can force promotion here is the engine-version-change
-	// trigger (§3.6).
+	// trigger (see docs/architecture/storage-and-revisions.md's "Replay
+	// purity").
 	srv, authSvc, pool, _ := newTestServerWithRetentionConfig(t, RetentionConfig{PromotionBytes: 1 << 30, RetentionDepth: 10})
 	token := signupAndLogin(t, authSvc)
 	upload := uploadTestProject(t, srv, token).ID
@@ -322,7 +325,8 @@ func TestPruningNeverFiresWithoutRetainedFloor(t *testing.T) {
 // TestVerifyBeforeDeleteBlocksPruningOnCorruptFloor deliberately corrupts
 // the oldest retained checkpoint's stored blob content (in this test's own
 // scratch object store, not touching real infra) and confirms the guardrail
-// (storage_design_proposal.md §3.4 guardrail 2) refuses to prune
+// (see docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning", guardrail 2) refuses to prune
 // session_commands that save, observable as the row count staying exactly
 // unchanged.
 func TestVerifyBeforeDeleteBlocksPruningOnCorruptFloor(t *testing.T) {

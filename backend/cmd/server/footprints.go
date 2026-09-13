@@ -1,6 +1,7 @@
 // Read-only access to the hosted footprint library (R-LIB-1/2/4,
 // internal/footprintlib) for the frontend's footprint-placement tool
-// (CREATE_FOOTPRINT, architecture Δ1). Not project-scoped: the library is
+// (CREATE_FOOTPRINT, see docs/architecture/session-and-protocol.md's "The
+// object lifecycle protocol"). Not project-scoped: the library is
 // shared, static, seeded data, not a project's own state -- any
 // authenticated account can browse/search it, matching how the library
 // itself has no per-account ownership concept.

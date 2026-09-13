@@ -115,12 +115,14 @@ type uploadSchematicResponse struct {
 // handleUploadSchematic parses and stores a project's .kicad_sch, mirroring
 // handleUpload's guards (size cap via kicad.MaxSourceBytes, parse timeout,
 // version allowlist affects only write_access, never rejects ingest
-// outright per §7.2's rule extended to schematics) but saveProjectPro's
+// outright per docs/architecture/kicad-format-and-parsing.md's version-support
+// rule extended to schematics) but saveProjectPro's
 // reserve->put->update->release-old sequence (this is an existing
 // project's second file, not a new project, so there is no project-slot
 // reservation here). A schematic that cannot be serialized back
 // byte-for-byte is rejected outright -- T-1's discipline
-// (architecture/phase_03.md Δ1), extended to .kicad_sch, is a precondition
+// (docs/architecture/kicad-format-and-parsing.md's "The core guarantee:
+// byte-exact round-trip"), extended to .kicad_sch, is a precondition
 // for ever storing one, not just a later test.
 //
 // schRegistry.evict is called on success (Phase 3 slice 2): a re-upload

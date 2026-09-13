@@ -36,8 +36,10 @@ func NewCommandLog(pool *pgxpool.Pool) *CommandLog {
 // "" for actions with no single target (UNDO/REDO); params must be non-nil
 // (session_commands.params_json is NOT NULL) -- pass json.RawMessage("{}")
 // when a command carries no parameters. docVersion is the Session's
-// DocVersion *after* applying this command (the fixed order, §5.5, is
-// patch -> doc_version++ -> append) -- recorded explicitly (architecture Δ2)
+// DocVersion *after* applying this command (the fixed order --see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed,
+// and the order matters" -- is
+// patch -> doc_version++ -> append) -- recorded explicitly
 // so "reconstruct state as of doc_version D" is a precise query.
 //
 // Before command_id existed, this doc comment explained doc_version's
@@ -94,7 +96,7 @@ func (c *CommandLog) Fetch(ctx context.Context, projectID string) ([]LoggedComma
 // FetchUpTo returns every logged command for projectID with doc_version <=
 // targetDocVersion, ordered by command_id (the row's real identity, ISS-01)
 // -- the precise subset needed to reconstruct the file exactly as it was at
-// that revision (architecture Δ2), as opposed to Fetch's "everything, for a
+// that revision, as opposed to Fetch's "everything, for a
 // fresh session catching up to the current state" use case. doc_version
 // stays the filter (each applied command bumps it by exactly 1, so
 // "doc_version <= D" is still the correct "as of revision D" predicate);

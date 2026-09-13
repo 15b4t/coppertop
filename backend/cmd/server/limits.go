@@ -10,8 +10,9 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/store"
 )
 
-// Placeholder per-account rate-limit budgets (docs/architecture/phase_02.md
-// Δ5, R-ACC-8): batch-tooling deliberately tightest of the three since a
+// Placeholder per-account rate-limit budgets (see
+// docs/architecture/manufacturing-and-batch-tooling.md's "Rate limiting",
+// R-ACC-8): batch-tooling deliberately tightest of the three since a
 // kicad-cli invocation is orders of magnitude more expensive than an upload
 // or save. These numbers are not a product decision, the same way
 // migrations/0002_accounts.sql's default storage_quota_bytes isn't --

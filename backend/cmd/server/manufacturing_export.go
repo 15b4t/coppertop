@@ -54,7 +54,7 @@ func zipFiles(files map[string][]byte) ([]byte, error) {
 // well before either had an HTTP endpoint -- this wires that already-tested
 // mechanism, the same "follow the identical shape" deferral
 // handleExportSVG's own doc comment named for exactly this (Phase 5's
-// R-MFG-1, MVP v2 §4.1's Phase A checklist).
+// R-MFG-1).
 func runDirectoryExport(
 	w http.ResponseWriter, r *http.Request,
 	sandbox *batch.Sandbox, pool *pgxpool.Pool, reg *ProjectRegistry, authSvc *auth.Service, limits *Limits,

@@ -94,9 +94,10 @@ func (c editFieldsCommand) Apply(node kicad.Node) (Command, error) {
 		// ("Failed to load schematic", exit 3) -- this project's own
 		// round-trip tests never caught it because they only check
 		// byte-exactness, not real KiCad's own cross-field consistency
-		// rules. Single-sheet-only scope (tmp/phase-3/ROADMAP.md decision
-		// #3) means there is exactly one (project (path ...)) to update,
-		// not architecture Δ4's still-open multi-sheet-path question.
+		// rules. Single-sheet-only scope (never formally decided as a recorded
+		// product decision -- see docs/plan/phase_03.md's OQ-2) means
+		// there is exactly one (project (path ...)) to update,
+		// not the still-open multi-sheet-path question.
 		var instPrev string
 		var instChanged bool
 		if c.p.Reference != nil {

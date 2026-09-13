@@ -2,7 +2,8 @@
 // Session type, undo/redo stacks, and object-lifecycle mutations
 // (CREATE_SYMBOL/CREATE_WIRE/CREATE_JUNCTION/CREATE_LABEL/CREATE_NO_CONNECT/
 // DELETE_OBJECT/EDIT_OBJECT/MOVE_SYMBOL/ROTATE_SYMBOL/MIRROR_SYMBOL/UNDO/
-// REDO -- architecture Δ5) for a project's .kicad_sch document.
+// REDO -- see docs/architecture/schematic-editor.md's "The real action
+// set") for a project's .kicad_sch document.
 //
 // This mirrors internal/session's own structure and conventions closely
 // (same fixed mutation order, same "Apply returns its own inverse" Command

@@ -121,7 +121,8 @@ func (d *Document) identityChild(style IdentityStyle, identity string) Node {
 // identityChild for callers outside this package (e.g.
 // internal/session's CREATE_FOOTPRINT, which needs to assign fresh
 // identity both to a placed footprint's own top-level node and to every
-// sub-element identity node inside it, architecture Δ1).
+// sub-element identity node inside it -- see
+// docs/architecture/session-and-protocol.md).
 func (d *Document) NewIdentityNode(style IdentityStyle, identity string) Node {
 	return d.identityChild(style, identity)
 }
@@ -361,10 +362,10 @@ func (d *Document) identityChildField(leading string, style IdentityStyle, ident
 // (width W) (layer L) (net N) (tstamp ID))" (medium.kicad_pcb); 8.0+, one
 // field per line (bitaxeGamma.kicad_pcb) -- shape comes from
 // DetectNodeShape, detected from the document's own real content, not
-// assumed (architecture Δ1: R-DAT-3 only requires this platform's own
+// assumed (R-DAT-3 only requires this platform's own
 // consecutive-revision diffs stay minimal, which either shape satisfies
 // equally, since neither touches any other node).
-// identity is the server-assigned UUID (Δ1); style comes from
+// identity is the server-assigned UUID; style comes from
 // DetectIdentityStyle.
 // netName/namedNets select which (net ...) shape to write -- see netField.
 func (d *Document) NewSegment(startX, startY, endX, endY, width float64, layer string, net int, netName string, namedNets bool, identity string, style IdentityStyle, shape NodeShape) Node {
@@ -437,9 +438,8 @@ func QuoteString(s string) string {
 // Multiline bit, which is where the two conventions actually diverge.
 // Board outline editing (Edge.Cuts) uses this same constructor -- an
 // outline segment is just a gr_line on that layer, the same real file-
-// format fact this project's own architecture doc already establishes for
-// the read path (architecture §6.3). Curved outlines (gr_arc) are a
-// disclosed, not-yet-built gap here.
+// format fact this project's own read path already relies on. Curved
+// outlines (gr_arc) are a disclosed, not-yet-built gap here.
 func (d *Document) NewGraphic(startX, startY, endX, endY, width float64, layer, identity string, style IdentityStyle, shape NodeShape) Node {
 	fieldLead := shape.fieldLeading(2)
 	innerLead := shape.fieldLeading(3)

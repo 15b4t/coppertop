@@ -1,6 +1,7 @@
 // Read-only access to the hosted schematic symbol library (R-LIB-5/6/9,
 // internal/symbollib) for the frontend's symbol-placement tool
-// (CREATE_SYMBOL, architecture Δ5). Not project-scoped, same rationale as
+// (CREATE_SYMBOL, see docs/architecture/schematic-editor.md's "The real
+// action set"). Not project-scoped, same rationale as
 // footprints.go's own handler one phase earlier: shared, static, seeded
 // data, not per-account state.
 package main

@@ -121,8 +121,10 @@ func randomSuffix(t *testing.T) string {
 // testBoard returns a syntactically-identical-but-content-unique
 // .kicad_pcb string on every call (a random nonce in an unrecognized
 // trailing node, harmless to the lossless parser -- "unrecognized nodes are
-// preserved verbatim", architecture §5.2). This matters now that uploads
-// are content-addressed (architecture Δ2): two tests uploading byte-
+// preserved verbatim", see docs/architecture/kicad-format-and-parsing.md).
+// This matters now that uploads
+// are content-addressed (see docs/architecture/storage-and-revisions.md):
+// two tests uploading byte-
 // identical content would dedupe against each other's blob_refs rows in
 // this package's shared, persistent dev Postgres even though each test's
 // object storage is its own fresh t.TempDir() -- a real mismatch between a
@@ -487,7 +489,7 @@ func TestUploadThenConnectAndMutateOverWS(t *testing.T) {
 		t.Fatalf("first frame = %v, want LEASE/write_access=true", lease)
 	}
 
-	// Drain BOARD_LOAD_META + binary buffers + BOARD_LOAD_END (§6.1).
+	// Drain BOARD_LOAD_META + binary buffers + BOARD_LOAD_END.
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		kind, m, err := conn.ReadMessage()
@@ -601,9 +603,10 @@ func moveAndAwaitAck(t *testing.T, conn *websocket.Conn, seq int, docVersion int
 	}
 }
 
-// TestSecondSaveSupersedesCheckpointAndRemainsDownloadable is architecture
-// Δ2's core mechanism end to end, updated for ISS-03's retained-checkpoint
-// behavior (storage_design_proposal.md §3.1): a project's very FIRST save
+// TestSecondSaveSupersedesCheckpointAndRemainsDownloadable is
+// docs/architecture/storage-and-revisions.md's core mechanism end to end,
+// updated for ISS-03's retained-checkpoint
+// behavior (see "Retained checkpoints, promotion, thinning, pruning"): a project's very FIRST save
 // always becomes a retained checkpoint (the bootstrap rule,
 // store.ShouldPromote's !hasRetainedFloor case) -- so it is exempt from
 // demotion and a second save no longer supersedes it the way the pre-ISS-03

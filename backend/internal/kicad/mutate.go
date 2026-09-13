@@ -30,7 +30,8 @@ func FormatNumber(f float64) string { return formatNumber(f) }
 // SetSingleValue sets the one-value child list named head (e.g. (width W),
 // (size S), (drill D)) on node to f, formatted KiCad's own way, returning
 // the previous raw text so an inverse can restore it exactly rather than
-// through a reformatted float (architecture Δ1's EDIT_OBJECT, mirroring
+// through a reformatted float (see
+// docs/architecture/session-and-protocol.md's EDIT_OBJECT, mirroring
 // SetPosition's discipline for footprints).
 func SetSingleValue(node Node, head string, f float64) (prevRaw string, err error) {
 	child := node.Child(head)

@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// FuzzParse is the blocking fuzz test (§6.4 T-9, §7.1): adversarial input
-// must not panic, OOM, or stack-overflow. The size/depth/token guards in
-// parser.go and lexer.go are exactly what this is meant to exercise.
+// FuzzParse is the blocking fuzz test (T-9, docs/plan/phase_01.md §10.2):
+// adversarial input must not panic, OOM, or stack-overflow. The size/depth/
+// token guards in parser.go and lexer.go (see
+// docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
+// hardening") are exactly what this is meant to exercise.
 func FuzzParse(f *testing.F) {
 	seeds := []string{
 		"(kicad_pcb)",

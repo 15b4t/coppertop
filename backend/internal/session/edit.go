@@ -8,9 +8,9 @@ import (
 )
 
 // EditObjectParams is the client-facing (and replay-facing) shape for
-// EDIT_OBJECT (architecture Δ1). Exactly one subset of fields applies
+// EDIT_OBJECT (see docs/architecture/session-and-protocol.md). Exactly one subset of fields applies
 // depending on the target's actual node type -- kept generic ("stays
-// type-agnostic... doesn't need per-type parameter shapes", per Δ1's own
+// type-agnostic... doesn't need per-type parameter shapes", per its own
 // framing) by having one struct cover every currently-editable type rather
 // than a discriminated union. Text is a *string (not a float) since
 // gr_text's content isn't a number -- see editFieldsCommand.Apply's

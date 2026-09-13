@@ -534,7 +534,8 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 // or Session.Undo/Redo, and logging "MOVE_COMPONENT" instead of "UNDO"
 // would silently corrupt the undo/redo stacks on recovery replay (T-6).
 //
-// CREATE_TRACE/CREATE_VIA are a third shape (architecture Δ1): the request
+// CREATE_TRACE/CREATE_VIA are a third shape (see
+// docs/architecture/session-and-protocol.md): the request
 // carries no target_uuid (the client doesn't know it yet), so a fresh one
 // is server-assigned here and reported back two ways -- in resolved's
 // TargetUUID (ACK/PATCH, so clients learn it) and in logTargetUUID (the

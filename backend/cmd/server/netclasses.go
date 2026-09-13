@@ -1,6 +1,7 @@
-// Net-class / design-rules "model" editing (docs/plan/phase_02.md §4.2,
-// the first real use of a project's associated .kicad_pro -- architecture
-// Δ2's multi-file project-directory model, narrowly scoped here to what
+// Net-class / design-rules "model" editing (docs/plan/phase_02.md §2.1,
+// the first real use of a project's associated .kicad_pro -- see
+// docs/architecture/storage-and-revisions.md's multi-file project-directory
+// model, narrowly scoped here to what
 // unblocks this one feature; see migrations/0005_project_kicad_pro.sql for
 // the disclosed scope this leaves out). Deliberately NOT part of the
 // session/WS object-lifecycle protocol or its undo/redo stack: a

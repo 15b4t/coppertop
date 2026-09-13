@@ -7,11 +7,12 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
 
-// structuralOp is the inverse of a node insertion or removal (architecture
-// Δ1's object lifecycle protocol). Unlike the session_commands log (which
+// structuralOp is the inverse of a node insertion or removal (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol"). Unlike the session_commands log (which
 // reconstructs equivalent state by replaying the original CREATE_*/
-// DELETE_OBJECT commands again with their originally-assigned identity,
-// §5.6), this holds a live kicad.Node pointer -- valid only within this
+// DELETE_OBJECT commands again with their originally-assigned identity --
+// see docs/architecture/storage-and-revisions.md's "Replay purity"), this holds a live kicad.Node pointer -- valid only within this
 // process's lifetime, never serialized -- because the live undo/redo stack
 // never needs to survive a restart; replay rebuilds it fresh by
 // re-executing history from source.
@@ -25,7 +26,7 @@ type structuralOp struct {
 }
 
 // NewUUID returns a fresh server-assigned identity for a CREATE_* action
-// (architecture Δ1). Thin wrapper so callers (internal/ws) don't need to
+// (see docs/architecture/session-and-protocol.md). Thin wrapper so callers (internal/ws) don't need to
 // import internal/kicad directly, matching this package's existing
 // boundary (ws only ever talks to session, never kicad, elsewhere too).
 func NewUUID() string { return kicad.NewUUID() }
@@ -43,7 +44,7 @@ type CreateSegmentParams struct {
 }
 
 // CreateSegment creates a new copper trace segment under identity (the
-// server-assigned UUID, architecture Δ1): the live caller generates a fresh
+// server-assigned UUID): the live caller generates a fresh
 // one via kicad.NewUUID(); replay instead passes the identity already
 // recorded in session_commands (target_uuid), so the reconstructed tree is
 // byte-identical to the original rather than inventing a new one.
@@ -165,9 +166,11 @@ func (s *Session) CreateText(identity string, p CreateTextParams) error {
 }
 
 // DeleteObject removes the node identified by targetUUID -- any of
-// footprint, segment, or via (architecture Δ1's generic delete; more types
+// footprint, segment, or via (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol" for the generic delete; more types
 // join as CREATE_ZONE/CREATE_TEXT/CREATE_GRAPHIC land). Locked footprints
-// are refused, matching Phase 1's existing rule (architecture §5.5);
+// are refused, matching Phase 1's existing rule;
 // segment/via locking is not yet a verified file-format fact, so it isn't
 // checked for those types.
 func (s *Session) DeleteObject(targetUUID string) error {
@@ -201,7 +204,9 @@ func (s *Session) DeleteObject(targetUUID string) error {
 // when the outcome is "a node is now gone" (undo of a create, or redo of a
 // delete) -- deliberately based on what actually happened, not on the
 // original command's name, the same way restorePositionCommand still
-// reports ActionMoveComponent for an undo (§6.5's existing convention).
+// reports ActionMoveComponent for an undo (an existing convention -- see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol").
 // Must be called with s.mu held.
 func (s *Session) applyStructuralLocked(entry undoEntry) (reverse undoEntry, action, targetUUID string, params json.RawMessage, err error) {
 	st := entry.structural

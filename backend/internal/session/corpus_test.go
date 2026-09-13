@@ -14,7 +14,7 @@ import (
 // TestT2MutationDiffScoping applies random moves/rotations to real corpus
 // boards and checks that serializing afterwards differs from the original
 // only on (at ...) lines -- the mutation must not touch anything else in
-// the file (§6.4 T-2).
+// the file (T-2, docs/plan/phase_01.md §10.2).
 func TestT2MutationDiffScoping(t *testing.T) {
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
@@ -40,8 +40,7 @@ func TestT2MutationDiffScoping(t *testing.T) {
 			}
 			s := New("t2", "t2", doc)
 
-			// s.Index now covers footprint/segment/via (architecture Δ1's
-			// BuildFullIndex), but MOVE/ROTATE only ever apply to a
+			// s.Index now covers footprint/segment/via (BuildFullIndex), but MOVE/ROTATE only ever apply to a
 			// footprint -- and locked footprints are legitimately
 			// unmutatable (Session.Apply rejects them, see
 			// TestApplyLockedFootprintRejected) -- both excluded from the
@@ -109,7 +108,9 @@ func assertOnlyAtLinesChanged(t *testing.T, want, got string) {
 
 // TestT5DuplicateRefFootprintsAllIndexed checks that footprints sharing the
 // same ref (or missing one) are still all indexed and addressable by UUID
-// (§5.3, T-5): ref is a display label, never a key.
+// (docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label"; T-5, docs/plan/phase_01.md §10.2): ref is a
+// display label, never a key.
 func TestT5DuplicateRefFootprintsAllIndexed(t *testing.T) {
 	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
   (footprint "R_0603" (uuid "11111111-1111-1111-1111-111111111111") (at 0 0))

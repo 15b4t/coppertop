@@ -12,7 +12,7 @@ import (
 // This file measures R-AI-3 step 1's actual real-world cost, per this
 // project's own practice of reporting real before/after numbers for any
 // structural change rather than just "tests pass" -- see
-// tmp/planning/track4_2_rematerialize_benchmark.md for the sibling
+// backend/internal/overlay/rematerialize_bench_test.go for the sibling
 // benchmark this compares against (BenchmarkTodayAppendTopLevel there is
 // the ~1.6-1.8microsecond, zero-dual-write baseline for a bare
 // kicad.AppendTopLevel).

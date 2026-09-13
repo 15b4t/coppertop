@@ -20,7 +20,9 @@ import (
 const (
 	// batchTimeout is one Sandbox-wide wall-clock limit covering every
 	// operation, including DRC: a real DRC run against the large corpus
-	// board has been measured (docs/architecture/phase_02.md Δ3, 2026-08-14)
+	// board has been measured (see
+	// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+	// two KiCad builds, not one", 2026-08-14)
 	// at ~42s, so 30s would have clipped it -- 90s is real, measured
 	// evidence plus margin, not a guessed number.
 	batchTimeout       = 90 * time.Second
@@ -31,8 +33,9 @@ const (
 // newBatchSandbox detects the real installed kicad-cli 7.0.11 (exports) and,
 // if Docker is available, the kicad/kicad:9.0 image (DRC/ERC -- 7.0.11 has
 // no such subcommand at all, and refuses to open a file whose format
-// version exceeds medium.kicad_pcb's, docs/plan/phase_02.md OQ-15,
-// resolved 2026-08-14). Both facts confirmed by hand, never guessed. Either
+// version exceeds medium.kicad_pcb's -- see
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox: two
+// KiCad builds, not one", resolved 2026-08-14). Both facts confirmed by hand, never guessed. Either
 // build being absent degrades gracefully: a deployment with only 7.0.11
 // still serves exports with DRC reporting unavailable, and vice versa --
 // selectBuild's own per-operation matching (internal/batch) already handles

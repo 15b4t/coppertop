@@ -2,7 +2,9 @@ package kicad
 
 import "strings"
 
-// Index maps a footprint's UUID (the wire identity, §5.3) to its node.
+// Index maps a footprint's UUID (the wire identity -- see
+// docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label") to its node.
 // Built once during ingest so mutation lookup is O(1); ref is never used as
 // a key, since reference designators are not unique (REF**, duplicates are
 // legal).
@@ -14,7 +16,8 @@ type Index map[string]Node
 // are not unique (REF**, duplicates are legal). Footprint-only: Phase 1's
 // MOVE/ROTATE/FLIP are only ever valid against a footprint, and existing
 // code (e.g. Flip's own corpus tests) assumes every entry in this index is
-// one. Phase 2's broader object lifecycle protocol (architecture Δ1), which
+// one. Phase 2's broader object lifecycle protocol (see
+// docs/architecture/session-and-protocol.md), which
 // needs to reach segment/via/etc. by UUID too, uses BuildFullIndex instead.
 func BuildIndex(root Node) Index {
 	idx := make(Index)
@@ -30,7 +33,7 @@ func BuildIndex(root Node) Index {
 }
 
 // fullyIndexedTopLevelKinds are the top-level node types Phase 2's object
-// lifecycle protocol (architecture Δ1) can target by UUID via
+// lifecycle protocol (see docs/architecture/session-and-protocol.md) can target by UUID via
 // BuildFullIndex. Confirmed against real corpus files that segment/via/
 // zone/gr_line/gr_text all carry the same identity-field convention as
 // footprint (backend/testdata/boards/SOURCES.md): (uuid "...") quoted on
@@ -51,7 +54,7 @@ var fullyIndexedTopLevelKinds = map[string]bool{
 }
 
 // BuildFullIndex is BuildIndex extended to every object type the object
-// lifecycle protocol (architecture Δ1) can create/delete/edit, not just
+// lifecycle protocol (see docs/architecture/session-and-protocol.md) can create/delete/edit, not just
 // footprints. Session uses this (not BuildIndex) for its own Index field,
 // since DELETE_OBJECT/EDIT_OBJECT must be able to target any of them, while
 // MOVE_COMPONENT/ROTATE_COMPONENT/FLIP_COMPONENT still separately verify
@@ -72,7 +75,8 @@ func BuildFullIndex(root Node) Index {
 }
 
 // schematicIndexedTopLevelKinds are the top-level node types Phase 3's
-// schematic object lifecycle protocol (architecture Δ5) can target by
+// schematic object lifecycle protocol (see
+// docs/architecture/schematic-editor.md's "The real action set") can target by
 // UUID: symbol/wire/junction/label/no_connect/text/sheet, verified against
 // real corpus files (backend/testdata/schematics/) to all carry the same
 // (uuid ...)/(tstamp ...) identity convention as the PCB side's indexed

@@ -5,7 +5,9 @@ import (
 	"fmt"
 )
 
-// MaxSourceBytes and MaxDepth are the ingest guards from §7.1.
+// MaxSourceBytes and MaxDepth are the ingest guards described in
+// docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
+// hardening".
 //
 // MaxSourceBytes was raised from 64MB to 128MB once the arena representation
 // (arena.go) made a board of that size affordable to hold: at the measured
@@ -16,7 +18,7 @@ import (
 // (jetson-agx-thor-baseboard 81MB, vme-wren 66MB); both parse and round-trip
 // byte-exact under the new cap, verified directly rather than assumed.
 //
-// The other §7.1 guards are what still bound adversarial input, and none of
+// The other guards above are what still bound adversarial input, and none of
 // them moved: maxTokens (50M) binds first on pathological input, since 128MB
 // of nothing but "(" would be 128M tokens. MaxDepth is deliberately NOT
 // scaled with this -- it is a stack-overflow guard against hostile input, not
@@ -54,7 +56,7 @@ const (
 	RootExport         = "export"           // kicad-cli `sch export netlist --format kicadsexpr` output
 )
 
-// ParseAs parses src into a lossless Document, enforcing the §7.1 guards:
+// ParseAs parses src into a lossless Document, enforcing the ingest guards:
 // max size, max nesting depth, max token count, and context cancellation.
 // The root list's head must equal wantRoot; pass "" to accept any head.
 // Callers wanting a 10s timeout should pass a context created with

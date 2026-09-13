@@ -24,7 +24,8 @@ func createViaEnvelope(seq, docVersion int) map[string]any {
 	}
 }
 
-// TestCreateTraceEndToEnd exercises architecture Δ1's core new mechanism
+// TestCreateTraceEndToEnd exercises the object lifecycle protocol's
+// (docs/architecture/session-and-protocol.md) core new mechanism
 // over a real WS connection: the request carries no target_uuid (the
 // client doesn't know it yet), the server assigns one and reports it back
 // in ACK, and an observer's PATCH carries that same UUID.
@@ -142,7 +143,7 @@ func createZoneEnvelope(seq, docVersion int) map[string]any {
 	}
 }
 
-// TestCreateZoneEndToEnd exercises CREATE_ZONE (architecture Δ1, OQ-3
+// TestCreateZoneEndToEnd exercises CREATE_ZONE (OQ-3
 // resolved) over a real WS connection, same shape as
 // TestCreateTraceEndToEnd.
 func TestCreateZoneEndToEnd(t *testing.T) {

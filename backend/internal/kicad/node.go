@@ -1,7 +1,8 @@
 // Package kicad implements the lossless S-expression tree for .kicad_pcb,
 // .kicad_sch and .kicad_mod files: lexer, parser, serializer, and the
-// version allowlist. See docs/architecture/phase_01.md §5.2 for the format
-// contract, and arena.go for the memory representation.
+// version allowlist. See docs/architecture/kicad-format-and-parsing.md's
+// "The core guarantee: byte-exact round-trip" for the format contract, and
+// arena.go for the memory representation.
 package kicad
 
 import "fmt"

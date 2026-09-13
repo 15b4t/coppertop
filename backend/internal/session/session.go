@@ -11,11 +11,12 @@ import (
 
 // undoEntry is one entry on the undo/redo stack. Exactly one of cmd or
 // structural is set: cmd is Phase 1's original atom-level edit against an
-// existing footprint (MOVE/ROTATE/FLIP) -- the spec's §5.1 pseudocode types
-// the stacks as []Command, but a Command alone can't identify which
+// existing footprint (MOVE/ROTATE/FLIP) -- the original spec's pseudocode
+// typed the stacks as []Command, but a Command alone can't identify which
 // footprint to apply itself to, so each entry also carries the target
 // UUID; structural is Phase 2's node insertion/removal (CREATE_TRACE/
-// CREATE_VIA/DELETE_OBJECT, architecture Δ1), a fundamentally different
+// CREATE_VIA/DELETE_OBJECT, see docs/architecture/session-and-protocol.md's
+// "The object lifecycle protocol"), a fundamentally different
 // shape of inverse since it changes the tree's shape rather than an
 // existing node's field values (see structural.go).
 type undoEntry struct {
@@ -25,7 +26,7 @@ type undoEntry struct {
 }
 
 // Session is the authoritative per-project state: the parsed document, the
-// UUID index, doc_version, and the undo/redo stacks (§5.1). The write lease
+// UUID index, doc_version, and the undo/redo stacks. The write lease
 // is not yet implemented (see package doc comment).
 type Session struct {
 	ID         string
@@ -52,8 +53,10 @@ type Session struct {
 }
 
 // New builds a Session from a freshly parsed document, indexing every
-// footprint, segment, and via by UUID (§5.3; architecture Δ1 extends the
-// index beyond footprints for the object lifecycle protocol's generic
+// footprint, segment, and via by UUID
+// (docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label"; the index extends beyond footprints for the
+// object lifecycle protocol's generic
 // DELETE_OBJECT/EDIT_OBJECT), and building this document's net table once
 // (kicad.BuildNetTable) so every net-bearing read/write for this session's
 // lifetime -- view assembly, CREATE_TRACE/CREATE_VIA/CREATE_ZONE, zone-fill
@@ -88,8 +91,9 @@ func (s *Session) OverlaySnapshot() (overlay.Base, overlay.Overlay) {
 
 // Snapshot returns the current state serialized, and the doc_version it
 // corresponds to, without writing anywhere -- the read-only counterpart to
-// Save's internal serialize step, for callers (architecture Δ2's
-// content-addressed save path) that need to own the write/verify logic
+// Save's internal serialize step, for callers (see
+// docs/architecture/storage-and-revisions.md's content-addressed save
+// path) that need to own the write/verify logic
 // themselves instead of going through Save's ObjectStore-shaped one.
 func (s *Session) Snapshot() (serialized string, docVersion uint64) {
 	s.mu.RLock()
@@ -100,8 +104,10 @@ func (s *Session) Snapshot() (serialized string, docVersion uint64) {
 // Apply validates the target exists, is actually a footprint (MOVE/ROTATE/
 // FLIP are only ever valid against one -- a via also has its own (at ...)
 // node, so without this check a MOVE_COMPONENT sent against a via's UUID
-// would silently succeed at the wrong semantic, architecture Δ1), and isn't
-// locked, applies cmd, and advances doc_version (§5.5). It does not append
+// would silently succeed at the wrong semantic), and isn't
+// locked, applies cmd, and advances doc_version (see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed, and
+// the order matters"). It does not append
 // to session_commands or send ACK -- the caller must do the log write
 // before acknowledging, per the fixed mutation order.
 func (s *Session) Apply(targetUUID string, cmd Command) error {
@@ -256,7 +262,8 @@ const (
 // Callers use this when a mutation applied successfully in-memory but a
 // subsequent required step (ws.applyLocked's command-log append) failed,
 // so the whole thing must look like it never happened -- the fixed
-// mutation order (§5.5: validate -> capture inverse -> patch ->
+// mutation order (docs/architecture/session-and-protocol.md's "Mutation
+// order is fixed, and the order matters": validate -> capture inverse -> patch ->
 // doc_version++ -> append to session_commands -> ACK) exists precisely so
 // this path is rare, but a transient log-append failure must not leave
 // the client's NACK'd "nothing happened" belief silently false.
@@ -327,7 +334,9 @@ func (s *Session) RollbackLastMutation(kind RollbackKind) error {
 // resultParams reads a footprint's CURRENT state into the same parameter
 // shape a client-initiated command of that action would have sent -- e.g.
 // ActionMoveComponent reports the footprint's current x/y, exactly what
-// MoveComponentParams carries in §6.5. Must be called with s.mu already
+// MoveComponentParams carries (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol"). Must be called with s.mu already
 // held (both callers above hold it for the whole Undo/Redo call).
 func resultParams(action string, footprint kicad.Node) (json.RawMessage, error) {
 	switch action {
@@ -345,7 +354,7 @@ func resultParams(action string, footprint kicad.Node) (json.RawMessage, error) 
 		return json.Marshal(map[string]float64{"angle": angle})
 	case ActionEditObject:
 		return editObjectResultParams(footprint)
-	default: // ActionFlipComponent carries no parameters (§6.5)
+	default: // ActionFlipComponent carries no parameters
 		return json.RawMessage("{}"), nil
 	}
 }

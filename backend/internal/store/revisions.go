@@ -44,12 +44,14 @@ func (r *RevisionStore) NextRevisionNumber(ctx context.Context, projectID string
 }
 
 // Insert records a verified revision. uri may be "" for an event-sourced
-// (non-checkpoint) revision (architecture Δ2) -- stored as SQL NULL, not the
+// (non-checkpoint) revision (see docs/architecture/storage-and-revisions.md)
+// -- stored as SQL NULL, not the
 // literal empty string, so Get/CurrentCheckpoint's "is this a checkpoint"
 // check (uri IS NOT NULL) is unambiguous.
 //
 // retained marks this revision as a permanently-kept checkpoint (ISS-03,
-// storage_design_proposal.md §3.1) -- exempt from the demotion handleSave
+// see docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning") -- exempt from the demotion handleSave
 // otherwise performs unconditionally on the previous checkpoint. commandID
 // is this revision's own high-water mark in session_commands
 // (store.CommandLog.MaxCommandID at save time), recorded so a later prune
@@ -58,7 +60,8 @@ func (r *RevisionStore) NextRevisionNumber(ctx context.Context, projectID string
 // engines (currently just {"zonefill": zonefill.FillAlgorithmVersion}) that
 // produced this checkpoint's content, stored as jsonb -- ShouldPromote
 // compares this against the current build's versions to force promotion
-// across an engine-version boundary (storage_design_proposal.md §3.6).
+// across an engine-version boundary (see
+// docs/architecture/storage-and-revisions.md's "Replay purity").
 func (r *RevisionStore) Insert(ctx context.Context, projectID string, n int, uri string, docVersion uint64, bytesLen int, sha256Hex string, retained bool, commandID uint64, engineVersions map[string]string) error {
 	var uriArg any
 	if uri != "" {
@@ -87,7 +90,7 @@ func marshalEngineVersions(m map[string]string) ([]byte, error) {
 
 // Revision is one row of the revisions table, as needed to either serve a
 // checkpoint directly (URI non-empty) or reconstruct a superseded revision
-// by replay (URI empty -- architecture Δ2), or to drive the retained-
+// by replay (URI empty), or to drive the retained-
 // checkpoint promotion/thinning/pruning decisions (ISS-03).
 type Revision struct {
 	N              int

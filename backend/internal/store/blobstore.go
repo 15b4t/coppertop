@@ -12,8 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// BlobStore is content-addressed storage layered over an ObjectStore
-// (architecture Δ2): objects are keyed by sha256(content) rather than by
+// BlobStore is content-addressed storage layered over an ObjectStore (see
+// docs/architecture/storage-and-revisions.md): objects are keyed by
+// sha256(content) rather than by
 // caller-chosen path, and reference-counted in blob_refs so two projects --
 // or two saves of the same project -- with byte-identical content share one
 // stored blob instead of each being written again in full.
@@ -149,7 +150,7 @@ func (b *BlobStore) Get(ctx context.Context, sha256Hex string) ([]byte, error) {
 
 // Release decrements sha256Hex's reference count by one. At zero, the
 // underlying object is deleted and the blob_refs row removed -- garbage
-// collection at zero, architecture Δ2 -- so nothing accumulates storage
+// collection at zero -- so nothing accumulates storage
 // forever just because it was written once.
 func (b *BlobStore) Release(ctx context.Context, sha256Hex string) error {
 	var refCount int

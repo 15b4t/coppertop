@@ -106,8 +106,10 @@ var SupportedVersions = map[string]bool{
 
 // IsSupportedVersion reports whether the given (version ...) value from a
 // .kicad_pcb file is on the allowlist. An unsupported version must load
-// read-only (§7.2) — it must never block ingest outright, since read-only
-// viewing of an unrecognized version is still valuable and safe.
+// read-only (docs/architecture/kicad-format-and-parsing.md's "Version
+// support: a real, cited allowlist, not a guess") — it must never block
+// ingest outright, since read-only viewing of an unrecognized version is
+// still valuable and safe.
 func IsSupportedVersion(version string) bool {
 	return SupportedVersions[version]
 }

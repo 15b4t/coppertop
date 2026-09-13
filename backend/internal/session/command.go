@@ -12,7 +12,7 @@ const (
 	ActionRedo            = "REDO"
 
 	// ActionCreateTrace/ActionCreateVia/ActionDeleteObject are Phase 2's
-	// object lifecycle protocol (architecture Δ1). Unlike the Command
+	// object lifecycle protocol (see docs/architecture/session-and-protocol.md). Unlike the Command
 	// interface above (atom-level edits against an existing footprint),
 	// these change the tree's shape -- see structural.go.
 	ActionCreateTrace     = "CREATE_TRACE"
@@ -25,7 +25,9 @@ const (
 	ActionEditObject      = "EDIT_OBJECT"
 )
 
-// Command is an applied mutation with a well-defined inverse (§5.5). Apply
+// Command is an applied mutation with a well-defined inverse (see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed, and
+// the order matters"). Apply
 // always returns "the command that undoes what I just did" -- applying a
 // command's own inverse a second time produces the original command back,
 // which is what lets a single Undo/Redo stack pair work symmetrically in
@@ -35,7 +37,9 @@ type Command interface {
 	ActionName() string
 }
 
-// MoveCommand is the user-initiated form of MOVE_COMPONENT (§6.5).
+// MoveCommand is the user-initiated form of MOVE_COMPONENT (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol").
 type MoveCommand struct {
 	X, Y float64
 }
@@ -74,7 +78,9 @@ func (c restorePositionCommand) Apply(footprint kicad.Node) (Command, error) {
 	return restorePositionCommand{prevX: curX, prevY: curY}, nil
 }
 
-// RotateCommand is the user-initiated form of ROTATE_COMPONENT (§6.5).
+// RotateCommand is the user-initiated form of ROTATE_COMPONENT (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol").
 type RotateCommand struct {
 	Angle float64
 }
@@ -116,7 +122,9 @@ func (c restoreAngleCommand) Apply(footprint kicad.Node) (Command, error) {
 	return restoreAngleCommand{prevRaw: curRaw, hadAngle: curHad}, nil
 }
 
-// FlipCommand is the user-initiated form of FLIP_COMPONENT (§6.5). It
+// FlipCommand is the user-initiated form of FLIP_COMPONENT (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol"). It
 // carries no parameters -- flip is always relative to the footprint's
 // current side.
 type FlipCommand struct{}

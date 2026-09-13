@@ -34,8 +34,7 @@ import (
 // disqualified as a per-mutation strategy: serialize+reparse costs 373ms
 // and ~483MB on testdata/boards/large.kicad_pcb (~5.9M nodes), about
 // 204,000x the cost of today's in-place append-only mutation (see
-// backend/internal/overlay/rematerialize_bench_test.go and
-// tmp/planning/track4_2_rematerialize_benchmark.md). Compact must be
+// backend/internal/overlay/rematerialize_bench_test.go). Compact must be
 // invoked periodically -- see internal/ws/router.go's node-growth trigger
 // -- never from the per-mutation path.
 //

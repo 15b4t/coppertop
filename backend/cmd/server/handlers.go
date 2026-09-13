@@ -20,14 +20,15 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/zonefill"
 )
 
-// RetentionConfig holds ISS-03's checkpoint promotion/retention policy
-// (tmp/reviews/storage_design_proposal.md §3.2-§3.3): both numbers are
+// RetentionConfig holds ISS-03's checkpoint promotion/retention policy (see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning"): both numbers are
 // env-configurable (CHECKPOINT_PROMOTION_BYTES, CHECKPOINT_RETENTION_DEPTH
 // -- see main.go's retentionConfigFromEnv) rather than hardcoded, so an
 // operator can retune them without a redeploy.
 //
-// Deliberately NOT implemented: storage_design_proposal.md §6's "make
-// retention depth a plan attribute." This codebase has no billing/plan/tier
+// Deliberately NOT implemented: making
+// retention depth a plan attribute. This codebase has no billing/plan/tier
 // concept anywhere (no accounts.plan column, no subscription system), and
 // inventing one to support only this feature would be scope this task's own
 // CLAUDE.md "Scope guard" rules out -- RetentionDepth is one global,
@@ -39,8 +40,9 @@ type RetentionConfig struct {
 }
 
 // currentEngineVersions returns the version tag of every versioned-behavior
-// engine a checkpoint's content depends on (storage_design_proposal.md
-// §3.6) -- currently just zonefill's (ISS-05, internal/session/replay.go's
+// engine a checkpoint's content depends on (see
+// docs/architecture/storage-and-revisions.md's "Replay purity")
+// -- currently just zonefill's (ISS-05, internal/session/replay.go's
 // replay-purity fix). Structured as a map from the start, rather than a
 // single string, so a second versioned engine can be added later without
 // changing any caller's shape.
@@ -55,11 +57,15 @@ type uploadResponse struct {
 	WriteAccess  bool   `json:"write_access"`
 }
 
-// handleUpload implements the upload path (§7.1, §7.2): size/depth/token
+// handleUpload implements the upload path (see
+// docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
+// hardening" and "Version support: a real, cited allowlist, not a guess"):
+// size/depth/token
 // guards via kicad.Parse, then an explicit version-allowlist check that
 // only affects write_access, never rejects the upload outright -- an
-// unsupported version still loads, read-only (§7.2). The source is stored
-// content-addressed (architecture Δ2): two uploads with byte-identical
+// unsupported version still loads, read-only. The source is stored
+// content-addressed (see docs/architecture/storage-and-revisions.md's "The
+// core model: content-addressed blobs + event-sourced revisions"): two uploads with byte-identical
 // content share one stored blob instead of each getting its own copy --
 // exactly the duplication this project's own dev environment measured
 // informally (46 copies of one file, 29 of another, from repeated test
@@ -83,7 +89,7 @@ func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, kicad.MaxSourceBytes) // rejected before buffering, §7.1
+		r.Body = http.MaxBytesReader(w, r.Body, kicad.MaxSourceBytes) // rejected before buffering
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, "UPLOAD_TOO_LARGE", http.StatusRequestEntityTooLarge)
@@ -173,9 +179,10 @@ func sourceMeta(doc *kicad.Document) (kicadVersion, generator string) {
 	return kicadVersion, generator
 }
 
-// handleSave triggers the non-destructive save path (§7.4) for a project's
-// live in-memory session and records a revision marker on success
-// (architecture Δ2, event-sourced revisions): the newly-saved state becomes
+// handleSave triggers the non-destructive save path for a project's
+// live in-memory session and records a revision marker on success (see
+// docs/architecture/storage-and-revisions.md's "The core model:
+// content-addressed blobs + event-sourced revisions"): the newly-saved state becomes
 // the project's one checkpoint (a real content-addressed blob, so a
 // download or sandbox-copy of the current state never needs a replay), and
 // the previous checkpoint (if any) is demoted to an ordinary marker,
@@ -256,13 +263,16 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 			return
 		}
 
-		// ISS-03 promotion decision (storage_design_proposal.md §3.1-§3.2):
+		// ISS-03 promotion decision (see
+		// docs/architecture/storage-and-revisions.md's "Retained
+		// checkpoints, promotion, thinning, pruning"):
 		// this new revision becomes a retained checkpoint -- permanently kept,
 		// exempt from the demotion below -- when there is no retained floor
 		// yet (bootstrap), when accumulated command-log bytes since the last
 		// retained checkpoint have crossed retentionCfg.PromotionBytes, or
 		// when the set of versioned-behavior engines that would produce this
-		// content has changed since that checkpoint (§3.6's correctness
+		// content has changed since that checkpoint (see "Replay purity"'s
+		// correctness
 		// trigger). All of this must be computed before Insert, since
 		// Insert's own retained/command_id/engine_versions columns depend on
 		// it -- a failure at any step here is therefore treated the same as
@@ -321,7 +331,7 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 			// Demote the old checkpoint and release the storage it held --
 			// it's now just a marker, reconstructible by replay, and the
 			// account should no longer be charged for a full copy of it
-			// (architecture Δ2: storage tracking reflects unique bytes
+			// (storage tracking reflects unique bytes
 			// actually held, not a naive sum of every save ever made).
 			//
 			// ISS-08: this step is two plain DB writes (ClearCheckpoint's
@@ -354,8 +364,7 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 			//     yet, and it will on the next successful save.
 			//
 			// This matches the two failure windows this project already
-			// analyzed and accepted as recoverable (tmp/reviews/
-			// storage_design_proposal.md §7): "crashing between 1 and 2
+			// analyzed and accepted as recoverable: "crashing between 1 and 2
 			// orphans a blob -- recoverable by GC" and "crashing between 2
 			// and 3 leaves two live checkpoints -- harmless, self-corrects
 			// on the next save." What changes here is that the checkpoint
@@ -379,8 +388,9 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 			}
 		}
 
-		// ISS-03 logarithmic thinning + pruning (storage_design_proposal.md
-		// §3.3-§3.4): only runs on a promoting save -- the retained set and
+		// ISS-03 logarithmic thinning + pruning (see
+		// docs/architecture/storage-and-revisions.md's "Retained
+		// checkpoints, promotion, thinning, pruning"): only runs on a promoting save -- the retained set and
 		// the prune floor never change on an ordinary, non-promoting save.
 		// Everything from here on is best-effort cleanup, not part of what
 		// the client is waiting on: the save itself already succeeded and is
@@ -441,7 +451,9 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 
 			// Prune floor: after thinning, the oldest retained checkpoint is
 			// the new floor session_commands can safely be pruned below.
-			// Guardrail 2 (§3.4): verify the floor blob actually round-trips
+			// Guardrail 2 (see docs/architecture/storage-and-revisions.md's
+			// "Retained checkpoints, promotion, thinning, pruning"): verify
+			// the floor blob actually round-trips
 			// parse->serialize on itself before trusting it as a replay base
 			// for everything being deleted -- a checkpoint that fails this
 			// check cannot safely stand in for the rows behind it, so pruning
@@ -473,8 +485,9 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 	}
 }
 
-// verifyCheckpointSelfConsistent is the ISS-03 prune-floor guardrail
-// (storage_design_proposal.md §3.4 guardrail 2): a T-1-style self-consistency
+// verifyCheckpointSelfConsistent is the ISS-03 prune-floor guardrail (see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning", guardrail 2): a T-1-style self-consistency
 // check confirming a checkpoint blob parses and re-serializes back to
 // exactly itself. A retained checkpoint that fails this can never safely
 // stand in as pruning's replay base, since the whole scheme depends on being
@@ -491,7 +504,9 @@ func verifyCheckpointSelfConsistent(ctx context.Context, blobBytes []byte) error
 	return nil
 }
 
-// verifyBlob mirrors Session.Save's original verify step (§7.4 point 3):
+// verifyBlob mirrors Session.Save's original verify step (see
+// docs/architecture/storage-and-revisions.md's "The core model:
+// content-addressed blobs + event-sourced revisions"):
 // read back exactly what was written and confirm it matches byte-for-byte
 // and re-parses cleanly, so a corrupted write is caught before it's ever
 // acknowledged to the client.
@@ -512,7 +527,7 @@ func verifyBlob(ctx context.Context, blobStore *store.BlobStore, hash, expected 
 // handleDownload streams the bytes of a saved revision: served directly
 // from its checkpoint blob if it still has one, otherwise reconstructed on
 // demand by replaying session_commands from the source and re-verified
-// against the recorded sha256 before being served (architecture Δ2).
+// against the recorded sha256 before being served.
 func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
@@ -578,7 +593,7 @@ func handleDownload(pool *pgxpool.Pool, objStore store.ObjectStore, authSvc *aut
 // reconstructRevision rebuilds a superseded (non-checkpoint) revision's
 // exact bytes by replaying session_commands from the immutable source up to
 // its doc_version, then re-verifies the result against the sha256 recorded
-// at save time before returning it (architecture Δ2 step 4).
+// at save time before returning it.
 func reconstructRevision(ctx context.Context, pool *pgxpool.Pool, objStore store.ObjectStore, projectID string, rev store.Revision) ([]byte, error) {
 	revisions := store.NewRevisionStore(pool)
 	base, hasBase, err := revisions.NearestCheckpointAtOrBefore(ctx, projectID, rev.DocVersion)
