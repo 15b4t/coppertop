@@ -5,7 +5,7 @@
 // query param/header, internal/auth's old stub). The backend has since
 // moved on to real accounts (internal/auth.Service: signup, email
 // verification, login/logout session tokens, password reset --
-// docs/architecture/phase_02.md Δ5) -- this module now speaks that
+// docs/plan/phase_02.md) -- this module now speaks that
 // protocol instead.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 
@@ -19,7 +19,8 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080
 // read the token back out to attach it, so no storage location here is
 // immune to an XSS that can already run arbitrary JS in this origin -- an
 // httpOnly cookie would be, but the backend has no cookie-issuing login
-// flow to pair with one (and no CSRF protection yet either, per Δ5's own
+// flow to pair with one (and no CSRF protection yet either, per
+// docs/plan/phase_02.md's own
 // "not yet built" note), so that option doesn't actually exist today.
 //
 // Given that, sessionStorage over localStorage is the lower-blast-radius
@@ -29,7 +30,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080
 // exposure window and a smaller blast radius for the same fundamental
 // JS-readability constraint, at the cost of the user having to log in
 // again in a fresh tab. If a real cookie-based flow is ever added
-// (Δ5's own flagged follow-up), this should move to that instead.
+// (docs/plan/phase_02.md's own flagged follow-up), this should move to that instead.
 const TOKEN_KEY = "pcb_session_token";
 
 export function getToken(): string | null {
@@ -338,8 +339,8 @@ export interface ImportResponse extends UploadResponse {
   fidelity_report: FidelityReport;
 }
 
-/** Converts a foreign-CAD-format file into a real project (MVP v2 Pillar 2,
- * tmp/planning/MVP_ROADMAP_V2.md §4.1) via internal/convert's pcbnew
+/** Converts a foreign-CAD-format file into a real project (MVP v2 Pillar 2)
+ * via internal/convert's pcbnew
  * PCB_IO_MGR sandbox. Only "easyeda" is wired end to end today -- see
  * ImportScreen.tsx's own IMPORTERS list for the rest. */
 /** name (QA-8): see uploadBoard's own doc comment -- same reasoning. */
@@ -632,7 +633,7 @@ export async function setDesignRulePresets(
 
 // --- Schematic (backend/cmd/server/schematic.go, internal/schview) ---
 //
-// Phase 3 slice 1 (tmp/phase-3/ROADMAP.md): a render-only schematic viewer.
+// Phase 3 slice 1: a render-only schematic viewer.
 // A project's .kicad_sch is a second, independent file (same pattern as
 // .kicad_pro above -- schematic.go's own doc comment), fetched as a plain
 // JSON resource. No WS protocol surface, no undo/redo, no doc_version --
@@ -786,7 +787,7 @@ export interface Schematic {
   wires?: SchWire[];
   junctions?: SchJunction[];
   /** Rendered as boxes only in this slice -- Sheetfile is exposed but not
-   * walked into (single-sheet-first, tmp/phase-3/ROADMAP.md decision #3). */
+   * walked into (a deliberate single-sheet-first scope decision). */
   sheets?: SchSheet[];
   labels?: SchLabel[];
   no_connects?: SchNoConnect[];
@@ -933,7 +934,8 @@ export interface DrcResponse {
 }
 
 /** Runs a real kicad-cli DRC pass against the project's current live state
- * (architecture Δ3) -- can take up to ~90s on a large board (batchTimeout's
+ * (docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+ * two KiCad builds, not one" section) -- can take up to ~90s on a large board (batchTimeout's
  * own comment in export.go, based on a real measured ~42s run), so callers
  * should show a loading state, not assume this resolves quickly. */
 export async function runDRC(projectId: string): Promise<DrcResponse> {
@@ -971,7 +973,8 @@ export interface NetlistResponse {
 }
 
 /** Runs a real kicad-cli `sch export netlist` pass against the schematic's
- * current live session (architecture/phase_03.md Δ3's "delegate" decision)
+ * current live session (docs/architecture/schematic-editor.md's "Netlist
+ * and ERC: delegated, not reimplemented" section)
  * and returns the parsed components/nets. */
 export async function runNetlist(projectId: string): Promise<NetlistResponse> {
   const resp = await authedFetch(`/api/projects/${projectId}/netlist`, { method: "POST" });
@@ -1035,7 +1038,9 @@ export interface SyncDiffResponse {
  * netlist and the board's current footprint set (R-SCH-7's "reviewable
  * change preview before it is applied"). Single-sheet-only scope: matches
  * by reference designator alone (see syncpcb.go's own doc comment for
- * why that's sufficient here but not architecture Δ4's full answer). */
+ * why that's sufficient here but not
+ * docs/architecture/schematic-editor.md's "Schematic → PCB sync" section's
+ * full answer). */
 export async function syncPcbPreview(projectId: string): Promise<SyncDiffResponse> {
   const resp = await authedFetch(`/api/projects/${projectId}/sync-pcb/preview`, { method: "POST" });
   await throwIfNotOk(resp, "sync preview");

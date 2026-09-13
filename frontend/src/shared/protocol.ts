@@ -1,10 +1,9 @@
 // Wire contracts shared between src/engine and src/ui. Mirrors the Go
 // structs in backend/internal/ws/envelope.go and backend/internal/view/board.go.
-// See docs/architecture/phase_01.md §6. Changing any of these requires the
-// Go encoder, this file, and a test to change together (CLAUDE.md "Protocol
-// changes").
+// Changing any of these requires the Go encoder, this file, and a test to
+// change together (CLAUDE.md "Protocol changes").
 
-// --- Client -> server commands (§6.5) ---
+// --- Client -> server commands ---
 
 export type Action =
   | "MOVE_COMPONENT"
@@ -12,7 +11,9 @@ export type Action =
   | "FLIP_COMPONENT"
   | "UNDO"
   | "REDO"
-  // Phase 2 object lifecycle protocol (docs/architecture/phase_02.md Δ1).
+  // Phase 2's object lifecycle protocol
+  // (docs/architecture/session-and-protocol.md's "The object lifecycle
+  // protocol" section).
   // CREATE_TRACE/CREATE_VIA carry no target_uuid on the request -- the
   // server assigns one and reports it back in ACK's target_uuid.
   // DELETE_OBJECT/EDIT_OBJECT target any indexed object type by UUID,
@@ -162,7 +163,7 @@ export interface Envelope {
   fence_token?: number;
 }
 
-// --- Server -> client control frames (§6.6) ---
+// --- Server -> client control frames ---
 
 export type NackReason =
   | "no_write_lease"
@@ -258,7 +259,7 @@ export type ControlFrame =
   | LeaseFrame
   | SavedFrame;
 
-// --- BOARD_LOAD_META (§6.1, §6.2) ---
+// --- BOARD_LOAD_META ---
 
 export interface Source {
   kicad_version: string;
@@ -300,7 +301,9 @@ export interface TextItem {
   mirror: boolean;
 }
 
-// uuid is the wire identity; ref is a display label only (§5.3) and must
+// uuid is the wire identity; ref is a display label only
+// (docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label") and must
 // never be used to key or target a mutation.
 export interface FootprintMeta {
   uuid: string;

@@ -1,5 +1,5 @@
 /**
- * Chunked earcut triangulation of zone fill polygons at hydrate (§4.5).
+ * Chunked earcut triangulation of zone fill polygons at hydrate.
  *
  * OQ-4 (docs/plan/phase_01.md §11, how KiCad represents fill
  * holes) is resolved: neither real corpus board ever nests a hole ring
@@ -18,13 +18,13 @@ export interface ZoneFillBuffer {
   holeIndices: number[];
 }
 
-/** Triangulates one zone fill polygon. §4.5: "not a parallel holes list
+/** Triangulates one zone fill polygon. "Not a parallel holes list
  * as in v1.0.0" -- vertices are one flat ring buffer, holeIndices marks
  * where each hole ring starts within it. earcut indexes `vertices`
  * directly (it only needs `.length` and numeric indexing), so a
  * Float32Array is passed straight through -- no Array.from copy, which
  * matters here: the large corpus board has single polygons over 100k
- * vertices (§4.6). */
+ * vertices). */
 export function triangulate(zone: ZoneFillBuffer): Uint32Array {
   return new Uint32Array(earcut(zone.vertices, zone.holeIndices, 2));
 }
@@ -33,7 +33,7 @@ export function triangulate(zone: ZoneFillBuffer): Uint32Array {
  * Runs process over every item in budgetMs-sized time slices, yielding to
  * the event loop between slices via requestAnimationFrame (falling back
  * to setTimeout where that's unavailable, e.g. in tests) so triangulating
- * many zones doesn't block first paint (§4.5: "chunked across frames,
+ * many zones doesn't block first paint ("chunked across frames,
  * <=4ms per chunk").
  */
 export function runChunked<T>(items: T[], process: (item: T) => void, budgetMs = 4): Promise<void> {
@@ -75,7 +75,7 @@ function schedule(fn: () => void): void {
   }
 }
 
-/** Deterministic per-net tint (§4.5: "flat tint per net") -- not a real
+/** Deterministic per-net tint ("flat tint per net") -- not a real
  * color palette, just enough for adjacent zones on different nets to look
  * different from each other. */
 function netColor(netId: number): number {
@@ -103,7 +103,7 @@ function hslToHex(h: number, s: number, l: number): number {
 }
 
 /** Builds one flat-tinted Mesh for a single triangulated zone polygon
- * (§4.5: "Zone fills render as PixiJS.Mesh with a flat tint per net").
+ * ("Zone fills render as PixiJS.Mesh with a flat tint per net").
  * Texture.WHITE + Container's own `.tint` gives a solid-color fill with
  * PixiJS's default mesh shader -- no custom GLSL needed, and no per-vertex
  * color attribute, since every triangle in one polygon shares one net. */
@@ -129,7 +129,7 @@ export interface BakeZoneFillsOptions {
 
 /**
  * Triangulates and bakes every filled zone polygon into `container`, one
- * Mesh per polygon, budgetMs at a time (§4.2, §4.5). Appends directly to
+ * Mesh per polygon, budgetMs at a time. Appends directly to
  * `container` rather than returning a finished display object, so a
  * caller can add the (initially empty) container to the scene graph
  * immediately and watch it fill in over several frames without blocking

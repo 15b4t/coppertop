@@ -3,7 +3,7 @@ type Listener = (message: string) => void;
 let listener: Listener | null = null;
 
 /** Fire-and-forget global toast. Used by every "planned feature" screen's
- * inert affordances (§ui: "show only, say not implemented") so they don't
+ * inert affordances ("show only, say not implemented") so they don't
  * need a callback threaded down from App.tsx -- one <ToastHost/> mounted
  * once is the only subscriber. */
 export function showToast(message: string): void {

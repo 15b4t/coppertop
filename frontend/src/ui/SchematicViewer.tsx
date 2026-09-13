@@ -42,7 +42,7 @@ export interface SchematicViewerProps {
 }
 
 /**
- * Phase 3 slice 2 (tmp/phase-3/ROADMAP.md): the live schematic editor.
+ * Phase 3 slice 2: the live schematic editor.
  * Slice 1's plain-HTTP getSchematic() is still used for the initial
  * "does this project even have a schematic yet" check (a project with none
  * shows the upload prompt below, exactly as before) -- but once one

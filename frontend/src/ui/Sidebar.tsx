@@ -19,9 +19,8 @@ export interface SidebarProps {
 
 /**
  * The left sidebar: structural/browsing panels, reached by tab rather than
- * stacked in one long accordion (tmp/design/ui_overhaul_plan.md §3 --
- * SidebarTabs). "Tools" groups the four object-creation panels (Phase 2's
- * object lifecycle protocol, architecture Δ1) since they're all "arm a
+ * stacked in one long accordion (SidebarTabs). "Tools" groups the four
+ * object-creation panels (Phase 2's object lifecycle protocol) since they're all "arm a
  * canvas gesture" controls, not per-object inspection -- that lives in
  * RightSidebar's Properties tab instead. NetClassPanel/SyncPcbPanel keep
  * taking projectId, not engine, same as before (see their own doc

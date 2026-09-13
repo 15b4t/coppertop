@@ -9,8 +9,9 @@ export interface SchNetlistErcPanelProps {
 }
 
 /**
- * Real batch netlist generation + ERC (R-SCH-5/R-SCH-6, architecture
- * Δ3's "delegate to kicad-cli" decision) -- mirrors ../panels/DrcPanel.tsx's
+ * Real batch netlist generation + ERC (R-SCH-5/R-SCH-6,
+ * docs/architecture/schematic-editor.md's "Netlist and ERC: delegated, not
+ * reimplemented" section) -- mirrors ../panels/DrcPanel.tsx's
  * exact pattern (run button, loading state, real report) against the
  * schematic's own endpoints. ERC's violations nest per sheet (unlike DRC's
  * flat array); clicking an on-canvas item pans there (engine.centerOn) the

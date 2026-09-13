@@ -28,8 +28,8 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 };
 
 /**
- * The coppertop visual system's button (tmp/design/ui_overhaul_plan.md):
- * square-cornered always -- never add rounded-*. `solid` is the one
+ * The coppertop visual system's button: square-cornered always -- never
+ * add rounded-*. `solid` is the one
  * filled/accent variant, reserved for the single primary action in a given
  * region (Run DRC, Apply, New project); everything else is `ghost`.
  */

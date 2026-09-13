@@ -28,9 +28,10 @@ import type {
   SchEditObjectParams,
 } from "../../shared/protocol";
 
-/** Which pointer gesture the canvas is currently interpreting (architecture
- * Δ5's object lifecycle protocol). Tool state lives in the engine, not
- * React, matching ../engine.ts's own §4.1 rule. */
+/** Which pointer gesture the canvas is currently interpreting
+ * (docs/architecture/schematic-editor.md's "The real action set"). Tool
+ * state lives in the engine, not React, matching ../engine.ts's own
+ * engine/UI split rule. */
 export type SchToolMode = "select" | "wire" | "junction" | "no_connect" | "label" | "symbol";
 
 /** What kind of object is currently selected -- disambiguates a symbol
@@ -77,7 +78,7 @@ const canvasLifecycle = new WeakMap<HTMLCanvasElement, Promise<void>>();
 /**
  * SchematicViewerEngine owns the schematic canvas, the PixiJS render loop,
  * and (as of Phase 3 slice 2) the schematic WS authoring protocol. Pure
- * TypeScript, no React import (../engine.ts's own §4.1 rule, applied here).
+ * TypeScript, no React import (../engine.ts's own engine/UI split rule, applied here).
  *
  * Simplification versus ../engine.ts's PCB engine, deliberate given this
  * format's much smaller scale (NFR target: 200 symbols, <=1.0s open, no

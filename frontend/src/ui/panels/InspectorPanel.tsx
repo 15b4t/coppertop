@@ -21,7 +21,8 @@ const SELECTION_LABELS: Record<Selected["kind"], string> = {
  * The selected object's own properties. Originally footprint-only
  * (ref/value/layer/position/rotation/side, all already sent in
  * BOARD_LOAD_META); extended here for Phase 2's object lifecycle protocol
- * (architecture Δ1) to also show a session-created segment's width or
+ * (docs/architecture/session-and-protocol.md's "The object lifecycle
+ * protocol" section) to also show a session-created segment's width or
  * via's size/drill, with inline editing (EDIT_OBJECT) and a delete button
  * (DELETE_OBJECT) common to every kind. See engine.ts's SessionSegment doc
  * comment for why only objects created THIS session can appear here at

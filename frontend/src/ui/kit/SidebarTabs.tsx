@@ -18,8 +18,7 @@ export interface SidebarTabsProps {
 }
 
 /**
- * The coppertop editor's two-panel tabbed sidebar (tmp/design/
- * ui_overhaul_plan.md §3): left holds structural/browsing panels (Layers,
+ * The coppertop editor's two-panel tabbed sidebar: left holds structural/browsing panels (Layers,
  * Nets, ...), right holds selection-contextual panels (Properties, DRC).
  * Replaces the single stacked-accordion Sidebar.tsx used before this pass
  * -- every panel it switches between already existed; this only changes

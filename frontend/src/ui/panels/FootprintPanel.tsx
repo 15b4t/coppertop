@@ -8,7 +8,8 @@ export interface FootprintPanelProps {
 }
 
 /**
- * CREATE_FOOTPRINT (architecture Δ1) on top of the canvas: search/browse
+ * CREATE_FOOTPRINT (docs/architecture/session-and-protocol.md's "The
+ * object lifecycle protocol" section) on top of the canvas: search/browse
  * the hosted footprint library (internal/footprintlib, R-LIB-1/2/4), pick
  * one to arm the placement tool, then click the canvas to place it --
  * engine.ts's footprintToPlace/footprintPlacementPoint own the actual

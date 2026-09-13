@@ -21,8 +21,7 @@ export interface ProjectDashboardProps {
    * either one just uploaded/duplicated (UploadResponse) or one already in
    * the list (constructed from its ProjectSummary). */
   onOpenProject: (project: UploadResponse) => void;
-  /** Opens the read-only schematic viewer (Phase 3 slice 1,
-   * tmp/phase-3/ROADMAP.md) for a project -- whether or not it has a
+  /** Opens the read-only schematic viewer (Phase 3 slice 1) for a project -- whether or not it has a
    * schematic yet is decided inside SchematicViewer itself (it shows an
    * upload affordance when none exists), not here, since ProjectSummary
    * doesn't carry a has_schematic field. */
@@ -60,8 +59,7 @@ function formatDate(iso: string): string {
  * PCBEditor.tsx owned a single UploadForm and nothing else, so a second
  * project was unreachable from the browser.
  *
- * Styled after the coppertop mockup's Home screen (tmp/design/
- * ui_overhaul_plan.md §5 step 2): the most-recently-*opened* project (the
+ * Styled after the coppertop mockup's Home screen: the most-recently-*opened* project (the
  * list is server-sorted `COALESCE(last_opened_at, created_at) DESC`,
  * backend/cmd/server/projects.go -- QA-2) gets the blueprint-framed
  * featured card; the rest render as a compact list. Every project keeps

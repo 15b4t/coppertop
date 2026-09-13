@@ -15,7 +15,7 @@ export interface NetClassPanelProps {
 }
 
 /**
- * Net-class / design-rules "model" editing (docs/plan/phase_02.md §4.2:
+ * Net-class / design-rules "model" editing (docs/plan/phase_02.md:
  * "the rules *model* -- the live *enforcement* of those rules against a
  * moving trace head is Phase 4"). Talks directly to backend/cmd/server/
  * netclasses.go's plain HTTP resource, NOT the WS object-lifecycle

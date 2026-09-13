@@ -6,7 +6,7 @@ export interface NetsPanelProps {
 }
 
 /**
- * Lists the board's nets (already sent in BOARD_LOAD_META -- §6.2's
+ * Lists the board's nets (already sent in BOARD_LOAD_META as
  * `nets: { "0": "", "1": "GND", ... }`) and lets clicking one highlight its
  * copper (engine.setHighlightedNet), dimming everything else the same way
  * KiCad's own net highlight does. Net 0 is always the unconnected/no-net

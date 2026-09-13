@@ -55,11 +55,11 @@ import type {
   Zone,
 } from "../shared/protocol";
 
-/** Which pointer gesture the canvas is currently interpreting (Δ1's object
+/** Which pointer gesture the canvas is currently interpreting (the object
  * lifecycle protocol on top of Phase 1's footprint-only select/drag). Tool
- * state lives in the engine, not React, per §4.1 -- Toolbar/RoutingPanel
+ * state lives in the engine, not React, per the engine/UI split -- Toolbar/RoutingPanel
  * only ever call setToolMode and read it back via toolModeChanged.
- * "zone"/"footprint"/"graphic"/"text" are this session's addition (Δ1's
+ * "zone"/"footprint"/"graphic"/"text" are this session's addition (the object lifecycle protocol's
  * remaining CREATE_* types) -- see ZonePanel/FootprintPanel/
  * GraphicTextPanel. */
 export type ToolMode = "select" | "trace" | "via" | "zone" | "footprint" | "graphic" | "text";
@@ -75,15 +75,16 @@ export type SelectedKind = "footprint" | "segment" | "via" | "graphic" | "text";
 
 /** A trace segment created (or restored by undo/redo) THIS session, keyed
  * by its server-assigned UUID. Real, load-bearing limitation, not an
- * oversight: BOARD_LOAD_META's "traces" binary buffer (§6.3, stride 6:
+ * oversight: BOARD_LOAD_META's "traces" binary buffer (stride 6:
  * [x1,y1,x2,y2,width,net_id]) carries no UUID at all -- there is nowhere in
  * a float32 buffer for one, and the field was never added since Phase 1 had
  * no notion of selecting an individual trace. So a segment that already
  * existed in the uploaded file can be rendered but never individually
  * selected/edited/deleted from this client -- only ones created in this
  * session, whose UUID this client learned directly from CREATE_TRACE's own
- * ACK (architecture Δ1: "ACK for a CREATE_* action carries the
- * server-assigned UUID in target_uuid"). `layer` is kept for the inspector
+ * ACK, which carries the server-assigned UUID in target_uuid
+ * (docs/architecture/session-and-protocol.md's object lifecycle protocol
+ * section). `layer` is kept for the inspector
  * display only; bakeTraces/bakeVias render every trace with the same
  * single color regardless (theme.ts's own documented limitation). */
 interface SessionSegment extends Segment {
@@ -98,7 +99,8 @@ interface SessionVia extends Via {
 
 /** Client-side defaults for CREATE_TRACE/CREATE_VIA parameters the routing
  * tools don't otherwise have a source for (net-class-derived width, R-PCB-2,
- * isn't built -- there is no net-class model yet, architecture Δ1's own
+ * isn't built -- there is no net-class model yet, the object lifecycle
+ * protocol's own
  * note that design-rules editing is blocked on the project-directory model).
  * `net` is always sent as 0 (unconnected) for anything drawn by hand here;
  * assigning a hand-drawn trace to a real net is out of this task's scope. */
@@ -156,7 +158,7 @@ interface TextPlaceSettings {
 
 const DEFAULT_TEXT_SETTINGS: TextPlaceSettings = { text: "TEXT", layer: "F.SilkS", height: 1, thickness: 0.15 };
 
-/** Maps a via's two copper layers to §6.3's layer_mask enum (0=F.Cu,
+/** Maps a via's two copper layers to the layer_mask enum (0=F.Cu,
  * 1=B.Cu, 2=inner, 3=all copper/through-hole). Every via this client can
  * create is F.Cu<->B.Cu (no blind/buried via UI exists), so this always
  * resolves to 3; kept as a real function rather than a hardcoded constant
@@ -193,7 +195,7 @@ export interface EngineEvents {
    * ever console.warn'd. */
   mutationRejected: { reason: NackReason; detail?: string };
   /** Fired by setToolMode -- RoutingPanel reflects the active tool without
-   * owning the state itself (§4.1: the engine owns tool state, React only
+   * owning the state itself (the engine owns tool state, React only
    * calls imperative methods and listens). */
   toolModeChanged: ToolMode;
   /** Fired at the end of every rebake() with the fresh incomplete-net
@@ -208,7 +210,7 @@ export interface EngineEvents {
 type Listener<T> = (payload: T) => void;
 
 // EngineEventBus is the only channel between the engine and the React shell
-// (§4.1). Events are coarse and throttled to <=10Hz; per-frame values
+// Events are coarse and throttled to <=10Hz; per-frame values
 // (cursor position, drag delta) never cross this boundary.
 class EngineEventBus {
   private listeners = new Map<keyof EngineEvents, Set<Listener<unknown>>>();
@@ -232,7 +234,7 @@ class EngineEventBus {
  * PCBViewerEngine owns the canvas, the PixiJS render loop, and the WS
  * protocol connection. It is PURE TypeScript: no React import, ever.
  * React may call its imperative methods but must never re-render as a
- * consequence of a frame tick (§4.1).
+ * consequence of a frame tick.
  *
  * Known simplifications versus the full spec (tracked, not hidden):
  * - The drag lift only excludes the dragged footprint's real pad/silk
@@ -243,7 +245,7 @@ class EngineEventBus {
  *   reappears, in its new position, once the gesture ends and a full
  *   rebake() runs.
  * - Text is a cached PixiJS Text (bitmap-rendered), not KiCad's stroke
- *   font (§6.3, OQ-3) -- glyph shapes won't match KiCad exactly.
+ *   font (OQ-3) -- glyph shapes won't match KiCad exactly.
  * - Copper trace arcs (bakeArcs) render as a straight start-end chord, not
  *   their true curve -- see bakeArcs's own doc comment for why (no real
  *   corpus board has one to verify a flattening implementation against).
@@ -251,7 +253,7 @@ class EngineEventBus {
  *   the moved one); ACK does not re-bake the whole board -- it applies the
  *   already-known-correct optimistic value locally instead (see
  *   moveSelected's doc comment), which is cheaper and is what NACK rolls
- *   back from (§6.6).
+ *   back from.
  */
 
 /**
@@ -301,7 +303,7 @@ export class PCBViewerEngine {
   private tracesLayer: Graphics | null = null;
   private viasLayer: Graphics | null = null;
   private arcsLayer: Graphics | null = null;
-  /** Per-group visibility for the sidebar's layers panel (§ui: "room for
+  /** Per-group visibility for the sidebar's layers panel ("room for
    * expansion"). These are the engine's own render groups, not a 1:1 map
    * of KiCad's actual per-file layers (F.Cu/B.Cu/F.SilkS/... are all
    * still baked together within "footprints" -- see bakeFootprintGeometry)
@@ -329,7 +331,8 @@ export class PCBViewerEngine {
    * 3-state control, so it lives outside layerVisibility/RenderLayerName
    * (those are plain on/off). Recomputed on every rebake(), the same
    * cadence traces/vias/pads already recompute at (architecture/
-   * phase_02.md Δ4: "recomputed on every footprint move"). */
+   * docs/architecture/frontend-rendering-and-ui.md's "The coppertop
+   * redesign": "recomputed on every footprint move"). */
   private ratsnestMode: RatsnestMode = "all";
   private ratsnestLayer: Graphics | null = null;
   /** Backs the sidebar's "Incomplete nets" count (mirrors NetsPanel's own
@@ -348,7 +351,7 @@ export class PCBViewerEngine {
   /** The dragged footprint's real pad/silk geometry, re-baked once at
    * local-origin (its own pos zeroed out, angle/flip preserved) so it's
    * already correctly rotated/mirrored -- pointermove then only ever sets
-   * .position, never rebuilds the geometry (§4.2: transform only). */
+   * .position, never rebuilds the geometry (transform only). */
   private hotGeometry: Graphics | null = null;
 
   private drag: {
@@ -369,7 +372,7 @@ export class PCBViewerEngine {
   private fitToViewRetries = 0;
 
   /** The one in-flight mutation whose optimistic local apply NACK would
-   * need to roll back (§6.6: "NACK ... client rolls back to pre-drag
+   * need to roll back ("NACK ... client rolls back to pre-drag
    * transform"). Cleared on ACK (the optimistic value was correct) or
    * NACK (rolled back). Phase 1 sends one mutation per gesture and this
    * engine only ever has one selection, so at most one is ever pending --
@@ -391,7 +394,7 @@ export class PCBViewerEngine {
   private writeAccess = false;
   private docVersion = 0;
 
-  // --- Δ1 object lifecycle protocol: routing tools ---------------------
+  // --- Object lifecycle protocol: routing tools -----------------------
 
   private toolMode: ToolMode = "select";
   private routingSettings: RoutingSettings = { ...DEFAULT_ROUTING_SETTINGS };
@@ -407,7 +410,7 @@ export class PCBViewerEngine {
   private sessionVias = new Map<string, SessionVia>();
   /** Non-null while the trace tool has a start point placed and is
    * tracking the pointer toward an end point (pointerdown -> pointerup is
-   * one CREATE_TRACE gesture, §6.5's "one mutation per gesture"). */
+   * one CREATE_TRACE gesture, matching "one mutation per gesture"). */
   private traceDraw: { start: Point } | null = null;
   /** The rubber-band preview line shown while traceDraw is active. Never
    * baked/sent as a mutation -- purely a visual aid, redrawn on
@@ -416,14 +419,14 @@ export class PCBViewerEngine {
   /** Non-null between pointerdown and pointerup while the via tool is
    * active -- a via has no meaningful "drag", so this just carries the
    * already-snapped placement point through to pointerup, which is where
-   * §6.5 says the mutation must be sent from. */
+   * CLAUDE.md's frontend conventions say the mutation must be sent from. */
   private viaPlacementPoint: Point | null = null;
   /** Client-side grid snap for routing tools, matching DragSession's own
-   * default (§4.4) -- applied before every CREATE_TRACE/CREATE_VIA is
+   * default (grid snap) -- applied before every CREATE_TRACE/CREATE_VIA is
    * sent, never after. */
   private readonly routingGridMm = 0.1;
 
-  // --- Δ1 object lifecycle protocol: zone/footprint/graphic/text tools --
+  // --- Object lifecycle protocol: zone/footprint/graphic/text tools ---
 
   /** Every CREATE_GRAPHIC this session has produced (or undo/redo has
    * restored), keyed by server-assigned UUID -- same "no UUID exists in
@@ -451,7 +454,7 @@ export class PCBViewerEngine {
   private footprintPlacementPoint: Point | null = null;
   /** Non-null while the zone tool has at least one vertex placed --
    * click adds a vertex; clicking near the first vertex again (or Enter)
-   * closes the polygon and sends CREATE_ZONE (§6.5's "one mutation per
+   * closes the polygon and sends CREATE_ZONE (matching "one mutation per
    * gesture", extended here to "one mutation per polygon" since a zone
    * outline is inherently multi-point, unlike a trace's single segment). */
   private zoneDraw: { points: Point[] } | null = null;
@@ -540,7 +543,7 @@ export class PCBViewerEngine {
         // Behind world (addChildAt index 0), in screen space -- see this
         // field's own doc comment for why it's a stage child, not a world
         // child. eventMode 'none' matches every other non-interactive
-        // layer here (§4.3: PixiJS interaction disabled on all children,
+        // layer here (PixiJS interaction disabled on all children,
         // the engine does its own hit testing via the stage's own handlers
         // below).
         this.gridSprite = new TilingSprite({ texture: this.gridDotTexture(), width: this.app.screen.width, height: this.app.screen.height });
@@ -706,8 +709,8 @@ export class PCBViewerEngine {
     }
   }
 
-  /** Undoes moveSelected/rotateSelected's optimistic local apply (§6.6:
-   * NACK "rolls back to pre-drag transform") if this NACK is for that
+  /** Undoes moveSelected/rotateSelected's optimistic local apply ("NACK
+   * rolls back to pre-drag transform") if this NACK is for that
    * still-pending mutation. */
   private rollbackIfPending(nackSeq: number): void {
     if (!this.pendingRollback || this.pendingRollback.seq !== nackSeq || !this.meta) return;
@@ -745,11 +748,11 @@ export class PCBViewerEngine {
   /** Applies a server-reported mutation result (from a PATCH, or from an
    * ACK that had no optimistic apply of its own -- see handleControlFrame)
    * to local state: footprint metadata for MOVE/ROTATE/FLIP (unchanged from
-   * Phase 1), and sessionSegments/sessionVias/meta.footprints for Δ1's
-   * object lifecycle actions (CREATE_TRACE/CREATE_VIA/DELETE_OBJECT/
-   * EDIT_OBJECT) -- the same "no other way to know what changed" situation
-   * Phase 1 already solved for UNDO/REDO (§6.5's ACK shape), extended to
-   * creation/deletion/field-edits (architecture Δ1). action disambiguates
+   * Phase 1), and sessionSegments/sessionVias/meta.footprints for the
+   * object lifecycle protocol's other actions (CREATE_TRACE/CREATE_VIA/
+   * DELETE_OBJECT/EDIT_OBJECT) -- the same "no other way to know what changed" situation
+   * Phase 1 already solved for UNDO/REDO, extended to
+   * creation/deletion/field-edits. action disambiguates
    * {} (FLIP_COMPONENT carries no parameters) from "nothing happened". */
   private applyPatchToLocalMeta(targetUuid: string, action: Action, parameters: unknown): void {
     switch (action) {
@@ -804,7 +807,7 @@ export class PCBViewerEngine {
           x2: p.end_x,
           y2: p.end_y,
           width: p.width,
-          kind: 1, // real "gr_line" kind (§6.3) -- this tool never creates a gr_arc
+          kind: 1, // real "gr_line" kind -- this tool never creates a gr_arc
         });
         break;
       }
@@ -901,8 +904,8 @@ export class PCBViewerEngine {
     this.decodedPads = padsBuf ? parsePads(padsBuf) : [];
     this.decodedSilk = silkBuf ? parseSilk(silkBuf) : [];
 
-    // Board outline first (§4.2 layer order: outline/zones under copper).
-    // Session-created graphics (CREATE_GRAPHIC, Δ1) are merged in the same
+    // Board outline first (outline/zones under copper).
+    // Session-created graphics (CREATE_GRAPHIC) are merged in the same
     // way session-created traces/vias are below -- see that comment.
     const graphics = [...(graphicsBuf ? parseGraphics(graphicsBuf) : []), ...this.sessionGraphics.values()];
     if (graphics.length > 0) {
@@ -910,7 +913,7 @@ export class PCBViewerEngine {
       this.world.addChild(this.outlineLayer);
     }
     this.addOrRebuildZoneLayer();
-    // Session-created segments/vias (Δ1's object lifecycle protocol) are
+    // Session-created segments/vias (the object lifecycle protocol) are
     // never part of the server-sent buffer -- CREATE_TRACE/CREATE_VIA's ACK
     // doesn't trigger a fresh BOARD_LOAD -- so they're merged in here on
     // every bake, on top of whatever the buffer decodes to.
@@ -933,12 +936,13 @@ export class PCBViewerEngine {
     this.rebakeMarkers();
     this.rebakeCourtyard();
     for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
-    // Session-created text (CREATE_TEXT, Δ1) merged the same way as
+    // Session-created text (CREATE_TEXT) merged the same way as
     // session-created graphics above.
     const boardTexts = [...this.meta.board_texts, ...this.sessionTexts.values()];
     for (const t of bakeBoardText(boardTexts)) this.world.addChild(t);
 
-    // Ratsnest (architecture/phase_02.md Δ4): drawn over copper/footprints
+    // Ratsnest (docs/architecture/frontend-rendering-and-ui.md's "The
+    // coppertop redesign"): drawn over copper/footprints
     // so it's visible while dragging, but under the selection highlight
     // below. Recomputed here, at rebake's own cadence, alongside the same
     // traces/vias/arcs/decodedPads it reads.
@@ -984,10 +988,10 @@ export class PCBViewerEngine {
 
   /**
    * Zone fill geometry is expensive to triangulate -- the large corpus
-   * board's inner-copper-layer pours run to 100k+ vertices each (§4.6) --
+   * board's inner-copper-layer pours run to 100k+ vertices each --
    * but, unlike every other baked layer, it never changes for the life of
    * a session: Phase 1 has no zone/trace editing and the server never
-   * recomputes fills mid-session (§9). So zoneLayer is built once per
+   * recomputes fills mid-session. So zoneLayer is built once per
    * BoardLoadMeta (identified by its own `zones` array identity, which
    * only changes on a fresh BOARD_LOAD/RESYNC -- see handleBoardLoadMeta)
    * and simply re-attached to the world on every other rebake() (a move/
@@ -1088,8 +1092,8 @@ export class PCBViewerEngine {
    * gridSprite -- one draw call regardless of zoom/pan, unlike drawing a
    * Graphics circle per visible grid point (which at a dense zoom level
    * over a large board would mean thousands of draw calls per camera
-   * move, exactly the kind of cost §4.3's hit-test grid and §4.5's
-   * chunked zone triangulation exist to avoid elsewhere in this file). */
+   * move, exactly the kind of cost the hit-test grid and the chunked zone
+   * triangulation elsewhere in this file exist to avoid). */
   private gridDotTexture(): Texture {
     if (!this.gridTexture) {
       // A plain 2D canvas bitmap, not renderer.generateTexture() from a
@@ -1164,8 +1168,8 @@ export class PCBViewerEngine {
 
   /**
    * (Re)draws the footprint-marker layer, optionally excluding one
-   * footprint -- the "remove from the baked layer" half of a drag lift
-   * (§4.2). Never touches the camera (fitToView), unlike rebake(), so it's
+   * footprint -- the "remove from the baked layer" half of a drag lift.
+   * Never touches the camera (fitToView), unlike rebake(), so it's
    * safe to call mid-drag without the view jumping.
    */
   private rebakeMarkers(excludeUuid?: string): void {
@@ -1196,7 +1200,7 @@ export class PCBViewerEngine {
    * mid-drag -- see rebakeCourtyard's doc comment for why that lag is
    * acceptable rather than updated every pointermove). Dispatches on
    * selectedKind: a footprint keeps Phase 1's own bbox-outline highlight;
-   * a segment/via (Δ1's object lifecycle protocol) gets the bake.ts
+   * a segment/via (the object lifecycle protocol) gets the bake.ts
    * counterparts added alongside this task. */
   private rebakeSelectionHighlight(excludeUuid?: string): void {
     if (this.selectionLayer) {
@@ -1344,7 +1348,7 @@ export class PCBViewerEngine {
   private onPointerDown(ev: FederatedPointerEvent): void {
     const local = this.world.toLocal(ev.global);
 
-    // Δ1's tools take over the gesture entirely while active -- creating a
+    // The object lifecycle protocol's tools take over the gesture entirely while active -- creating a
     // new object, not selecting/dragging an existing one.
     if (this.toolMode === "trace") {
       if (this.writeAccess) this.beginTraceDraw(local);
@@ -1431,13 +1435,13 @@ export class PCBViewerEngine {
     this.world.addChild(this.hotGeometry);
   }
 
-  /** pointermove during a footprint drag transforms only (§4.2: no
+  /** pointermove during a footprint drag transforms only (no
    * geometry recomputation) -- it moves this.hotGeometry, nothing else.
    * During a pan, it's the camera (this.world.position) that moves. During
    * a trace draw, it redraws a rubber-band preview line -- an ephemeral
    * visual aid, never baked/sent, the creation-tool equivalent of a drag
    * lift's HotContainer, not "recomputing baked geometry" in the sense
-   * §4.2 forbids (that rule is about the STEADY-STATE layers, which this
+   * the steady-state-only-transform rule forbids (that rule is about the STEADY-STATE layers, which this
    * never touches until CREATE_TRACE's ACK triggers a real rebake). */
   private onPointerMove(ev: FederatedPointerEvent): void {
     if (this.traceDraw && this.tracePreviewLayer) {
@@ -1513,7 +1517,7 @@ export class PCBViewerEngine {
   /** Starts an outline (CREATE_GRAPHIC) draw -- same shape as
    * beginTraceDraw, scoped to Edge.Cuts. Layer isn't a GraphicDrawSettings
    * field because this first cut's board-outline tool is Edge.Cuts-only:
-   * the server's "graphics" buffer (architecture Δ1/§6.3) only ever
+   * the server's "graphics" buffer only ever
    * populates from Edge.Cuts gr_line/gr_arc nodes (backend/internal/view/
    * buffers.go), so a gr_line drawn on any other layer would be created
    * successfully but silently never render for anyone, including a
@@ -1571,7 +1575,7 @@ export class PCBViewerEngine {
   }
 
   /** Closes the in-progress zone outline and sends one CREATE_ZONE for the
-   * whole polygon (§6.5's "one mutation per gesture", extended here to "one
+   * whole polygon (matching "one mutation per gesture", extended here to "one
    * mutation per polygon"). Called from handleZoneClick (click near the
    * first vertex) or onKeyDown (Enter). Fewer than 3 points is simply
    * discarded -- not a valid polygon, and KiCad itself refuses to close one
@@ -1607,20 +1611,21 @@ export class PCBViewerEngine {
     );
   }
 
-  /** Snaps to the routing grid (§4.4's convention, applied to every Δ1
+  /** Snaps to the routing grid (matching the grid-snap convention, applied to
+   * every object-lifecycle-protocol
    * creation tool, not just the original routing ones -- routingGridMm's
    * doc comment). */
   private snapPoint(p: Point): Point {
     return { x: snap(p.x, this.routingGridMm), y: snap(p.y, this.routingGridMm) };
   }
 
-  /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag
-   * (§6.5), then the hot geometry is dropped -- moveSelected's own rebake
+  /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag,
+   * then the hot geometry is dropped -- moveSelected's own rebake
    * (via the optimistic apply) redraws the real layers at the new
    * position, so there is no separate "un-lift" step here. Trace/via tool
    * gestures are handled first and return early -- see moveSelected's own
    * "one mutation per gesture" doc comment, which this mirrors for
-   * CREATE_TRACE/CREATE_VIA (architecture Δ1). Non-optimistic, unlike
+   * CREATE_TRACE/CREATE_VIA. Non-optimistic, unlike
    * moveSelected: rather than track a rollback for a brand-new object, the
    * client simply waits for ACK/PATCH (handled by applyPatchToLocalMeta) to
    * actually add it -- a create that never got confirmed just never
@@ -1746,11 +1751,11 @@ export class PCBViewerEngine {
   }
 
   /**
-   * Sends one MOVE_COMPONENT for the current selection (§6.5: one mutation
-   * per gesture). snapEnabled matches the modifier-key contract in §4.4.
+   * Sends one MOVE_COMPONENT for the current selection (one mutation
+   * per gesture). snapEnabled matches the modifier-key contract.
    *
    * Applies the snapped result to the local view immediately (optimistic;
-   * §6.6's NACK row -- "client rolls back to pre-drag transform" -- only
+   * the protocol's NACK handling -- "client rolls back to pre-drag transform" -- only
    * makes sense if something was applied before the round-trip completed)
    * rather than waiting for ACK/PATCH, since a full rebake only happens on
    * PATCH (another session's mutation) -- ACK alone never re-bakes, so
@@ -1811,8 +1816,8 @@ export class PCBViewerEngine {
   }
 
   /** Same optimistic-apply/rollback shape as moveSelected/rotateSelected --
-   * see moveSelected's doc comment. FLIP_COMPONENT carries no parameters
-   * (§6.5): the server already knows the target's current state, so
+   * see moveSelected's doc comment. FLIP_COMPONENT carries no parameters:
+   * the server already knows the target's current state, so
    * nothing needs sending beyond the target_uuid. */
   flipSelected(): void {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
@@ -1848,7 +1853,7 @@ export class PCBViewerEngine {
     this.protocol.send("REDO", undefined, {}, this.docVersion);
   }
 
-  // --- Δ1 object lifecycle protocol: public API for RoutingPanel/InspectorPanel ---
+  // --- Object lifecycle protocol: public API for RoutingPanel/InspectorPanel ---
 
   get currentToolMode(): ToolMode {
     return this.toolMode;
@@ -1980,9 +1985,9 @@ export class PCBViewerEngine {
 
   /** InspectorPanel entry point: sends EDIT_OBJECT for the current
    * selection (a segment/graphic's width, a via's size/drill, or a text's
-   * text/height/thickness -- architecture Δ1, backend/internal/session/
+   * text/height/thickness -- backend/internal/session/
    * edit.go's own dispatch on node kind). Non-optimistic like the rest of
-   * Δ1's create/delete handling here: the input simply reflects the
+   * The object lifecycle protocol's create/delete handling here: the input simply reflects the
    * server's resolved value once ACK/PATCH arrives via
    * applyPatchToLocalMeta, rather than tracking a rollback. */
   editSelectedObject(params: EditObjectParams): void {
@@ -2164,7 +2169,7 @@ export class PCBViewerEngine {
  * recomputed from its real pad/silk geometry (computeFootprintBBox) rather
  * than the stale FootprintMeta.bbox field, which is never updated after a
  * move/rotate/flip -- see that function's doc comment for why this matters.
- * Extended for Δ1's object lifecycle protocol (architecture Δ1): every
+ * Extended for the object lifecycle protocol: every
  * session-created segment/via (see SessionSegment's doc comment for why
  * only THOSE, not every segment/via on the board, can be included here) is
  * added as its own hit-test entry, reusing hittest.ts's existing generic

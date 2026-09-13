@@ -42,6 +42,6 @@ export const SCH_THEME = {
   pinNumber: 0xa90000,
   /** LAYER_SHEET: rgb(132, 0, 0). Hierarchical sheet box outline -- rendered
    * as a plain box in this slice, Sheetfile exposed but not walked into
-   * (tmp/phase-3/ROADMAP.md decision #3, single-sheet-first). */
+   * (a deliberate single-sheet-first scope decision). */
   sheet: 0x840000,
 } as const;

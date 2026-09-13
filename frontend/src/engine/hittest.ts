@@ -1,5 +1,5 @@
 /**
- * Spatial-grid hit testing over footprint bounding boxes (§4.3). Pointer
+ * Spatial-grid hit testing over footprint bounding boxes. Pointer
  * events are disabled on all PixiJS children (eventMode = 'none'); this
  * module owns pointerdown -> grid bucket lookup -> candidate list ->
  * precise test, entirely independent of PixiJS so it's unit-testable on
@@ -23,7 +23,7 @@ export interface BBox {
 export interface HitTestEntry {
   uuid: string;
   bbox: BBox;
-  /** Higher layers win hit-test ties (§4.3: "top-most layer"). */
+  /** Higher layers win hit-test ties ("top-most layer"). */
   layerOrder: number;
 }
 
@@ -39,7 +39,7 @@ function intersects(a: BBox, b: BBox): boolean {
  * SpatialGrid buckets entries by their bounding box so a point query only
  * has to scan the handful of entries sharing a bucket, not the whole
  * board. Bucket size is in the same units as the bboxes (board mm);
- * §4.3 tunes this to ~5mm against the benchmark corpus.
+ * This is tuned to ~5mm against the benchmark corpus.
  */
 export class SpatialGrid {
   private readonly bucketSize: number;
@@ -79,7 +79,7 @@ export class SpatialGrid {
 
   /**
    * Returns the entry a point hits, resolving overlapping candidates to
-   * the smallest-area one, then the top-most layer (§4.3). Returns null
+   * the smallest-area one, then the top-most layer. Returns null
    * if nothing at (x, y).
    */
   hitTest(x: number, y: number): HitTestEntry | null {

@@ -33,8 +33,7 @@ type View =
  * Top-level view state machine: auth gate -> project dashboard -> placement
  * editor. Phase 1's App.tsx just rendered PCBEditor directly (which owned
  * its own single-file upload flow); now that real accounts and project
- * CRUD exist (docs/architecture/phase_02.md Δ5, docs/plan/phase_02.md
- * §5.5/§4.1), there's a real landing page and a real login gate in front
+ * CRUD exist (docs/plan/phase_02.md), there's a real landing page and a real login gate in front
  * of it. No router dependency is added here -- three views, switched by
  * plain state, is simpler than pulling in a routing library for this.
  *
@@ -53,7 +52,7 @@ function App() {
   // Applying the theme lives here regardless of view (it's a document-level
   // [data-theme] attribute -- see src/ui/theme.ts), but the visible toggle
   // control is placed inline in each screen's own header/toolbar as that
-  // screen gets restyled (tmp/design/ui_overhaul_plan.md), not as a
+  // screen gets restyled as each screen is redesigned, not as a
   // floating overlay that risks covering a screen's own controls. Auth has
   // no header yet, so it keeps a corner-anchored toggle; PCBEditor/
   // SchematicViewer don't have one until their own overhaul steps land.

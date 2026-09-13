@@ -14,7 +14,9 @@ const TOOLS: { mode: ToolMode; label: string }[] = [
 /**
  * CREATE_GRAPHIC (board outline, Edge.Cuts) and CREATE_TEXT (board-level
  * text, e.g. a silkscreen label) share one panel since both are "board
- * annotation" tools rather than routing/placement -- architecture Δ1.
+ * annotation" tools rather than routing/placement -- see
+ * docs/architecture/session-and-protocol.md's "The object lifecycle
+ * protocol" section.
  * Outline lines are Edge.Cuts-only and straight-segment-only: see
  * engine.ts's beginGraphicDraw for why the layer isn't a user choice here
  * (the server's "graphics" render buffer only ever populates from

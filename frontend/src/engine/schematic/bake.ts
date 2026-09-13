@@ -47,8 +47,8 @@ export function bakeNoConnects(g: Graphics, noConnects: Schematic["no_connects"]
 }
 
 /** Sheets render as plain labeled boxes -- Sheetfile is exposed on the
- * type but not walked into/parsed (single-sheet-first,
- * tmp/phase-3/ROADMAP.md decision #3), so this is deliberately a
+ * type but not walked into/parsed (a deliberate single-sheet-first scope
+ * decision), so this is deliberately a
  * placeholder box, not a real child-sheet render. */
 export function bakeSheets(g: Graphics, sheets: Schematic["sheets"]): void {
   for (const sh of sheets ?? []) {

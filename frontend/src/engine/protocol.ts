@@ -1,5 +1,6 @@
 // Envelope send + ACK/NACK/RESYNC/BOARD_LOAD handling for the engine's
-// WebSocket connection (§5.7, §6.1, §6.5, §6.6). Wire types live in
+// WebSocket connection (docs/architecture/session-and-protocol.md's
+// envelope/NACK sections). Wire types live in
 // src/shared/protocol.ts; this module owns the actual socket, the seq
 // counter, and decoding both JSON control frames and binary geometry
 // buffers.
@@ -23,7 +24,7 @@ export interface DecodedBuffer {
 }
 
 /**
- * Parses one binary geometry frame (§6.1): a 12-byte little-endian header
+ * Parses one binary geometry frame: a 12-byte little-endian header
  * (buffer_id, element_count, stride, all uint32) followed by that many
  * stride*element_count float32 values.
  */
@@ -37,7 +38,7 @@ export function decodeBuffer(data: ArrayBuffer): DecodedBuffer {
   };
 }
 
-/** Serializes a client -> server command frame (§6.5). */
+/** Serializes a client -> server command frame. */
 export function encodeEnvelope(env: Envelope): string {
   return JSON.stringify(env);
 }
@@ -76,7 +77,7 @@ export interface ProtocolCallbacks {
 
 /**
  * ProtocolClient owns one WS connection's protocol handling: sending
- * envelopes with a monotonic seq (§6.5), and routing inbound frames to the
+ * envelopes with a monotonic seq, and routing inbound frames to the
  * right callback -- BOARD_LOAD_META/binary buffers/BOARD_LOAD_END during
  * hydrate, control frames (ACK/NACK/PATCH/RESYNC/ERROR/LEASE/SAVED) after.
  */

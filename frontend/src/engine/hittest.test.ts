@@ -16,7 +16,7 @@ describe("SpatialGrid", () => {
     expect(grid.hitTest(50, 50)).toBeNull();
   });
 
-  it("resolves overlapping candidates to the smallest area (§4.3)", () => {
+  it("resolves overlapping candidates to the smallest area", () => {
     const grid = new SpatialGrid([
       entry("big", { minX: 0, minY: 0, maxX: 10, maxY: 10 }),
       entry("small", { minX: 4, minY: 4, maxX: 6, maxY: 6 }),

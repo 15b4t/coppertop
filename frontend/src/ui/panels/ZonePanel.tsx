@@ -7,7 +7,8 @@ export interface ZonePanelProps {
 }
 
 /**
- * CREATE_ZONE (architecture Δ1) on top of the canvas: click to place each
+ * CREATE_ZONE (docs/architecture/session-and-protocol.md's "The object
+ * lifecycle protocol" section) on top of the canvas: click to place each
  * outline vertex, click near the first vertex (or press Enter) to close
  * and send the polygon -- engine.ts's handleZoneClick/finishZoneDraw own
  * the actual gesture; this panel just holds the fill parameters the next

@@ -9,8 +9,7 @@ export interface SchematicSidebarProps {
   projectId: string;
 }
 
-/** Schematic-side counterpart of Sidebar.tsx (tmp/design/
- * ui_overhaul_plan.md §3): "Tools" groups the object-creation panels (draw
+/** Schematic-side counterpart of Sidebar.tsx: "Tools" groups the object-creation panels (draw
  * wire/junction/no-connect/label, place symbol) the same way the PCB
  * side's Tools tab groups routing/zone/footprint/graphic; "Netlist / ERC"
  * gets its own tab, mirroring the PCB side's Rules/Sync split for

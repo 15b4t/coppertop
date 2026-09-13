@@ -6,7 +6,8 @@ export interface StatusBarProps {
   engine: PCBViewerEngine;
 }
 
-// One line per reason (§6.6's closed NackReason set) -- a NACK used to be
+// One line per reason (docs/architecture/session-and-protocol.md's
+// closed NACK set) -- a NACK used to be
 // visible only as a console.warn, so a rejected edit looked identical to a
 // successful one from the user's side (the optimistic apply just quietly
 // rolled back). "locked" is by far the most common in practice: real

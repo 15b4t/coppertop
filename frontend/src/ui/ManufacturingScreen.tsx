@@ -46,8 +46,7 @@ const OUTPUTS: Output[] = [
 
 /**
  * All five outputs, all five pre-flight gates, and "Generate package" are
- * real now (Track 2.1-2.4, tmp/planning/
- * architecture_and_ai_feature_build_checklist.md): each kicad-cli argv
+ * real now: each kicad-cli argv
  * shape was verified against a real board/schematic in internal/batch
  * before its endpoint was wired here. Bill of materials reads from the
  * project's schematic (not the board) and surfaces an honest error if none

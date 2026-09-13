@@ -7,8 +7,9 @@ export interface SyncPcbPanelProps {
 }
 
 /**
- * Update-PCB-from-schematic (Phase 3 slice 5, architecture/phase_03.md
- * Δ4) -- forward instantiation only (a netlist component missing from the
+ * Update-PCB-from-schematic (Phase 3 slice 5,
+ * docs/architecture/schematic-editor.md's "Schematic → PCB sync" section)
+ * -- forward instantiation only (a netlist component missing from the
  * board becomes a new footprint; net-reassignment on already-placed pads
  * is a disclosed, not-yet-built follow-up). Preview first (R-SCH-7's own
  * "reviewable change preview before it is applied"), then an explicit

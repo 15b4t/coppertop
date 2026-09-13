@@ -7,7 +7,7 @@ export interface Command {
   group: string;
   key?: string;
   /** Commands that actually do something vs. ones that exist to show
-   * where a planned feature will eventually live (§ui: "show only, say
+   * where a planned feature will eventually live ("show only, say
    * not implemented"). An unimplemented command still runs `run` -- it's
    * just a no-op the caller can leave as `() => {}` -- the toast is shown
    * here, not by the caller, so every screen gets identical wording. */
@@ -22,7 +22,7 @@ export interface CommandPaletteProps {
 }
 
 /**
- * Global ⌘K/Ctrl+K palette (tmp/design's ORTHO mockup: "Search or run a
+ * Global ⌘K/Ctrl+K palette ("Search or run a
  * command"). Mounted once in App.tsx; the command list is assembled fresh
  * per render from whatever the current view actually supports, so it
  * never lists a command for a screen that isn't showing.

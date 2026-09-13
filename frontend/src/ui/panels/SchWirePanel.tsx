@@ -15,8 +15,10 @@ const TOOLS: { mode: SchToolMode; label: string; hint: string }[] = [
 ];
 
 /**
- * Architecture Δ5's remaining CREATE_* actions on top of the canvas
- * (CREATE_WIRE/CREATE_JUNCTION/CREATE_NO_CONNECT/CREATE_LABEL) -- mirrors
+ * The schematic editor's remaining CREATE_* actions
+ * (docs/architecture/schematic-editor.md's "The real action set" section)
+ * on top of the canvas (CREATE_WIRE/CREATE_JUNCTION/CREATE_NO_CONNECT/
+ * CREATE_LABEL) -- mirrors
  * ../panels/RoutingPanel.tsx's tool-mode button pattern. Symbol placement
  * has its own panel (SymbolPanel.tsx) since it also needs a library
  * search box; these four are simple click-to-place gestures with no

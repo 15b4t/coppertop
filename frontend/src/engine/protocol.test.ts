@@ -24,7 +24,7 @@ describe("decodeBuffer", () => {
 });
 
 describe("encodeEnvelope", () => {
-  it("serializes to the exact wire shape (§6.5)", () => {
+  it("serializes to the exact wire shape", () => {
     const env: Envelope = {
       seq: 1,
       doc_version: 0,

@@ -72,7 +72,7 @@ describe("parseTraces", () => {
 describe("parseVias", () => {
   it("splits a stride-6 buffer into vias", () => {
     // float32 round-trip: values are only approximately equal, matching
-    // the geometry buffers' own display-precision-only contract (§6.5).
+    // the geometry buffers' own display-precision-only contract.
     const [via] = parseVias(buffer(6, [10, 20, 0.8, 0.4, 3, 8]));
     expect(via.x).toBeCloseTo(10);
     expect(via.y).toBeCloseTo(20);
@@ -234,7 +234,7 @@ describe("bakeSelectionHighlight", () => {
   });
 });
 
-// Buffer values round-trip through Float32Array (§6.1), so an exact-equal
+// Buffer values round-trip through Float32Array, so an exact-equal
 // assertion on a computed bbox is fighting float32 precision, not testing
 // this project's logic -- toBeCloseTo is the honest comparison here.
 function expectBBoxCloseTo(

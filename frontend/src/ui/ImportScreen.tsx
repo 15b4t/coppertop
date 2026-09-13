@@ -55,7 +55,7 @@ const IMPORTERS: Importer[] = [
 export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScreenProps) {
   const [picked, setPicked] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  // Non-optional (MVP v2 §4.1): a converted board silently becomes the
+  // Non-optional: a converted board silently becomes the
   // user's project, so what conversion actually verified is shown before
   // onImported hands off to the editor, not skipped past.
   const [importResult, setImportResult] = useState<ImportResponse | null>(null);

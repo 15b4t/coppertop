@@ -6,7 +6,7 @@
  * CLAUDE.md: "Back-side footprints render with scale.x = -1, which
  * inverts rotation sense and mirrors text; the engine applies the mirror
  * at the container level and negates the applied angle." At rest there is
- * no per-footprint container (§4.2: one Graphics per layer), so this
+ * no per-footprint container (one Graphics per layer), so this
  * computes the identical result a real `container.scale.x = -1` +
  * `container.rotation = angle` would produce for a child at local (x, y)
  * -- mirror composed *before* rotation, matching how PixiJS (and any

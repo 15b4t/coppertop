@@ -1,12 +1,12 @@
 /**
- * Layer batching / steady-state bake (§4.2): one PixiJS.Graphics per layer
+ * Layer batching / steady-state bake: one PixiJS.Graphics per layer
  * holding all traces/vias/pads/silk in world coordinates. No per-footprint
  * display object exists at rest -- only a drag lift (lift.ts) makes a
  * footprint its own container.
  *
  * Pads/silk are baked with the real local -> world transform (transform.ts),
  * which is what makes a back-side footprint's copper/silk actually render
- * mirrored (§4.2, T-10) instead of just tinting a marker a different color.
+ * mirrored (T-10) instead of just tinting a marker a different color.
  */
 import { Graphics, Text } from "pixi.js";
 import type { DecodedBuffer } from "./protocol";
@@ -33,7 +33,7 @@ export interface Via {
   layerMask: number;
 }
 
-/** Converts a decoded "traces" buffer (stride 6, §6.3) into segments. Pure
+/** Converts a decoded "traces" buffer (stride 6) into segments. Pure
  * and independent of PixiJS, so it's directly testable. */
 export function parseTraces(buf: DecodedBuffer): Segment[] {
   if (buf.stride !== 6) {
@@ -54,7 +54,7 @@ export function parseTraces(buf: DecodedBuffer): Segment[] {
   return segments;
 }
 
-/** Converts a decoded "vias" buffer (stride 6, §6.3) into vias. */
+/** Converts a decoded "vias" buffer (stride 6) into vias. */
 export function parseVias(buf: DecodedBuffer): Via[] {
   if (buf.stride !== 6) {
     throw new Error(`parseVias: unexpected stride ${buf.stride}, want 6`);
@@ -82,9 +82,9 @@ function netAlpha(netId: number, highlightedNetId: number | null | undefined): n
 }
 
 /** Bakes every trace segment into one Graphics, world coordinates, one
- * draw call's worth of geometry per layer (§4.2). Colored with KiCad's real
+ * draw call's worth of geometry per layer. Colored with KiCad's real
  * F_Cu red (theme.ts) as the single best approximation available: the
- * traces buffer (§6.3) carries no per-segment layer, so Phase 1 can't yet
+ * traces buffer carries no per-segment layer, so Phase 1 can't yet
  * tell a front-copper trace from a back- or inner-copper one. */
 export function bakeTraces(
   segments: Segment[],
@@ -111,7 +111,7 @@ export function bakeVias(vias: Via[], color: number = KICAD_THEME.viaCopper, hig
 }
 
 /** World-space bounding box of one trace segment, padded by half its width
- * -- the object-lifecycle protocol's (architecture Δ1) hit-test box for a
+ * -- the object lifecycle protocol's hit-test box for a
  * session-created segment (engine.ts's buildHitGrid), mirroring how
  * computeFootprintBBox is the hit-test box for a footprint. */
 export function segmentBBox(seg: Segment): BBox {
@@ -132,7 +132,7 @@ export function viaBBox(via: Via): BBox {
 }
 
 /** Selection outline for a segment (a wider, KiCad-selection-green stroke
- * over the same path), the Δ1 object-lifecycle counterpart to
+ * over the same path), the object lifecycle protocol's counterpart to
  * bakeSelectionHighlight below (which is footprint-only). */
 export function bakeSegmentHighlight(seg: Segment, color: number = KICAD_THEME.selection): Graphics {
   const g = new Graphics();
@@ -143,7 +143,7 @@ export function bakeSegmentHighlight(seg: Segment, color: number = KICAD_THEME.s
 }
 
 /** Selection outline for a via (a ring just outside its own circle), the
- * Δ1 object-lifecycle counterpart to bakeSelectionHighlight below. */
+ * the object lifecycle protocol's counterpart to bakeSelectionHighlight below. */
 export function bakeViaHighlight(via: Via, color: number = KICAD_THEME.selection): Graphics {
   const g = new Graphics();
   g.circle(via.x, via.y, via.diameter / 2 + 0.15).stroke({ width: 0.15, color, alpha: 0.9 });
@@ -183,7 +183,7 @@ export interface Pad {
   localY: number;
   sizeW: number;
   sizeH: number;
-  shape: number; // §6.3 enum: 1 rect, 2 circle, 3 oval, 4 roundrect, 5 trapezoid, 6 custom
+  shape: number; // enum: 1 rect, 2 circle, 3 oval, 4 roundrect, 5 trapezoid, 6 custom
   localAngle: number;
   netId: number;
   drillD: number;
@@ -193,7 +193,7 @@ export interface Pad {
   rrRatio: number;
 }
 
-/** Converts a decoded "pads" buffer (stride 12, §6.3) into pads, in the
+/** Converts a decoded "pads" buffer (stride 12) into pads, in the
  * same file order as PadRange indexes into. */
 export function parsePads(buf: DecodedBuffer): Pad[] {
   if (buf.stride !== 12) {
@@ -228,7 +228,7 @@ export interface SilkSegment {
   width: number;
 }
 
-/** Converts a decoded "silk" buffer (stride 5, §6.3) into segments. */
+/** Converts a decoded "silk" buffer (stride 5) into segments. */
 export function parseSilk(buf: DecodedBuffer): SilkSegment[] {
   if (buf.stride !== 5) {
     throw new Error(`parseSilk: unexpected stride ${buf.stride}, want 5`);
@@ -256,7 +256,7 @@ export interface GraphicsSegment {
   kind: number; // 1 = segment, 2 = arc-flattened chord (already flattened server-side)
 }
 
-/** Converts a decoded "graphics" buffer (stride 6, §6.3) into board-outline
+/** Converts a decoded "graphics" buffer (stride 6) into board-outline
  * segments. World coordinates already -- unlike pads/silk, Edge.Cuts is
  * not a footprint-local buffer. */
 export function parseGraphics(buf: DecodedBuffer): GraphicsSegment[] {
@@ -289,7 +289,7 @@ export interface CopperArc {
   netId: number;
 }
 
-/** Converts a decoded "arcs" buffer (stride 8, §6.3) into copper trace
+/** Converts a decoded "arcs" buffer (stride 8) into copper trace
  * arcs. */
 export function parseArcs(buf: DecodedBuffer): CopperArc[] {
   if (buf.stride !== 8) {
@@ -315,8 +315,7 @@ export function parseArcs(buf: DecodedBuffer): CopperArc[] {
 /** Bakes the board outline (Edge.Cuts) as plain line segments, in KiCad's
  * real Edge_Cuts color (theme.ts) -- the "graphics" buffer already carries
  * pre-flattened chords for its kind=2 records (see
- * docs/architecture/phase_01.md §6.3), so no client-side flattening is
- * needed here. */
+ * so no client-side flattening is needed here. */
 export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_THEME.edgeCuts): Graphics {
   const g = new Graphics();
   for (const seg of segments) {
@@ -325,7 +324,8 @@ export function bakeGraphics(segments: GraphicsSegment[], color: number = KICAD_
   return g;
 }
 
-/** World-space bounding box of one board-level graphic segment (Δ1's
+/** World-space bounding box of one board-level graphic segment (the
+ * object lifecycle protocol's
  * CREATE_GRAPHIC tool, this session's addition), padded by half its width --
  * same purpose as segmentBBox, for a session-created graphic's hit-test
  * entry (engine.ts's buildHitGrid). */
@@ -339,8 +339,8 @@ export function graphicBBox(seg: GraphicsSegment): BBox {
   };
 }
 
-/** Selection outline for a board-level graphic segment, the Δ1 tool
- * counterpart to bakeSegmentHighlight. */
+/** Selection outline for a board-level graphic segment, the
+ * object-lifecycle-protocol tool's counterpart to bakeSegmentHighlight. */
 export function bakeGraphicHighlight(seg: GraphicsSegment, color: number = KICAD_THEME.selection): Graphics {
   const g = new Graphics();
   g.moveTo(seg.x1, seg.y1)
@@ -368,7 +368,7 @@ export function textBBox(item: TextItem): BBox {
 /** Selection outline for a board-level text item: a dashed-looking (plain,
  * for simplicity) rectangle around its approximate bbox (textBBox) -- text
  * has no single "stroke a path" shape the way a line/via does, so this is
- * the practical equivalent for the Δ1 object-lifecycle protocol's
+ * the practical equivalent for the object lifecycle protocol's
  * selection highlight. */
 export function bakeTextHighlight(item: TextItem, color: number = KICAD_THEME.selection): Graphics {
   const b = textBBox(item);
@@ -403,7 +403,7 @@ export function bakeArcs(arcs: CopperArc[], color: number = KICAD_THEME.copperFr
  * the pad's own local_angle rotation or the footprint's transform. Circle
  * is handled separately by the caller (a true circle, not a polygon).
  * roundrect/trapezoid/custom are approximated as a plain rect -- the same
- * bounding-box approximation §6.3 already commits to for custom pads,
+ * bounding-box approximation this buffer format already commits to for custom pads,
  * extended to roundrect/trapezoid since this buffer carries no corner-
  * radius or trapezoid-delta parameter to render them exactly. */
 function padLocalOutline(pad: Pad): Point[] {
@@ -496,7 +496,7 @@ export function computeFootprintBBox(fp: FootprintMeta, pads: Pad[], silk: SilkS
  * <-> 2 (B.Cu) -- 4 (inner) and 8 (all-copper/THT) are left alone, matching
  * flip.go's flipLayerAtom, which only swaps an explicit F./B. prefix. Each
  * silk segment's local y1/y2 negate; silk carries no per-segment layer
- * field (stride 5, §6.3), so which side it renders on is implied by the
+ * field (stride 5), so which side it renders on is implied by the
  * footprint's own current layer, which the caller flips separately.
  *
  * Without this, a client-initiated or PATCHed flip left decodedPads/
@@ -524,7 +524,7 @@ export function mirrorFootprintGeometry(fp: FootprintMeta, pads: Pad[], silk: Si
   }
 }
 
-/** Maps a pad's layerMask (§6.3 enum: 1 F.Cu, 2 B.Cu, 4 inner, 8 all-copper/
+/** Maps a pad's layerMask (enum: 1 F.Cu, 2 B.Cu, 4 inner, 8 all-copper/
  * THT) to KiCad's real per-side copper color (theme.ts) -- real KiCad
  * colors a pad by whichever copper layer it's actually on, not by the
  * footprint's own side, which matters for THT pads that span both. */
@@ -644,7 +644,7 @@ export function bakeSelectionHighlight(fp: FootprintMeta, pads: Pad[], silk: Sil
 
 /**
  * Bakes each footprint's reference text as a PixiJS bitmap-rendered Text
- * (§6.3: "Phase 1 does not edit text, so text is rendered with a cached
+ * ("Phase 1 does not edit text, so text is rendered with a cached
  * PixiJS bitmap font rather than KiCad's stroke font" -- glyph shapes
  * won't match KiCad exactly, an accepted OQ-3 tradeoff). Rendering *no*
  * text at all is the specific regression CLAUDE.md's "mistakes already
@@ -661,7 +661,7 @@ export function bakeFootprintText(footprints: FootprintMeta[]): Text[] {
   return texts;
 }
 
-/** Bakes the board's own top-level texts (§6.2 board_texts) -- these are
+/** Bakes the board's own top-level texts (board_texts) -- these are
  * already in world coordinates, so no footprint transform applies. */
 export function bakeBoardText(items: TextItem[]): Text[] {
   return items.map((item) => bakeTextItem(computeTextPlacement(item)));

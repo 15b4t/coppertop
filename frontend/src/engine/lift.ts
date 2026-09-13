@@ -1,5 +1,5 @@
 /**
- * Drag lift / re-bake (§4.2) and grid snap (§4.4).
+ * Drag lift / re-bake and grid snap.
  *
  * On pointerdown the engine lifts a footprint: its geometry is removed
  * from the baked layer buffers and re-emitted into a HotContainer in
@@ -10,13 +10,13 @@
  * needs a live renderer to verify visually and isn't implemented here yet
  * -- what's real and tested below is the snap math and the "what do we
  * send on pointerup" computation, which is where a rounding or
- * float32-vs-float64 mistake would silently corrupt a save (§6.5:
- * mutation coordinates must come from authoritative float64 state, never
- * a rendered float32 value).
+ * float32-vs-float64 mistake would silently corrupt a save (CLAUDE.md's
+ * frontend conventions: mutation coordinates must come from authoritative
+ * float64 state, never a rendered float32 value).
  */
 
 /** Snaps value to the nearest multiple of gridSize. gridSize <= 0 disables
- * snapping (§4.4: per-drag modifier key). */
+ * snapping (per-drag modifier key). */
 export function snap(value: number, gridSize: number): number {
   if (gridSize <= 0) return value;
   return Math.round(value / gridSize) * gridSize;
@@ -44,7 +44,7 @@ export class DragSession {
     private readonly angleStep = 90,
   ) {}
 
-  /** Snap reference is the footprint origin (§4.4): dx/dy are added to the
+  /** Snap reference is the footprint origin: dx/dy are added to the
    * origin's authoritative start position before snapping. */
   computePosition(start: Point, delta: Point, snapEnabled = true): Point {
     const x = start.x + delta.x;

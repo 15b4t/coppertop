@@ -28,7 +28,7 @@ export type RatsnestMode = "all" | "selected" | "off";
  * identity, only position (the same "recomputed from live geometry, no
  * cached identity" discipline hittest.ts's own doc comment describes for
  * footprint bboxes) -- so this has to be a tolerance, not an exact ===.
- * 0.01mm safely absorbs float64 round-trip noise (§6.5) while staying far
+ * 0.01mm safely absorbs float64 round-trip noise while staying far
  * below any real, intentionally-separate pad spacing. */
 const COINCIDENCE_EPS_MM = 0.01;
 
@@ -66,8 +66,9 @@ function dist(a: Point, b: Point): number {
 /**
  * Computed client-side from data already present in BOARD_LOAD_META and
  * the traces/vias/arcs buffers -- no schematic/netlist dependency, no new
- * wire protocol (architecture/phase_02.md Δ4: "connect same-net pads with
- * a straight line... a rendering-only addition").
+ * wire protocol (docs/architecture/frontend-rendering-and-ui.md's "The
+ * coppertop redesign": "connect same-net pads with a straight line... a
+ * rendering-only addition").
  *
  * Per net: every pad center, every trace/arc endpoint, and every via
  * center is a point; a union-find groups points into clusters, unioning
@@ -82,7 +83,7 @@ function dist(a: Point, b: Point): number {
  * Disclosed gap: zone fills are not consulted for connectivity. A zone
  * pour genuinely connects any same-net pad it touches in real KiCad, but
  * testing that here would mean a point-in-polygon check against the
- * large-board zone fill geometry (100k+ vertices, architecture §4.6) on
+ * large-board zone fill geometry (100k+ vertices) on
  * every rebake -- the same cost the zone layer itself deliberately avoids
  * by only ever building once per BOARD_LOAD, not on every move (rebake()'s
  * own "zoneLayer ... simply re-attached" comment). A net that's fully
@@ -150,7 +151,7 @@ export function computeRatsnest(
     for (const [a, b] of directEdges) uf.union(a, b);
     // O(n^2) coincidence pass -- fine at per-net point counts (pads plus
     // trace/arc/via geometry on one net), never remotely close to the
-    // whole-board counts §4.3's spatial grid exists to avoid.
+    // whole-board counts the spatial grid in hittest.ts exists to avoid.
     for (let i = 0; i < points.length; i++) {
       for (let j = i + 1; j < points.length; j++) {
         if (dist(points[i], points[j]) < COINCIDENCE_EPS_MM) uf.union(i, j);

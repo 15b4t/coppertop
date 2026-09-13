@@ -8,7 +8,8 @@ export interface SymbolPanelProps {
 }
 
 /**
- * CREATE_SYMBOL (architecture Δ5) on top of the schematic canvas: search/
+ * CREATE_SYMBOL (docs/architecture/schematic-editor.md's "The real action
+ * set" section) on top of the schematic canvas: search/
  * browse the hosted symbol library (internal/symbollib, R-LIB-5/6/9), pick
  * one to arm the placement tool, then click the canvas to place it --
  * mirrors ../panels/FootprintPanel.tsx's exact pattern for the PCB side.

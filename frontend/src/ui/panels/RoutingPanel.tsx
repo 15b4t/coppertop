@@ -13,11 +13,13 @@ const TOOLS: { mode: ToolMode; label: string }[] = [
 ];
 
 /**
- * Phase 2's object lifecycle protocol (architecture Δ1) on top of the
+ * Phase 2's object lifecycle protocol
+ * (docs/architecture/session-and-protocol.md's "The object lifecycle
+ * protocol" section) on top of the
  * canvas: switches which gesture the engine's pointer handlers interpret
  * (select / draw a trace / place a via), and holds the width/layer/via
  * size/drill the NEXT CREATE_TRACE/CREATE_VIA will use. Tool state itself
- * lives in the engine (§4.1: React calls imperative methods, never owns
+ * lives in the engine (React calls imperative methods, never owns
  * per-gesture state) -- this panel just reflects it and drives it.
  */
 export function RoutingPanel({ engine }: RoutingPanelProps) {

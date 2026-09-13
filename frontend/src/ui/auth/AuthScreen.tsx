@@ -11,7 +11,7 @@ type Mode = "login" | "signup" | "forgot";
 
 /** Full-screen auth gate, replacing Phase 1's dev-stub (a hardcoded API
  * key baked into .env) with the real signup/login/password-reset flow
- * backend/internal/auth actually implements (architecture Δ5). This is
+ * backend/internal/auth actually implements (docs/plan/phase_02.md). This is
  * the first thing an unauthenticated visitor sees; ProjectDashboard is
  * the landing page once onAuthenticated fires. */
 export function AuthScreen({ onAuthenticated }: AuthScreenProps) {

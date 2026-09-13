@@ -36,7 +36,7 @@ export interface PCBEditorProps {
 }
 
 // React owns the DOM shell; the engine owns the canvas. They communicate
-// through the event bus, never through render-loop-coupled props (§4.1).
+// through the event bus, never through render-loop-coupled props.
 //
 // State, not a ref, holds the engine: mutating a ref schedules no
 // re-render, which would leave the sidebar holding `null` forever. The

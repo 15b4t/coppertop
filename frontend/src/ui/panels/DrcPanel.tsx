@@ -9,7 +9,8 @@ export interface DrcPanelProps {
 }
 
 /**
- * Real batch DRC (docs/plan/phase_02.md §4.2, architecture Δ3): runs
+ * Real batch DRC (docs/architecture/manufacturing-and-batch-tooling.md's
+ * "The sandbox: two KiCad builds, not one" section): runs
  * kicad-cli against the project's current live state via backend/cmd/
  * server/drc.go and lists every violation, mapped back to this session's
  * live UUID index server-side (each item's on_canvas flag). Clicking an

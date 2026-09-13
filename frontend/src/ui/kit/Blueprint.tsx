@@ -3,8 +3,7 @@ import type { HTMLAttributes } from "react";
 /**
  * The Home/Import screens' featured-card frame: a hairline border plus a
  * small crosshair mark at each corner (`.blueprint`/`.corner` in
- * index.css). Not used anywhere in the editor chrome -- see
- * tmp/design/ui_overhaul_plan.md §1.
+ * index.css). Not used anywhere in the editor chrome.
  */
 export function Blueprint({ className = "", children, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (

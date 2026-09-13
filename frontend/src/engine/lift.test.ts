@@ -44,7 +44,7 @@ describe("DragSession", () => {
     expect(pos.y).toBeCloseTo(17.0);
   });
 
-  it("skips snapping when disabled (modifier key held, §4.4)", () => {
+  it("skips snapping when disabled (modifier key held)", () => {
     const session = new DragSession(0.1, 90);
     const pos = session.computePosition({ x: 10, y: 20 }, { x: 5.037, y: -2.981 }, false);
     expect(pos.x).toBeCloseTo(15.037);
