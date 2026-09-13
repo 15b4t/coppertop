@@ -32,7 +32,7 @@ func readCorpus(t *testing.T, name string) string {
 // files through internal/kicad's completely unmodified lexer/parser/
 // serializer, once ParseSource's head-atom shim (documented on ParseSource
 // itself) sidesteps kicad.Parse's hardcoded "kicad_pcb" check. This is the
-// central grammar-reuse claim of architecture/phase_03.md Δ1, verified
+// central grammar-reuse claim underlying schview's existence, verified
 // against real bytes rather than assumed.
 //
 // Auto-discovers every *.kicad_sch in testdata/schematics/ (mirroring
@@ -41,8 +41,8 @@ func readCorpus(t *testing.T, name string) string {
 // S3-3 (docs/plan/phase_03.md) -- a new corpus file that fails to round-trip
 // now fails this test automatically, instead of silently never being
 // checked because nobody remembered to add its name to a list. Closes the
-// gap docs/architecture.md Part I §1.4 and docs/architecture/phase_03.md's
-// Δ1 disclosed as real, outstanding work.
+// gap docs/architecture.md Part I §1.3 (docs/architecture/schematic-editor.md
+// in full) disclosed as real, outstanding work.
 //
 // No longer CI-skipped (corrected 2026-09-10, same reasoning as
 // internal/kicad/roundtrip_test.go's identical correction): .gitignore now
@@ -132,7 +132,9 @@ func TestExtractArduinoUno(t *testing.T) {
 		t.Errorf("len(LibSymbolIDs) = %d, want 7", len(sch.LibSymbolIDs))
 	}
 
-	// Δ2's open question, answered for this real file: every placed
+	// Symbol library resolution's open question (see
+	// docs/architecture/schematic-editor.md's "Symbol library resolution"),
+	// answered for this real file: every placed
 	// symbol's lib_id resolves against this same file's own embedded
 	// (lib_symbols ..) cache -- no unresolved references, no external
 	// sym-lib-table lookup needed just to render what's already saved.
@@ -151,8 +153,9 @@ func TestExtractArduinoUno(t *testing.T) {
 		t.Errorf("RootSheetInstances[0] = %+v, want Path=/ Page=1", sch.RootSheetInstances[0])
 	}
 
-	// UUID is identity here too, same rule as PCB footprints
-	// (architecture/phase_01.md §5.3): every symbol must carry a real
+	// UUID is identity here too, same rule as PCB footprints (see
+	// docs/architecture/session-and-protocol.md's "The object model: UUID
+	// is identity, `ref` is a label"): every symbol must carry a real
 	// (uuid ..), and every symbol's Reference must be non-empty for a
 	// template file that is meant to be immediately usable.
 	seen := map[string]bool{}
@@ -311,7 +314,9 @@ func TestExtractComplexHierarchy(t *testing.T) {
 		t.Errorf("UnresolvedLibIDs = %v, want none", sch.UnresolvedLibIDs)
 	}
 
-	// The real find for architecture/phase_03.md Δ4: this root file
+	// The real find for the schematic->PCB sync's UUID-path question (see
+	// docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+	// forward-instantiation only"): this root file
 	// instantiates the SAME child sheet file (ampli_ht.kicad_sch) twice,
 	// as two distinct (sheet ..) nodes with two distinct sheet UUIDs.
 	if len(sch.Sheets) != 2 {
@@ -355,7 +360,8 @@ func TestExtractComplexHierarchy(t *testing.T) {
 }
 
 // TestExtractAmpliHtSharedInstancePaths is the sharpest confirmation of
-// architecture/phase_03.md Δ4's open question: a symbol placed in a sheet
+// docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+// forward-instantiation only" open question: a symbol placed in a sheet
 // file that itself gets instantiated twice (see
 // TestExtractComplexHierarchy) does NOT get duplicated on disk. It exists
 // once, with one uuid, in ampli_ht.kicad_sch -- and carries TWO entries in
@@ -417,7 +423,8 @@ func TestExtractAmpliHtSharedInstancePaths(t *testing.T) {
 // TestWriteSVGProducesNonEmptyOutput proves the extracted data is usable
 // end-to-end for a real render, not just structurally present -- this
 // spike's "render one real file faithfully" bar
-// (docs/plan/phase_02.md §8 item 1), even though the deliverable format
+// (docs/plan/phase_02.md §2.4's schematic-format-spike bullet), even
+// though the deliverable format
 // here is a plain SVG dump rather than a production PixiJS view.
 func TestWriteSVGProducesNonEmptyOutput(t *testing.T) {
 	src := readCorpus(t, "Arduino_Uno.kicad_sch")

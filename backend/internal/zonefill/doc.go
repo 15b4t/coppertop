@@ -1,6 +1,6 @@
 // Package zonefill computes in-house copper zone fills for .kicad_pcb
-// zones, resolving OQ-3 (docs/architecture/phase_02.md, docs/plan/phase_02.md
-// RK-4): given a zone's outline polygon and the copper objects it must clear
+// zones, resolving OQ-3 (docs/plan/phase_02.md's RK-4): given a zone's
+// outline polygon and the copper objects it must clear
 // on the same layer/net context (pads, tracks, vias, other zones), it
 // produces the filled-copper geometry — a polygon (or several, when the
 // pour is physically split by exclusions) with holes cut around clearance

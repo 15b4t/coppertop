@@ -204,9 +204,11 @@ func TestGenerateRealKiCadERC(t *testing.T) {
 	cmd := exec.Command("docker", "run", "--rm", "-v", dir+":/work", "-w", "/work",
 		"kicad/kicad:10.0", "kicad-cli", "sch", "erc", "--format", "json", "--output", "/work/erc.json", "generated.kicad_sch")
 	out, runErr := cmd.CombinedOutput()
-	// Exit code only signals crashed-vs-ran (docs/architecture/phase_02.md
-	// Δ3's own established finding for DRC, verified to hold for ERC too
-	// during Phase 3 slice 4) -- a real failure to LOAD the file is what
+	// Exit code only signals crashed-vs-ran (see
+	// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+	// two KiCad builds, not one" -- established there for DRC, verified to
+	// hold for ERC too during Phase 3 slice 4) -- a real failure to LOAD
+	// the file is what
 	// this test actually needs to catch, and that exits non-zero with no
 	// report produced, distinct from "ran and found violations."
 	reportPath := filepath.Join(dir, "erc.json")

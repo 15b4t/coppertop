@@ -10,7 +10,7 @@ import (
 
 // EncodeBuffer writes one binary geometry frame: a 12-byte header
 // (buffer_id, element_count, stride, all little-endian uint32) followed by
-// the flattened float32 values (§6.1). stride is floats per record.
+// the flattened float32 values. stride is floats per record.
 func EncodeBuffer(bufferID, stride uint32, values []float32) []byte {
 	count := uint32(0)
 	if stride > 0 {
@@ -27,7 +27,7 @@ func EncodeBuffer(bufferID, stride uint32, values []float32) []byte {
 }
 
 // Traces extracts top-level (segment ...) nodes into the "traces" buffer
-// layout (§6.3): [x1,y1,x2,y2,width,net_id] per record. nt resolves each
+// layout: [x1,y1,x2,y2,width,net_id] per record. nt resolves each
 // segment's (net ...) field to a stable id regardless of whether the
 // document uses KiCad's pre-v10 numeric convention or v10's name-only one
 // (see kicad.NetTable).
@@ -52,11 +52,11 @@ func Traces(root kicad.Node, nt *kicad.NetTable) []float32 {
 	return out
 }
 
-// Vias extracts top-level (via ...) nodes into the "vias" buffer layout
-// (§6.3): [x,y,diameter,drill,net_id,layer_mask] per record.
+// Vias extracts top-level (via ...) nodes into the "vias" buffer layout:
+// [x,y,diameter,drill,net_id,layer_mask] per record.
 //
 // Simplification: layer_mask is always the all-copper bit (8). Phase 1's
-// non-goals (§9) cap inner-layer fidelity at "one aggregate In.Cu toggle",
+// non-goals cap inner-layer fidelity at "one aggregate In.Cu toggle",
 // so distinguishing a through via from a blind/buried one isn't needed yet
 // -- but this means every via renders as if it spans all copper layers.
 func Vias(root kicad.Node, nt *kicad.NetTable) []float32 {
@@ -84,9 +84,9 @@ func Vias(root kicad.Node, nt *kicad.NetTable) []float32 {
 
 // Arcs extracts top-level (arc ...) nodes -- copper trace arcs, distinct
 // from the straight (segment ...) nodes Traces handles -- into the "arcs"
-// buffer layout (§6.3): [x1,y1,mx,my,x2,y2,width,net_id] per record, start/
+// buffer layout: [x1,y1,mx,my,x2,y2,width,net_id] per record, start/
 // mid/end exactly as KiCad stores them (no flattening: the client owns
-// that, per §6.3).
+// that).
 //
 // Neither corpus board (backend/testdata/boards) contains a top-level
 // (arc ...) node -- both are trace-arc-free layouts -- so this function's
@@ -118,28 +118,31 @@ func Arcs(root kicad.Node, nt *kicad.NetTable) []float32 {
 
 // Graphics extracts the board outline -- top-level (gr_line ...) and
 // (gr_arc ...) nodes on the "Edge.Cuts" layer -- into the "graphics" buffer
-// layout (§6.3): [x1,y1,x2,y2,width,kind] per record, kind 1 = segment,
+// layout: [x1,y1,x2,y2,width,kind] per record, kind 1 = segment,
 // 2 = arc-flattened chord.
 //
 // Scoped to Edge.Cuts only: other graphic layers (Dwgs.User, Cmts.User,
 // F.Fab, ...) are reference/fab markup, not needed to render or edit
-// placement, and are out of the §6.2 payload's stated scope.
+// placement, and are out of the BOARD_LOAD_META payload's stated scope.
 //
-// Deviation from §6.3's prose, recorded rather than silently resolved: the
-// spec's "graphics" stride (6 floats: two endpoints + width + kind) has no
-// room for the curvature (a third point) a client would need to flatten an
-// arc itself, even though the surrounding text says arcs are "flattened
+// Deviation from the original Phase 1 spec's prose
+// (docs/architecture/archive/phase_01.md §6.3, historical/frozen --
+// CLAUDE.md), recorded rather than silently resolved: the spec's
+// "graphics" stride (6 floats: two endpoints + width + kind) has no room
+// for the curvature (a third point) a client would need to flatten an arc
+// itself, even though the surrounding text says arcs are "flattened
 // client-side". The "graphics" row of the stride table taken literally --
 // "kind: 2 = arc-flattened chord" -- describes a record that IS already a
 // flattened chord, which only a stride carrying start+end can hold. This
 // function follows the stride table: gr_arc is flattened here, server-side,
-// to a run of stride-6 kind=2 chord records at up to maxChordErrorMM
-// (§6.3's own stated tolerance); gr_line is a single stride-6 kind=1
-// record. The "arcs" buffer (Arcs, above) is reserved for copper trace
-// arcs, which the client genuinely does need full curvature for (re-baking
-// after a drag, live re-triangulation) -- Edge.Cuts never moves, so
-// pre-flattening it costs nothing. docs/architecture/phase_01.md should be
-// updated to state this explicitly; tracked as a doc-only follow-up.
+// to a run of stride-6 kind=2 chord records at up to maxChordErrorMM (the
+// archived spec's own stated tolerance); gr_line is a single stride-6
+// kind=1 record. The "arcs" buffer (Arcs, above) is reserved for copper
+// trace arcs, which the client genuinely does need full curvature for
+// (re-baking after a drag, live re-triangulation) -- Edge.Cuts never
+// moves, so pre-flattening it costs nothing. None of the current topical
+// architecture docs document this buffer-encoding-level deviation either;
+// still tracked as a doc-only follow-up.
 //
 // Verified against real corpus content: both small.kicad_pcb and
 // medium.kicad_pcb have exactly 6 gr_line and 6 gr_arc nodes on Edge.Cuts.
@@ -218,7 +221,7 @@ func strokeWidth(n kicad.Node) float64 {
 }
 
 // ZonePolygon is one (filled_polygon ...) fill region, the natural
-// per-record unit for the "zone_fill" buffer (§6.2's Zone struct is
+// per-record unit for the "zone_fill" buffer (Zone's own struct is
 // per-buffer_id, i.e. per filled_polygon, not per KiCad (zone ...) object --
 // a single zone with pour split around obstacles legitimately produces many
 // filled_polygon children, verified in medium.kicad_pcb: 20 zones have

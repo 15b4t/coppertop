@@ -8,13 +8,14 @@ import (
 )
 
 // ObjectStore is the immutable-storage interface for source uploads and
-// saved revisions (§3, §7.4). The uploaded source is written once and never
-// modified; each save writes a new revision key.
+// saved revisions (see docs/architecture/storage-and-revisions.md). The
+// uploaded source is written once and never modified; each save writes a
+// new revision key.
 type ObjectStore interface {
 	Put(ctx context.Context, key string, r io.Reader) (uri string, err error)
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	// Delete removes key. Used to discard a revision that failed the
-	// write-verify check (§7.4) before it's ever recorded.
+	// write-verify check before it's ever recorded.
 	Delete(ctx context.Context, key string) error
 }
 
@@ -26,7 +27,7 @@ type LocalDiskStore struct {
 }
 
 // Put writes r to Root/key via temp-file + fsync + atomic rename, matching
-// the non-destructive save discipline used for revisions (§7.4).
+// the non-destructive save discipline used for revisions.
 func (s *LocalDiskStore) Put(_ context.Context, key string, r io.Reader) (string, error) {
 	path := filepath.Join(s.Root, key)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -2,7 +2,9 @@ package ws
 
 import "encoding/json"
 
-// Action is the closed set of Phase 1 mutation commands (§1.2, §6.5).
+// Action is the closed set of mutation commands (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol (real action set, verified against code)").
 type Action string
 
 // The closed set of Action values.
@@ -30,7 +32,9 @@ const (
 	ActionEditObject      Action = "EDIT_OBJECT"
 )
 
-// Envelope is every client -> server command frame (§6.5). Every mutation
+// Envelope is every client -> server command frame (see
+// docs/architecture/session-and-protocol.md's "The envelope, and the
+// closed NACK set"). Every mutation
 // carries seq and doc_version; there is no bare command frame. FenceToken
 // (ISS-09) echoes back the token from the most recent LEASE frame the
 // client received (LeaseFrame.FenceToken) -- omitted/zero from a client
@@ -160,8 +164,9 @@ type EditObjectParams struct {
 	Clearance *float64 `json:"clearance,omitempty"`
 }
 
-// NackReason is the closed set of NACK reasons (§6.6). Every value must have
-// a defined client-side rollback.
+// NackReason is the closed set of NACK reasons (see
+// docs/architecture/session-and-protocol.md's "The envelope, and the
+// closed NACK set"). Every value must have a defined client-side rollback.
 type NackReason string
 
 // The closed set of NackReason values.
@@ -174,7 +179,7 @@ const (
 	NackLocked        NackReason = "locked"
 )
 
-// AckFrame acknowledges an applied command (§6.6). Action/TargetUUID/
+// AckFrame acknowledges an applied command. Action/TargetUUID/
 // Parameters are populated when the client has no other way to know what
 // actually changed -- concretely, UNDO/REDO's own sender never applied
 // anything optimistically (unlike MOVE/ROTATE/FLIP, which already know
@@ -199,7 +204,7 @@ type AckFrame struct {
 }
 
 // NackFrame rejects a command; the client rolls back to its pre-drag
-// transform (§6.6).
+// transform.
 type NackFrame struct {
 	Type   string     `json:"type"` // "NACK"
 	Seq    uint64     `json:"seq"`
@@ -208,7 +213,7 @@ type NackFrame struct {
 }
 
 // PatchFrame broadcasts another session's applied mutation to read-only
-// observers (§6.6).
+// observers.
 type PatchFrame struct {
 	Type       string          `json:"type"` // "PATCH"
 	DocVersion uint64          `json:"doc_version"`
@@ -222,13 +227,13 @@ type PatchFrame struct {
 }
 
 // ResyncFrame tells the client to discard and rebuild its state from a fresh
-// BOARD_LOAD (§6.6, §5.6).
+// BOARD_LOAD.
 type ResyncFrame struct {
 	Type       string `json:"type"` // "RESYNC"
 	DocVersion uint64 `json:"doc_version"`
 }
 
-// ErrorFrame reports a session-level failure (§6.6).
+// ErrorFrame reports a session-level failure.
 type ErrorFrame struct {
 	Type   string `json:"type"` // "ERROR"
 	Code   string `json:"code"`
@@ -236,7 +241,7 @@ type ErrorFrame struct {
 	Fatal  bool   `json:"fatal"`
 }
 
-// LeaseFrame reports write-lease state (§5.4, §6.6). FenceToken (ISS-09) is
+// LeaseFrame reports write-lease state. FenceToken (ISS-09) is
 // the current lease's monotonic fencing token, sent whenever WriteAccess is
 // true so the client can echo it on every mutation it sends thereafter
 // (Envelope.FenceToken) -- see store.LeaseInfo's doc comment for exactly
@@ -251,7 +256,9 @@ type LeaseFrame struct {
 	FenceToken  uint64 `json:"fence_token,omitempty"`
 }
 
-// SavedFrame confirms a verified, written revision (§6.6, §7.4).
+// SavedFrame confirms a verified, written revision (see
+// docs/architecture/storage-and-revisions.md's "The core model:
+// content-addressed blobs + event-sourced revisions").
 type SavedFrame struct {
 	Type       string `json:"type"` // "SAVED"
 	Revision   int64  `json:"revision"`

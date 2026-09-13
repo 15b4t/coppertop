@@ -9,26 +9,20 @@ import (
 // docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
 // hardening".
 //
-// MaxSourceBytes was raised from 64MB to 128MB once the arena representation
-// (arena.go) made a board of that size affordable to hold: at the measured
-// ~2.7x resident-to-source ratio a maxed-out board costs ~345MB per open
-// session, where under the previous 80-byte-per-node representation the same
-// file would have cost ~1.2GB. The cap was genuinely binding on real boards,
-// not hypothetically -- two real files had to be rejected at 64MB
-// (jetson-agx-thor-baseboard 81MB, vme-wren 66MB); both parse and round-trip
-// byte-exact under the new cap, verified directly rather than assumed.
+// MaxSourceBytes is set by what the arena representation (arena.go) makes
+// affordable to hold resident for a whole open session, not an arbitrary
+// round number -- real boards have needed the current cap, so it isn't
+// theoretical headroom.
 //
-// The other guards above are what still bound adversarial input, and none of
-// them moved: maxTokens (50M) binds first on pathological input, since 128MB
-// of nothing but "(" would be 128M tokens. MaxDepth is deliberately NOT
-// scaled with this -- it is a stack-overflow guard against hostile input, not
-// a capacity knob. Measured maximum nesting depth across the whole corpus is
-// 6-7 against a guard of 128; raising it helps no legitimate file and only
-// widens the adversarial window.
+// The other guard, MaxDepth, bounds adversarial input independently of
+// MaxSourceBytes: it is a stack-overflow guard against hostile nesting, not
+// a capacity knob, so it is deliberately not scaled up alongside
+// MaxSourceBytes -- real files nest nowhere near this deep. maxTokens (see
+// lexer.go) binds first on pathological input regardless, since a file of
+// nothing but "(" is almost entirely tokens.
 //
-// Note the per-account storage quota (migrations/0002_accounts.sql, 1 GiB
-// default) is the other limit a large board runs into: at this cap an account
-// holds ~8 maximum-size boards before their revisions matter.
+// The per-account storage quota (migrations/0002_accounts.sql) is the other
+// limit a large board runs into.
 const (
 	MaxSourceBytes = 128 * 1024 * 1024
 	MaxDepth       = 128
@@ -72,12 +66,12 @@ func ParseAs(ctx context.Context, src, wantRoot string) (*Document, error) {
 	}
 
 	d := &Document{src: src, srcLen: uint32(len(src)), root: noNode}
-	// Reserve the arena up front from the corpus-measured node density
-	// (7.1 bytes per node on small.kicad_pcb, 9.5 on large.kicad_pcb), so a large
-	// board's 5.9M nodes don't cost a chain of doubling reallocations. An
-	// underestimate is harmless -- append grows it -- so the divisor is tuned to
-	// the sparse end: large boards, the ones that matter, need no regrowth at all
-	// and carry ~6% slack, while a dense small board pays one cheap realloc.
+	// Reserve the arena up front from a corpus-measured node density, so a
+	// large board's node count doesn't cost a chain of doubling
+	// reallocations. An underestimate is harmless -- append grows it -- so
+	// the divisor is tuned to the sparse end: a large board, the one that
+	// matters, needs no regrowth at all, while a dense small board pays one
+	// cheap realloc.
 	d.nodes = make([]nodeRec, 0, len(src)/9+16)
 
 	p := &parser{lex: newLexer(src), ctx: ctx, d: d}

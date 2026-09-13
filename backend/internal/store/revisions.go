@@ -8,8 +8,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// RevisionStore is the revisions table (§7.4 point 4): one row per saved,
-// verified revision.
+// RevisionStore is the revisions table (see
+// docs/architecture/storage-and-revisions.md's "The core model:
+// content-addressed blobs + event-sourced revisions"): one row per
+// saved, verified revision.
 type RevisionStore struct {
 	db DBTX
 }
@@ -98,9 +100,9 @@ type Revision struct {
 	DocVersion     uint64
 	Bytes          int
 	SHA256Hex      string
-	Retained       bool              // true if this is a permanently-kept checkpoint, exempt from demotion (§3.1)
+	Retained       bool              // true if this is a permanently-kept checkpoint, exempt from demotion
 	CommandID      uint64            // this revision's session_commands high-water mark at save time
-	EngineVersions map[string]string // versioned-engine tags that produced this checkpoint's content (§3.6)
+	EngineVersions map[string]string // versioned-engine tags that produced this checkpoint's content
 }
 
 // scanRevision reads the standard revisions-row column set into a Revision,
@@ -145,10 +147,11 @@ func (r *RevisionStore) Get(ctx context.Context, projectID string, n int) (Revis
 
 // CurrentCheckpoint returns the most recently saved revision that is
 // currently kept as a real stored blob (uri IS NOT NULL). Before ISS-03
-// this was, by construction, the ONLY such row per project (architecture
-// Δ2's "always cache the latest reconstructed file" policy) -- that is no
-// longer true: a retained checkpoint (ISS-03, storage_design_proposal.md
-// §3.1) also keeps a non-null uri indefinitely, so several rows can have a
+// this was, by construction, the ONLY such row per project ("always cache
+// the latest reconstructed file" policy) -- that is no longer true: a
+// retained checkpoint (ISS-03, see docs/architecture/storage-and-revisions.md's
+// "Retained checkpoints, promotion, thinning, pruning") also keeps a
+// non-null uri indefinitely, so several rows can have a
 // real stored blob at once. This method still returns the right thing for
 // its actual purpose ("what does the project's live session diff against /
 // what does a plain download of 'the current state' serve" -- the highest
@@ -168,7 +171,9 @@ func (r *RevisionStore) CurrentCheckpoint(ctx context.Context, projectID string)
 // LastRetainedCheckpoint returns the most recently saved retained checkpoint
 // (ISS-03) -- the byte-accounting anchor ShouldPromote measures "accumulated
 // command bytes since" against, and the row whose EngineVersions a new save
-// compares itself to for the engine-version-change promotion trigger (§3.6).
+// compares itself to for the engine-version-change promotion trigger (see
+// docs/architecture/storage-and-revisions.md's "Replay purity (why this
+// all has to be argued, not assumed)").
 func (r *RevisionStore) LastRetainedCheckpoint(ctx context.Context, projectID string) (Revision, bool, error) {
 	rev, err := scanRevision(r.db.QueryRow(ctx, `
 		SELECT `+revisionColumns+` FROM revisions
@@ -182,7 +187,9 @@ func (r *RevisionStore) LastRetainedCheckpoint(ctx context.Context, projectID st
 }
 
 // OldestRetainedCheckpoint returns the least recently saved retained
-// checkpoint still standing -- the prune floor (§3.4): session_commands rows
+// checkpoint still standing -- the prune floor (see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning"): session_commands rows
 // below its CommandID are safe to delete because this checkpoint's own blob
 // (once verified, see handleSave) can always stand in for them as a replay
 // base.
@@ -227,8 +234,9 @@ func (r *RevisionStore) RetainedCheckpointNumbers(ctx context.Context, projectID
 // reconstructRevision's replay base (cmd/server/handlers.go): replaying only
 // the commands strictly after this checkpoint's doc_version, instead of
 // always from the original upload, is what makes pruning session_commands
-// below a retained checkpoint's floor safe (storage_design_proposal.md §3.1
-// step 1; ISS-03's central correctness dependency).
+// below a retained checkpoint's floor safe (see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning"; ISS-03's central correctness dependency).
 func (r *RevisionStore) NearestCheckpointAtOrBefore(ctx context.Context, projectID string, targetDocVersion uint64) (Revision, bool, error) {
 	rev, err := scanRevision(r.db.QueryRow(ctx, `
 		SELECT `+revisionColumns+` FROM revisions
@@ -255,7 +263,8 @@ func (r *RevisionStore) ClearCheckpoint(ctx context.Context, projectID string, n
 }
 
 // Demote is ClearCheckpoint under the name the retention thinning pass
-// (ISS-03, storage_design_proposal.md §3.3) actually calls it by: un-retain
+// (ISS-03, see docs/architecture/storage-and-revisions.md's "Retained
+// checkpoints, promotion, thinning, pruning") actually calls it by: un-retain
 // revision n and release its blob's uri, exactly the same one UPDATE
 // ClearCheckpoint already performs -- there is no behavioral difference, it
 // exists as a named alias so call sites read according to which of the two

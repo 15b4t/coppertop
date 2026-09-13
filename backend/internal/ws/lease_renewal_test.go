@@ -16,7 +16,7 @@ import (
 
 // newRouterTestServerWithTTL is newRouterTestServerWithBoard's own setup,
 // but with a caller-chosen (short) LeaseTTL so a renewal test doesn't have
-// to sleep through a real 30s (§5.4) to prove anything.
+// to sleep through a real 30s TTL to prove anything.
 func newRouterTestServerWithTTL(t *testing.T, ttl time.Duration) *httptest.Server {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")

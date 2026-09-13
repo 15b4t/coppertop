@@ -16,7 +16,8 @@ import (
 // realKiCad7Build finds the real installed kicad-cli on PATH and describes
 // exactly what this project has verified it can do -- confirmed by hand
 // against a real invocation (see this file's own tests, and
-// docs/architecture/phase_02.md Δ3) before being written here, not guessed
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+// two KiCad builds, not one") before being written here, not guessed
 // from a version number. MaxOpenableFormatVersion is set to exactly the one
 // confirmed-openable value (medium.kicad_pcb's), not a guessed boundary
 // between it and the confirmed-unopenable small/large.kicad_pcb version --
@@ -141,7 +142,8 @@ func TestPCBExportDrillAgainstRealBoard(t *testing.T) {
 // version-capability model actually gates on real data: a KiCad-9-format
 // board (small.kicad_pcb) is refused before ever execing kicad-cli, the
 // same real refusal this project confirmed by hand
-// (docs/architecture/phase_02.md Δ3) -- verified here by using the file's
+// (docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+// two KiCad builds, not one") -- verified here by using the file's
 // *real* format version (20241229), not a synthetic one.
 func TestFileVersionTooNewIsRefusedWithoutInvokingKiCad(t *testing.T) {
 	s := testSandbox(t)
@@ -169,8 +171,10 @@ func TestUnsupportedOperationIsRefused(t *testing.T) {
 	}
 }
 
-// TestScratchDirectoryIsWipedAfterJob confirms Δ3's "wipe unconditionally"
-// rule: no batch-* directories survive past Run returning.
+// TestScratchDirectoryIsWipedAfterJob confirms the sandbox's "wipe
+// unconditionally" rule (docs/architecture/manufacturing-and-batch-tooling.md's
+// "The sandbox: two KiCad builds, not one"): no batch-* directories
+// survive past Run returning.
 func TestScratchDirectoryIsWipedAfterJob(t *testing.T) {
 	workDir := t.TempDir()
 	build := realKiCad7Build(t)
@@ -218,7 +222,8 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 }
 
 // realKiCad9DockerBuild describes the real kicad/kicad:9.0 Docker image,
-// verified by hand (docs/architecture/phase_02.md Δ3, OQ-15 resolution)
+// verified by hand (docs/architecture/manufacturing-and-batch-tooling.md's
+// "The sandbox: two KiCad builds, not one", OQ-15 resolution)
 // against all three corpus boards before being written here: it opens
 // medium.kicad_pcb (KiCad-7-era) and small/large.kicad_pcb (KiCad-9-era)
 // alike, and has a real drc subcommand 7.0.11 lacks entirely. Skips (not
@@ -257,8 +262,9 @@ func largeBoard(t *testing.T) []byte {
 }
 
 // drcReport mirrors just the fields this project actually consumes from a
-// real kicad-cli DRC JSON report (verified shape, docs/architecture/
-// phase_02.md Δ3's OQ-4 resolution) -- not the full schema.
+// real kicad-cli DRC JSON report (verified shape, see
+// docs/architecture/manufacturing-and-batch-tooling.md's "The sandbox:
+// two KiCad builds, not one", OQ-4 resolution) -- not the full schema.
 type drcReport struct {
 	Violations []struct {
 		Severity string `json:"severity"`

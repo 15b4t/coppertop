@@ -2,9 +2,11 @@ package view
 
 import "math"
 
-// maxChordErrorMM is the flattening tolerance from §6.3 ("maximum chord
-// error of 0.01mm"). Applied here, server-side, only to Edge.Cuts
-// board-outline curves (see Graphics's doc comment for why).
+// maxChordErrorMM is the flattening tolerance from the original Phase 1
+// spec (docs/architecture/archive/phase_01.md §6.3, historical/frozen --
+// CLAUDE.md): "maximum chord error of 0.01mm". Applied here, server-side,
+// only to Edge.Cuts board-outline curves (see Graphics's doc comment for
+// why).
 const maxChordErrorMM = 0.01
 
 // point is a local xy pair used by the arc/circle flattening helpers.

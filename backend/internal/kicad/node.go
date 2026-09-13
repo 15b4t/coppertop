@@ -64,6 +64,18 @@ func (n Node) rec() *nodeRec {
 	return &n.d.nodes[n.i]
 }
 
+// tailOf, nextOf and setNextOf name the two arena/ring fields the child-list
+// mutators below thread through repeatedly (nodeRec.tail, nodeRec.nextSibling
+// -- see arena.go's "Why the child list is circular"). These are Document
+// methods taking a plain index, not Node methods, since the index they
+// operate on is frequently a different node than any receiver Node in scope
+// (a sibling, a ring's tail, ...) -- binding them to an unrelated receiver
+// would only be confusing, not shorter.
+func (d *Document) tailOf(i int32) int32    { return d.nodes[i].tail }
+func (d *Document) nextOf(i int32) int32    { return d.nodes[i].nextSibling }
+func (d *Document) setNextOf(i, next int32) { d.nodes[i].nextSibling = next }
+func (d *Document) setTailOf(i, tail int32) { d.nodes[i].tail = tail }
+
 // Kind reports whether n is a list or an atom. The zero Node reports
 // KindList, matching an empty list, so a walk over a missing subtree is a
 // no-op rather than a panic.
@@ -71,7 +83,7 @@ func (n Node) Kind() Kind {
 	if n.d == nil {
 		return KindList
 	}
-	if n.d.nodes[n.i].tail == atomRec {
+	if n.d.tailOf(n.i) == atomRec {
 		return KindAtom
 	}
 	return KindList
@@ -137,11 +149,11 @@ func (n Node) SetTrailing(trailing string) {
 // a ring whose stored end is the *last* child, so the first child is the
 // one the last points back at (see arena.go).
 func (n Node) first() int32 {
-	t := n.d.nodes[n.i].tail
+	t := n.d.tailOf(n.i)
 	if t < 0 { // noNode or atomRec: no children either way
 		return noNode
 	}
-	return n.d.nodes[t].nextSibling
+	return n.d.nextOf(t)
 }
 
 // Head returns the first child's raw text for a list node, e.g. "footprint",
@@ -167,12 +179,12 @@ func (n Node) NumChildren() int {
 	if n.d == nil {
 		return 0
 	}
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail < 0 {
 		return 0
 	}
 	count := 1
-	for c := n.d.nodes[tail].nextSibling; c != tail; c = n.d.nodes[c].nextSibling {
+	for c := n.d.nextOf(tail); c != tail; c = n.d.nextOf(c) {
 		count++
 	}
 	return count
@@ -190,16 +202,16 @@ func (n Node) ChildAt(i int) Node {
 	if n.d == nil || i < 0 {
 		return Node{}
 	}
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail < 0 {
 		return Node{}
 	}
-	c := n.d.nodes[tail].nextSibling
+	c := n.d.nextOf(tail)
 	for ; i > 0; i-- {
 		if c == tail {
 			return Node{} // past the end
 		}
-		c = n.d.nodes[c].nextSibling
+		c = n.d.nextOf(c)
 	}
 	return Node{d: n.d, i: c}
 }
@@ -235,16 +247,16 @@ func (n Node) ChildrenFrom(skip int) func(func(Node) bool) {
 		if n.d == nil {
 			return
 		}
-		tail := n.d.nodes[n.i].tail
+		tail := n.d.tailOf(n.i)
 		if tail < 0 {
 			return
 		}
-		c := n.d.nodes[tail].nextSibling
+		c := n.d.nextOf(tail)
 		for ; skip > 0; skip-- {
 			if c == tail {
 				return
 			}
-			c = n.d.nodes[c].nextSibling
+			c = n.d.nextOf(c)
 		}
 		// No list can hold more children than the arena has nodes, so this
 		// bound is never reached by a well-formed ring; it only fires if the
@@ -252,7 +264,7 @@ func (n Node) ChildrenFrom(skip int) func(func(Node) bool) {
 		// per child is immaterial next to the work any real body does.
 		budget := len(n.d.nodes) + 1
 		for {
-			next := n.d.nodes[c].nextSibling
+			next := n.d.nextOf(c)
 			if !yield(Node{d: n.d, i: c}) {
 				return
 			}
@@ -284,15 +296,15 @@ func (n Node) Child(head string) Node {
 func (n Node) AppendChild(child Node) {
 	n.mustList("AppendChild")
 	n.mustSameDoc(child, "AppendChild")
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail == noNode {
-		n.d.nodes[child.i].nextSibling = child.i // ring of one
-		n.d.nodes[n.i].tail = child.i
+		n.d.setNextOf(child.i, child.i) // ring of one
+		n.d.setTailOf(n.i, child.i)
 		return
 	}
-	n.d.nodes[child.i].nextSibling = n.d.nodes[tail].nextSibling // -> old first
-	n.d.nodes[tail].nextSibling = child.i
-	n.d.nodes[n.i].tail = child.i
+	n.d.setNextOf(child.i, n.d.nextOf(tail)) // -> old first
+	n.d.setNextOf(tail, child.i)
+	n.d.setTailOf(n.i, child.i)
 }
 
 // InsertChildAt inserts child so that it becomes n's index'th child. An
@@ -302,23 +314,23 @@ func (n Node) AppendChild(child Node) {
 func (n Node) InsertChildAt(child Node, index int) {
 	n.mustList("InsertChildAt")
 	n.mustSameDoc(child, "InsertChildAt")
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail == noNode || index >= n.NumChildren() {
 		n.AppendChild(child)
 		return
 	}
 	if index <= 0 {
 		// New first child: splice in after the tail, leaving tail alone.
-		n.d.nodes[child.i].nextSibling = n.d.nodes[tail].nextSibling
-		n.d.nodes[tail].nextSibling = child.i
+		n.d.setNextOf(child.i, n.d.nextOf(tail))
+		n.d.setNextOf(tail, child.i)
 		return
 	}
-	prev := n.d.nodes[tail].nextSibling
+	prev := n.d.nextOf(tail)
 	for i := 1; i < index; i++ {
-		prev = n.d.nodes[prev].nextSibling
+		prev = n.d.nextOf(prev)
 	}
-	n.d.nodes[child.i].nextSibling = n.d.nodes[prev].nextSibling
-	n.d.nodes[prev].nextSibling = child.i
+	n.d.setNextOf(child.i, n.d.nextOf(prev))
+	n.d.setNextOf(prev, child.i)
 }
 
 // RemoveChild detaches target from n's children (by node identity, not by
@@ -334,24 +346,24 @@ func (n Node) RemoveChild(target Node) (index int, ok bool) {
 	if target.IsNil() || target.d != n.d {
 		return -1, false
 	}
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail == noNode {
 		return -1, false
 	}
 	prev := tail
 	i := 0
 	for {
-		c := n.d.nodes[prev].nextSibling
+		c := n.d.nextOf(prev)
 		if c == target.i {
 			if c == prev { // the only child
-				n.d.nodes[n.i].tail = noNode
+				n.d.setTailOf(n.i, noNode)
 			} else {
-				n.d.nodes[prev].nextSibling = n.d.nodes[c].nextSibling
+				n.d.setNextOf(prev, n.d.nextOf(c))
 				if c == tail {
-					n.d.nodes[n.i].tail = prev
+					n.d.setTailOf(n.i, prev)
 				}
 			}
-			n.d.nodes[c].nextSibling = noNode
+			n.d.setNextOf(c, noNode)
 			return i, true
 		}
 		if c == tail {
@@ -366,31 +378,31 @@ func (n Node) RemoveChild(target Node) (index int, ok bool) {
 // with exactly keep children (fewer, if it had fewer to begin with).
 func (n Node) TruncateChildren(keep int) {
 	n.mustList("TruncateChildren")
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail == noNode {
 		return
 	}
 	if keep <= 0 {
-		n.d.nodes[n.i].tail = noNode
+		n.d.setTailOf(n.i, noNode)
 		return
 	}
-	first := n.d.nodes[tail].nextSibling
+	first := n.d.nextOf(tail)
 	c := first
 	for i := 1; i < keep; i++ {
 		if c == tail {
 			return // already shorter than keep
 		}
-		c = n.d.nodes[c].nextSibling
+		c = n.d.nextOf(c)
 	}
-	n.d.nodes[c].nextSibling = first
-	n.d.nodes[n.i].tail = c
+	n.d.setNextOf(c, first)
+	n.d.setTailOf(n.i, c)
 }
 
 // SetChildren replaces n's children with exactly the given nodes, in order.
 // Every node must belong to the same Document.
 func (n Node) SetChildren(children []Node) {
 	n.mustList("SetChildren")
-	n.d.nodes[n.i].tail = noNode
+	n.d.setTailOf(n.i, noNode)
 	for _, c := range children {
 		n.AppendChild(c)
 	}
@@ -419,7 +431,7 @@ func (n Node) LastChild() Node {
 	if n.d == nil {
 		return Node{}
 	}
-	tail := n.d.nodes[n.i].tail
+	tail := n.d.tailOf(n.i)
 	if tail < 0 {
 		return Node{}
 	}

@@ -35,7 +35,7 @@ type LeaseInfo struct {
 	FenceToken uint64
 }
 
-// LeaseStore implements the write-lease state machine (§5.4) against the
+// LeaseStore implements the write-lease state machine against the
 // projects table. The board and the schematic each get their own lease
 // row (write_lease_session_id/write_lease_expires_at/fence_token and
 // sch_write_lease_session_id/sch_write_lease_expires_at/sch_fence_token,
@@ -65,7 +65,7 @@ func NewSchematicLeaseStore(pool *pgxpool.Pool) *LeaseStore {
 
 // Acquire claims projectID's write lease for sessionID if the lease is
 // currently unheld, expired, or already held by sessionID (a heartbeat
-// renewal is just Acquire called again). ttl is normally 30s (§5.4). On
+// renewal is just Acquire called again). ttl is normally 30s. On
 // failure it returns the current holder's info alongside ErrLeaseHeld.
 //
 // previousHolder reports who held the lease immediately before this call
@@ -138,7 +138,7 @@ func (s *LeaseStore) current(ctx context.Context, projectID string) (LeaseInfo, 
 // Release nulled the column and won that race, the fresh Attach's Acquire
 // would see no previous holder and incorrectly conclude nobody's undo
 // history needs clearing. Only advancing the expiry keeps the WHERE clause
-// above treating the lease as available (§5.4's contract callers observe is
+// above treating the lease as available (the contract callers observe is
 // unchanged) while preserving who last held it for the next Acquire to see.
 func (s *LeaseStore) Release(ctx context.Context, projectID, sessionID string) error {
 	query := fmt.Sprintf(`

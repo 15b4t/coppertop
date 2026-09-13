@@ -8,7 +8,7 @@ import (
 )
 
 // LoggedCommand is one row of session_commands, as needed for recovery
-// replay (§5.6).
+// replay.
 type LoggedCommand struct {
 	CommandID  uint64 // server-assigned identity (migration 0009_command_id.sql); the real row identity/ordering key, independent of the client-assigned, per-connection Seq below.
 	Seq        uint64
@@ -18,8 +18,10 @@ type LoggedCommand struct {
 	DocVersion uint64
 }
 
-// CommandLog is the append-only session_commands log (§5.5, §5.6): the
-// server appends a command here before sending ACK, never after.
+// CommandLog is the append-only session_commands log (see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed,
+// and the order matters"): the server appends a command here before
+// sending ACK, never after.
 type CommandLog struct {
 	pool *pgxpool.Pool
 }
@@ -68,7 +70,7 @@ func (c *CommandLog) Append(ctx context.Context, projectID string, seq uint64, a
 // Fetch returns every logged command for projectID in command_id order (the
 // row's real, server-assigned identity, ISS-01 -- seq is only a
 // per-connection ordering/idempotency hint and is not safe to ORDER BY
-// across reconnects), for recovery replay (§5.6): re-parse the immutable
+// across reconnects), for recovery replay: re-parse the immutable
 // source, then replay this log to reach the same doc_version deterministically.
 func (c *CommandLog) Fetch(ctx context.Context, projectID string) ([]LoggedCommand, error) {
 	rows, err := c.pool.Query(ctx, `
@@ -161,9 +163,11 @@ func (c *CommandLog) MaxCommandID(ctx context.Context, projectID string) (uint64
 // SumParamsBytesSince returns the total size, in bytes, of every logged
 // command's params_json for projectID with command_id > sinceCommandID --
 // the accumulated-bytes-since-last-retained-checkpoint figure ISS-03's
-// promotion trigger (retention.ShouldPromote, storage_design_proposal.md
-// §3.2) compares against CHECKPOINT_PROMOTION_BYTES. Counting bytes rather
-// than row count is deliberate (§3.2's own rationale): a CREATE_ZONE row
+// promotion trigger (retention.ShouldPromote, see
+// docs/architecture/storage-and-revisions.md's "Retained checkpoints,
+// promotion, thinning, pruning") compares against
+// CHECKPOINT_PROMOTION_BYTES. Counting bytes rather than row count is
+// deliberate: a CREATE_ZONE row
 // carrying stored fill geometry (ISS-05) can be orders of magnitude larger
 // than a MOVE_COMPONENT row, so row count is a poor proxy for what's
 // actually being bounded.
@@ -210,17 +214,19 @@ func (c *CommandLog) FetchBetween(ctx context.Context, projectID string, sinceDo
 
 // PruneBelow deletes every session_commands row for projectID with
 // command_id < belowCommandID (the oldest retained checkpoint's CommandID --
-// the prune floor, §3.4), in bounded batches of batchSize rows at a time
+// the prune floor, see docs/architecture/storage-and-revisions.md's
+// "Retained checkpoints, promotion, thinning, pruning"), in bounded
+// batches of batchSize rows at a time
 // until a batch affects zero rows, returning the total number of rows
 // deleted. Postgres DELETE has no direct LIMIT, so this uses the standard
 // bounded-batch-delete idiom: DELETE ... WHERE ctid IN (SELECT ctid ... LIMIT
 // n).
 //
 // This runs synchronously, in the request path, immediately after the save
-// that triggered a promotion -- not via a separate async job queue, which is
-// what storage_design_proposal.md §3.4 guardrail 3 describes for the general
-// case ("large DELETEs on a hot table are their own outage"). That guardrail
-// is about an unbounded backlog; it doesn't apply here by construction: the
+// that triggered a promotion -- not via a separate async job queue, which
+// would be the safer default for the general case ("large DELETEs on a hot
+// table are their own outage"). That concern is about an unbounded
+// backlog; it doesn't apply here by construction: the
 // byte-threshold promotion trigger (ShouldPromote) already caps how large a
 // single project's prunable backlog can grow between two retained
 // checkpoints to roughly CHECKPOINT_PROMOTION_BYTES worth of params_json --

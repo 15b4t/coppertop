@@ -1,8 +1,9 @@
 // Package schview is the Phase 2 `.kicad_sch` format spike
-// (docs/plan/phase_02.md §8 item 1). It walks a parsed schematic tree and
-// extracts symbols, wires, junctions, and hierarchical sheets, using
-// internal/kicad's existing lossless S-expression lexer/parser/serializer
-// completely unmodified (docs/architecture/phase_01.md §5.2).
+// (docs/plan/phase_02.md §2.4's schematic-format-spike bullet). It walks
+// a parsed schematic tree and extracts symbols, wires, junctions, and
+// hierarchical sheets, using internal/kicad's existing lossless
+// S-expression lexer/parser/serializer completely unmodified (see
+// docs/architecture/kicad-format-and-parsing.md's "What it does").
 //
 // This is intentionally small and read-oriented -- a spike deliverable, not
 // a production schematic engine. It does not mutate anything, has no
@@ -26,8 +27,9 @@ import (
 //
 // A .kicad_sch file is the same S-expression grammar as a .kicad_pcb file --
 // same parenthesized lists, same bare/quoted atom rules, same escaping --
-// confirming the grammar-level half of docs/architecture/phase_03.md Δ1's
-// hypothesis. The root list's head is the only difference the grammar sees,
+// confirming the grammar-level half of the schematic-editor's own
+// hypothesis (docs/architecture/schematic-editor.md's "What it is"). The
+// root list's head is the only difference the grammar sees,
 // so kicad.ParseAs handles it directly with no shimming of the source bytes;
 // this package's earlier 10-byte "(kicad_sch" -> "(kicad_pcb" prefix swap
 // existed only because kicad.Parse hardcoded the board's root head, and is
@@ -42,7 +44,9 @@ func ParseSource(ctx context.Context, src string) (*kicad.Document, error) {
 
 // InstancePath is one entry of an `(instances (project "name" (path
 // "/uuid/uuid" ...)))` block. Both symbols and sheets carry this shape
-// (architecture/phase_03.md Δ4's UUID-path question); symbol paths carry a
+// (see docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+// forward-instantiation only" for the UUID-path matching question this
+// relates to); symbol paths carry a
 // (reference)/(unit) pair, sheet paths carry a (page) instead. Both are
 // represented here uniformly, with the unused field left zero.
 type InstancePath struct {
@@ -211,8 +215,9 @@ type Pin struct {
 }
 
 // SymbolDef is one distinct library symbol definition from a file's own
-// embedded `(lib_symbols ...)` cache (architecture/phase_03.md Δ2 -- the
-// spike found this cache is authoritative for rendering an already-saved
+// embedded `(lib_symbols ...)` cache (see docs/architecture/schematic-editor.md's
+// "Symbol library resolution" -- the spike found this cache is
+// authoritative for rendering an already-saved
 // file, no sym-lib-table lookup needed). A real definition nests one or
 // more `(symbol "<partname>_<unit>_<style>" ...)` sub-blocks holding the
 // actual graphics/pins (confirmed against real files: e.g.
@@ -253,10 +258,10 @@ type Schematic struct {
 
 	// UnresolvedLibIDs lists every placed Symbol.LibID that does NOT
 	// appear as a key in this same file's own LibSymbolIDs. Empty on every
-	// real file this spike checked -- see the spike report's answer to
-	// architecture/phase_03.md Δ2 (embedded-cache resolution, not a
-	// separate sym-lib-table lookup, at least for rendering an
-	// already-saved file).
+	// real file this spike checked -- see the spike report's answer, now
+	// also documented in docs/architecture/schematic-editor.md's "Symbol
+	// library resolution" (embedded-cache resolution, not a separate
+	// sym-lib-table lookup, at least for rendering an already-saved file).
 	UnresolvedLibIDs []string `json:"unresolved_lib_ids,omitempty"`
 }
 

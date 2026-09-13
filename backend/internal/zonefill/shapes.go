@@ -19,11 +19,11 @@ func CircleRing(center Point, radius float64, segments int) Ring {
 
 // RectRing returns a rectangle of the given full width/height centered at
 // center, rotated rotationDeg degrees (clockwise, matching KiCad's own
-// on-board rotation convention with Y down — verified against
-// docs/architecture/phase_01.md §5.5's FLIP_COMPONENT sign-convention
-// note: this package does not itself rely on the sign being correct for
-// any test, since all synthetic tests use rotationDeg == 0, but the
-// convention is documented here for whoever wires in real pad rotations).
+// on-board rotation convention with Y down — CLAUDE.md's "Y axis is down,
+// matching the file format. No axis flip anywhere": this package does not
+// itself rely on the sign being correct for any test, since all synthetic
+// tests use rotationDeg == 0, but the convention is documented here for
+// whoever wires in real pad rotations).
 func RectRing(center Point, width, height, rotationDeg float64) Ring {
 	hw, hh := width/2, height/2
 	corners := Ring{

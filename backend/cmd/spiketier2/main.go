@@ -1,6 +1,7 @@
 // Command spiketier2 is throwaway measurement scaffolding for the Phase 2
-// tier-2 latency spike (docs/plan/phase_02.md §8 item 2, docs/architecture/
-// phase_04.md Δ1). It is NOT a feature: it exists only to produce the real,
+// tier-2 latency spike (docs/plan/phase_02.md §2.4, docs/plan/phase_07.md's
+// RK-3/obstacle-index open questions, both resolved by this spike's report).
+// It is NOT a feature: it exists only to produce the real,
 // measured round-trip numbers docs/spikes/phase02_tier2_latency_spike.md
 // reports, against the real backend, real WS protocol, and the real `large`
 // corpus board. It is safe to delete once that report is written and
@@ -8,7 +9,8 @@
 //
 // It deliberately does not modify internal/ws, internal/session, or
 // internal/kicad -- it is an ordinary HTTP+WS client of the existing,
-// unmodified protocol (docs/architecture/phase_01.md §6-§8), reusing
+// unmodified protocol (see docs/architecture/session-and-protocol.md),
+// reusing
 // internal/ws's and internal/view's already-exported wire types rather than
 // adding a new server-side query path. Three request shapes are measured,
 // all through the real, already-shipped protocol:
@@ -19,7 +21,8 @@
 //     on pure transport+dispatch cost.
 //   - M2 "unknown_target": the write-holding connection's mutation targets a
 //     UUID absent from the session's index -- this exercises the same
-//     O(1) UUID index lookup (docs/architecture/phase_01.md §5.3) a real
+//     O(1) UUID index lookup (see docs/architecture/session-and-protocol.md's
+//     "The object model: UUID is identity, `ref` is a label") a real
 //     future clearance query would need, with no Postgres write on the
 //     rejection path. This is the primary proxy for "a clearance-query-
 //     shaped request/response pair" the spike report is built on.
@@ -93,8 +96,7 @@ func run(server, boardPath, outDir string, samples, paceMs int) error {
 	wsBase = strings.Replace(wsBase, "https://", "wss://", 1)
 	wsURL := fmt.Sprintf("%s/ws/projects/%s?session_token=%s", wsBase, projectID, url.QueryEscape(token))
 
-	// Primary connection: first to attach, so it holds the write lease
-	// (docs/architecture/phase_01.md §5.4).
+	// Primary connection: first to attach, so it holds the write lease.
 	writeConn, err := dialWS(wsURL, origin)
 	if err != nil {
 		return fmt.Errorf("dial write conn: %w", err)
@@ -123,7 +125,7 @@ func run(server, boardPath, outDir string, samples, paceMs int) error {
 	pace := time.Duration(paceMs) * time.Millisecond
 
 	// The second, read-only connection must attach *now*, while the write
-	// lease is still fresh (docs/architecture/phase_01.md §5.4: 30s TTL, no
+	// lease is still fresh (30s TTL, no
 	// heartbeat-renewal path exists anywhere in this codebase yet -- a real,
 	// pre-existing gap this harness ran into and works around rather than
 	// fixes, since internal/ws/internal/store are out of this spike's scope).
@@ -243,7 +245,9 @@ func expectNackReason(want ws.NackReason) func([]byte) (bool, error) {
 // this measures real round-trip latency, matching how a per-pointer-move
 // query would actually be issued), pacing pace between the reply and the
 // next send to stay under the existing 20/sec/connection WS mutation rate
-// limit (docs/architecture/phase_01.md §7.3). build constructs the envelope
+// limit (see docs/architecture/storage-and-revisions.md's "Per-account
+// storage accounting is a deliberate over-count, not a bug"). build
+// constructs the envelope
 // for a given seq; check validates the reply's shape and returns an error if
 // it wasn't the expected one (a bug in this harness, not a latency data
 // point).
@@ -324,9 +328,9 @@ func dialWS(wsURL, origin string) (*websocket.Conn, error) {
 	return conn, err
 }
 
-// drainBoardLoad reads frames from conn until BOARD_LOAD_END (docs/
-// architecture/phase_01.md §6.1: LEASE, then BOARD_LOAD_META, then N binary
-// buffers, then BOARD_LOAD_END), returning the decoded meta frame.
+// drainBoardLoad reads frames from conn until BOARD_LOAD_END (LEASE, then
+// BOARD_LOAD_META, then N binary buffers, then BOARD_LOAD_END), returning
+// the decoded meta frame.
 func drainBoardLoad(conn *websocket.Conn) (view.BoardLoadMeta, error) {
 	var meta view.BoardLoadMeta
 	var binBytes int

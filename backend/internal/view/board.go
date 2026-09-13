@@ -1,9 +1,9 @@
 // Package view projects the lossless AST into the flat view model streamed
 // to the frontend: the BOARD_LOAD_META JSON frame plus binary geometry
-// buffers. See docs/architecture/phase_01.md §4 and §6.1-§6.3.
+// buffers.
 package view
 
-// BufferRole is the closed set of geometry buffer roles (§6.3). Stride is
+// BufferRole is the closed set of geometry buffer roles. Stride is
 // the number of float32 elements per record for that role.
 type BufferRole string
 
@@ -13,13 +13,13 @@ const (
 	RoleArcs     BufferRole = "arcs"      // stride 8: x1,y1,mx,my,x2,y2,width,net_id
 	RoleVias     BufferRole = "vias"      // stride 6: x,y,diameter,drill,net_id,layer_mask
 	RoleGraphics BufferRole = "graphics"  // stride 6: x1,y1,x2,y2,width,kind
-	RolePads     BufferRole = "pads"      // stride 12: see §6.3
+	RolePads     BufferRole = "pads"      // stride 12
 	RoleSilk     BufferRole = "silk"      // stride 5: local_x1,local_y1,local_x2,local_y2,width
 	RoleZoneFill BufferRole = "zone_fill" // stride 2: x,y (concatenated rings, split by hole_indices)
 )
 
-// PadShape is the closed pad shape enum (§6.3). Shape 6 (custom) is
-// approximated by bounding box in Phase 1 (§9).
+// PadShape is the closed pad shape enum. Shape 6 (custom) is
+// approximated by bounding box in Phase 1.
 type PadShape int
 
 // The closed set of pad shapes.
@@ -33,7 +33,9 @@ const (
 )
 
 // Source describes the source file's own format metadata, preserved
-// verbatim and never rewritten (§7.2).
+// verbatim and never rewritten (see
+// docs/architecture/kicad-format-and-parsing.md's "Version support: a
+// real, cited allowlist, not a guess").
 type Source struct {
 	KicadVersion string `json:"kicad_version"`
 	Generator    string `json:"generator"`
@@ -41,7 +43,7 @@ type Source struct {
 	YAxis        string `json:"y_axis"`
 }
 
-// Layer is one entry of the layer table (§6.2).
+// Layer is one entry of the layer table.
 type Layer struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -49,7 +51,7 @@ type Layer struct {
 }
 
 // BufferManifestEntry describes one binary geometry frame that follows the
-// BOARD_LOAD_META frame (§6.1, §6.2).
+// BOARD_LOAD_META frame.
 type BufferManifestEntry struct {
 	ID     int        `json:"id"`
 	Role   BufferRole `json:"role"`
@@ -58,8 +60,8 @@ type BufferManifestEntry struct {
 	Count  int        `json:"count"`
 }
 
-// TextItem is a rendered text element: a footprint text or a board text
-// (§6.2, §6.3). Phase 1 does not edit text.
+// TextItem is a rendered text element: a footprint text or a board text.
+// Phase 1 does not edit text.
 type TextItem struct {
 	Kind      string     `json:"kind,omitempty"` // footprint texts only: "reference" | "value" | "user"
 	Text      string     `json:"text"`
@@ -70,9 +72,11 @@ type TextItem struct {
 	Mirror    bool       `json:"mirror"`
 }
 
-// FootprintMeta is one entry of BoardLoadMeta.Footprints (§6.2). uuid is the
-// wire identity; ref is a display label only (§5.3) and must never be used
-// to key or target a mutation.
+// FootprintMeta is one entry of BoardLoadMeta.Footprints. uuid is the wire
+// identity; ref is a display label only (see
+// docs/architecture/session-and-protocol.md's "The object model: UUID is
+// identity, `ref` is a label") and must never be used to key or target a
+// mutation.
 type FootprintMeta struct {
 	UUID       string     `json:"uuid"`
 	Ref        string     `json:"ref"`
@@ -93,8 +97,8 @@ type FootprintMeta struct {
 	Locked bool `json:"locked"`
 }
 
-// Zone describes one zone fill's placement in the zone_fill buffer (§6.2,
-// §4.5). hole_indices matches earcut's own contract exactly.
+// Zone describes one zone fill's placement in the zone_fill buffer.
+// hole_indices matches earcut's own contract exactly.
 type Zone struct {
 	BufferID    int    `json:"buffer_id"`
 	Layer       string `json:"layer"`
@@ -104,14 +108,14 @@ type Zone struct {
 	RuleArea    bool   `json:"rule_area"`
 }
 
-// Warning is a non-fatal ingest finding surfaced to the UI (§6.2), e.g.
+// Warning is a non-fatal ingest finding surfaced to the UI, e.g.
 // DUPLICATE_REF or CUSTOM_PAD_APPROXIMATED.
 type Warning struct {
 	Code   string `json:"code"`
 	Detail string `json:"detail"`
 }
 
-// BoardLoadMeta is the BOARD_LOAD_META JSON frame (§6.1, §6.2): the first
+// BoardLoadMeta is the BOARD_LOAD_META JSON frame: the first
 // frame of BOARD_LOAD, followed by N binary geometry frames and a
 // BOARD_LOAD_END{doc_version} frame.
 type BoardLoadMeta struct {

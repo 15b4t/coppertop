@@ -8,7 +8,10 @@ import (
 )
 
 // SchematicCommandLog is CommandLog's schematic-side counterpart: the
-// identical append-only log discipline (§5.5, §5.6), scoped to
+// identical append-only log discipline (see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed,
+// and the order matters" and docs/architecture/storage-and-revisions.md),
+// scoped to
 // schematic_commands (migration 0007_schematic_session.sql) instead of
 // session_commands -- a separate table so a project's board and schematic
 // each restart their own (project_id, seq) sequence independently. As of

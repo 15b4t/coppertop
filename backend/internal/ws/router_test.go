@@ -87,7 +87,7 @@ func connectClient(t *testing.T, srv *httptest.Server) *websocket.Conn {
 }
 
 // drainBoardLoad reads and discards the BOARD_LOAD_META/binary
-// buffers/BOARD_LOAD_END sequence Attach sends right after LEASE (§6.1),
+// buffers/BOARD_LOAD_END sequence Attach sends right after LEASE,
 // so tests that only care about a later ACK/NACK/PATCH don't have to
 // special-case it.
 func drainBoardLoad(t *testing.T, conn *websocket.Conn) {
@@ -291,7 +291,7 @@ func TestBoardLoadManifestMatchesBinaryFramesAndZones(t *testing.T) {
 // TestBoardLoadSurvivesManyZoneBuffersExceedingOutboundCapacity is a
 // regression test for a real bug: sendBoardLoad enqueued BOARD_LOAD_META,
 // one buffer per fixed role, and one per filled zone polygon via the
-// fail-fast Conn.SendBinary (§5.7's "overflow closes with 1013" policy),
+// fail-fast Conn.SendBinary ("overflow closes with 1013" policy),
 // which is the right policy for steady-state single-frame protocol traffic
 // but wrong for this one-time bulk transfer: a real board's zone count
 // (medium.kicad_pcb has 89 filled_polygon entries) routinely produces more
@@ -358,7 +358,7 @@ func TestBoardLoadSurvivesManyZoneBuffersExceedingOutboundCapacity(t *testing.T)
 	}
 }
 
-// TestT7SecondSessionReadOnlyReceivesPatch is the blocking test (§6.4 T-7):
+// TestT7SecondSessionReadOnlyReceivesPatch is the blocking test T-7:
 // a second session is read-only, cannot mutate, and receives PATCH when
 // the writer mutates.
 func TestT7SecondSessionReadOnlyReceivesPatch(t *testing.T) {
@@ -398,12 +398,12 @@ func TestT7SecondSessionReadOnlyReceivesPatch(t *testing.T) {
 	}
 }
 
-// TestT8StaleDocVersionProducesResync is the blocking test (§6.4 T-8):
+// TestT8StaleDocVersionProducesResync is the blocking test T-8:
 // reconnecting (or just drifting) with a stale doc_version produces
 // NACK{stale_version} + RESYNC, not silent divergence. Also a regression
 // test for a real gap: RESYNC used to be sent alone, with no follow-up
 // BOARD_LOAD, leaving the client stuck with no way to actually recover the
-// state RESYNC promised (§6.6: "Client state discarded and rebuilt") --
+// state RESYNC promised ("client state discarded and rebuilt") --
 // this asserts a real BOARD_LOAD_META/buffers/BOARD_LOAD_END sequence
 // actually follows, carrying the session's current (not stale) doc_version.
 func TestT8StaleDocVersionProducesResync(t *testing.T) {
@@ -445,7 +445,7 @@ func TestApplyThenIdempotentReplay(t *testing.T) {
 	}
 
 	// Resending the same seq must not reapply the mutation -- doc_version
-	// stays 1, and the reply is still an ACK (§6.5: idempotent replay).
+	// stays 1, and the reply is still an ACK (idempotent replay).
 	sendEnvelope(t, conn, moveEnvelope(1, 0))
 	replayAck := readFrame(t, conn)
 	if replayAck["type"] != "ACK" || replayAck["doc_version"].(float64) != 1 {
@@ -579,7 +579,9 @@ func TestRateLimiting(t *testing.T) {
 	}
 }
 
-// TestForceReadOnlyRejectsMutationRegardlessOfLease covers §7.2: an
+// TestForceReadOnlyRejectsMutationRegardlessOfLease covers
+// docs/architecture/kicad-format-and-parsing.md's "Version support: a
+// real, cited allowlist, not a guess": an
 // unrecognized (version ...) loads read-only, even for the first (and
 // only) connection that would otherwise get the write lease.
 func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
@@ -638,7 +640,7 @@ func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
 }
 
 // TestT13ScriptedDragsNoServerSideDrift is the backend half of the
-// blocking test (§6.4 T-13): 1000 scripted drags must leave the server's
+// blocking test T-13: 1000 scripted drags must leave the server's
 // float64 position exactly equal to the accumulated math, with no
 // numerical drift from repeated apply/re-serialize cycles. It cannot
 // cover the client canvas half (no browser/GPU in this environment) --
@@ -703,7 +705,7 @@ func TestT13ScriptedDragsNoServerSideDrift(t *testing.T) {
 		y = math.Round((y+dy)*10) / 10
 
 		// A real client paces its own gestures; a synthetic 1000-drag burst
-		// has to respect the same 20/sec rate limit (§7.3) a real one would
+		// has to respect the same 20/sec rate limit a real one would
 		// eventually hit too, so retry-after-backoff here rather than
 		// treating NACK{rate_limited} as a test failure.
 		for {

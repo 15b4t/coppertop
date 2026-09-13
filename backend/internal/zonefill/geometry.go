@@ -11,8 +11,8 @@ import "math"
 const epsilon = 1e-9
 
 // Point is a 2D point in board millimetres, Y axis down (matching the file
-// format and docs/architecture/phase_01.md's "no axis flip anywhere" rule —
-// this package never flips Y; callers hand it board coordinates as-is).
+// format and CLAUDE.md's "no axis flip anywhere" rule — this package never
+// flips Y; callers hand it board coordinates as-is).
 type Point struct {
 	X, Y float64
 }

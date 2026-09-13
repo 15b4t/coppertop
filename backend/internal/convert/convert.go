@@ -1,6 +1,9 @@
 // Package convert turns a foreign-CAD-format PCB file into a real
-// .kicad_pcb, for cross-platform import (MVP v2 Pillar 2,
-// tmp/planning/MVP_ROADMAP_V2.md §4.1). It is a separate, smaller sandbox
+// .kicad_pcb, for cross-platform import (docs/plan/phase_02.md's §2.3
+// "Cross-platform PCB import" -- landed inside Phase 2, never part of its
+// original plan; see that section for the still-open Product question
+// this raises against docs/ROADMAP.md's own deferred-scope list). It is a
+// separate, smaller sandbox
 // from internal/batch, not an extension of it: internal/batch's
 // OperationSpec/Run() are built specifically around `kicad-cli <fixed argv>
 // --output <path> <input>` -- this package instead drives pcbnew's Python

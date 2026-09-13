@@ -13,7 +13,11 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/view"
 )
 
-const rateLimitPerSecond = 20 // §7.3
+// rateLimitPerSecond is the per-connection WebSocket mutation limit (see
+// docs/architecture/storage-and-revisions.md's "Per-account storage
+// accounting is a deliberate over-count, not a bug" -- the two-tier
+// rate-limiting paragraph there).
+const rateLimitPerSecond = 20
 
 // compactionNodeGrowthThreshold is how many nodes a session's arena may
 // grow (internal/kicad/arena.go's nodeRec allocations from CREATE_*/
@@ -38,8 +42,8 @@ const rateLimitPerSecond = 20 // §7.3
 const compactionNodeGrowthThreshold = 1_000_000
 
 // rateLimiter is a fixed-window limiter: coarser than a sliding window or
-// token bucket, but enough to enforce "20 mutations/sec/connection" (§7.3)
-// for Phase 1.
+// token bucket, but enough to enforce "20 mutations/sec/connection" for
+// Phase 1.
 type rateLimiter struct {
 	mu     sync.Mutex
 	window time.Time
@@ -69,22 +73,25 @@ type connState struct {
 }
 
 // SessionRouter serves one project's Session over WebSocket: it enforces
-// the write lease (§5.4), applies mutations in the fixed order (§5.5:
-// validate -> capture inverse -> patch -> doc_version++ -> append to
-// session_commands -> ACK), and broadcasts PATCH to every other attached
-// connection.
+// the write lease, applies mutations in the fixed order (see
+// docs/architecture/session-and-protocol.md's "Mutation order is fixed,
+// and the order matters": validate -> capture inverse -> patch ->
+// doc_version++ -> append to session_commands -> ACK), and broadcasts
+// PATCH to every other attached connection.
 //
-// Known limitation: duplicate-seq idempotency (§6.5) is tracked per live
-// Conn, not per logical client, so it only catches replays within one
-// connection's lifetime. A reconnect is a fresh Conn (fresh ID, §5.4) with
-// no memory of the old one's seq history; this project hasn't designed a
+// Known limitation: duplicate-seq idempotency is tracked per live Conn,
+// not per logical client, so it only catches replays within one
+// connection's lifetime. A reconnect is a fresh Conn (fresh ID) with no
+// memory of the old one's seq history; this project hasn't designed a
 // reconnect-spanning client identity to fix that yet.
 type SessionRouter struct {
 	ProjectID string
 	LeaseTTL  time.Duration
 	// ForceReadOnly makes every connection read-only regardless of lease
-	// state (§7.2: an unrecognized (version ...) loads read-only -- render,
-	// don't risk a corrupting write).
+	// state (docs/architecture/kicad-format-and-parsing.md's "Version
+	// support: a real, cited allowlist, not a guess": an unrecognized
+	// (version ...) loads read-only -- render, don't risk a corrupting
+	// write).
 	ForceReadOnly bool
 
 	// AccountID is the owning account of ProjectID's project, and Quota is
@@ -146,9 +153,11 @@ func (r *SessionRouter) Session() *session.Session { return r.sess }
 // own command log, for a plain-HTTP batch caller (Phase 3 slice 5's
 // update-PCB-from-schematic sync, cmd/server/syncpcb.go) that calls
 // Session().CreateFootprint(...) directly rather than going through
-// HandleEnvelope -- CLAUDE.md's fixed mutation order and architecture
-// Δ4's own "sync is not a special, unaudited code path that bypasses the
-// command log" requirement both still apply to a mutation that happened to
+// HandleEnvelope -- CLAUDE.md's fixed mutation order and
+// docs/architecture/schematic-editor.md's "Schematic → PCB sync:
+// forward-instantiation only" section's own "sync is not a special,
+// unaudited code path that bypasses the command log" requirement both
+// still apply to a mutation that happened to
 // arrive over HTTP instead of a WS envelope. docVersion should be
 // Session's own DocVersion read immediately after the mutation call that
 // produced it, matching the "docVersion is the state *after* applying this
@@ -197,7 +206,7 @@ func (r *SessionRouter) incrementCommandRows(ctx context.Context) {
 // Attach registers c with the router and attempts to acquire the write
 // lease for it, sending the initial LEASE frame. The first connection to
 // attach normally gets write access; later connections are read-only until
-// the lease is released or expires (§5.4).
+// the lease is released or expires.
 func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 	r.mu.Lock()
 	r.conns[c] = &connState{}
@@ -254,7 +263,7 @@ func (r *SessionRouter) Attach(ctx context.Context, c *Conn) {
 
 // renewLeaseUntilClosed re-Acquires c's write lease every LeaseTTL/3 for as
 // long as c stays open, so a real editing session -- almost always longer
-// than the 30s TTL (§5.4) -- doesn't silently lose write access out from
+// than the 30s TTL -- doesn't silently lose write access out from
 // under itself. Before this existed, Acquire only ever ran once, at
 // Attach: once 30s had passed, the lease store considered the lease
 // expired even though this connection was still the one legitimately using
@@ -307,7 +316,7 @@ func (r *SessionRouter) renewLeaseUntilClosed(c *Conn) {
 }
 
 // sendBoardLoad sends BOARD_LOAD_META, the binary geometry buffers, and
-// BOARD_LOAD_END (§6.1). Buffer IDs are assigned sequentially here, in a
+// BOARD_LOAD_END. Buffer IDs are assigned sequentially here, in a
 // fixed role order, since view.Project/Traces/Vias/Arcs/Graphics/ZoneFills
 // each build one role's values independently and don't know about each
 // other's buffer_id.
@@ -371,8 +380,8 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 
 	// Blocking sends, not the fail-fast Send/SendBinary steady-state protocol
 	// traffic uses: BOARD_LOAD_META + one buffer per fixed role + one per
-	// filled zone polygon can easily be 90+ frames for a real board (§6.1),
-	// which routinely exceeds outboundBufferSize well before the write-pump
+	// filled zone polygon can easily be 90+ frames for a real board, which
+	// routinely exceeds outboundBufferSize well before the write-pump
 	// can drain it -- see Conn.SendBlocking's doc comment. If the connection
 	// dies mid-transfer, each blocking send returns false and the remaining
 	// sends become harmless no-ops (still false), so bail out early instead
@@ -432,8 +441,10 @@ func (r *SessionRouter) setWritable(c *Conn, writable bool) {
 	}
 }
 
-// HandleEnvelope processes one decoded client->server command (§6.5). It
-// is the ws.Handler.HandleMessage counterpart once the raw bytes are known
+// HandleEnvelope processes one decoded client->server command (see
+// docs/architecture/session-and-protocol.md's "The object lifecycle
+// protocol (real action set, verified against code)"). It is the
+// ws.Handler.HandleMessage counterpart once the raw bytes are known
 // to be a valid Envelope; callers that also need to accept malformed JSON
 // gracefully should decode first and call SendError on failure.
 func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelope) {
@@ -451,7 +462,7 @@ func (r *SessionRouter) HandleEnvelope(ctx context.Context, c *Conn, env Envelop
 
 	// resync, if true, means the locked section below hit a stale
 	// doc_version and already sent NACK+RESYNC; the actual BOARD_LOAD that
-	// RESYNC promises (§6.6: "Client state discarded and rebuilt") must be
+	// RESYNC promises ("client state discarded and rebuilt") must be
 	// sent here, after r.mu is released -- sendBoardLoad takes r.mu itself
 	// (it's normally called from Attach, which isn't holding it either),
 	// so calling it from inside handleEnvelopeLocked's own locked section
@@ -520,8 +531,9 @@ func (r *SessionRouter) handleEnvelopeLocked(ctx context.Context, c *Conn, env E
 
 // applyLocked applies env to the session and appends it to the log before
 // returning -- the caller sends ACK only after this succeeds, matching the
-// fixed order (§5.5): patch -> doc_version++ -> append to session_commands
-// -> ACK.
+// fixed order (docs/architecture/session-and-protocol.md's "Mutation
+// order is fixed, and the order matters"): patch -> doc_version++ ->
+// append to session_commands -> ACK.
 //
 // Returns the envelope to actually report to clients (ACK to the sender,
 // PATCH to observers), which for MOVE/ROTATE/FLIP is just env itself --
@@ -844,7 +856,9 @@ func (r *SessionRouter) nackForError(c *Conn, seq uint64, err error) {
 }
 
 // broadcastPatchLocked sends a PATCH to every attached connection except
-// the one that made the change (§5.5, §6.6). Must be called with r.mu held.
+// the one that made the change (see docs/architecture/session-and-protocol.md's
+// "Mutation order is fixed, and the order matters" and "The envelope, and
+// the closed NACK set"). Must be called with r.mu held.
 // commandID is the just-appended session_commands row's server-assigned
 // identity (0 for the idempotent-replay case, which never calls this).
 func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope, commandID uint64) {
@@ -868,8 +882,8 @@ func (r *SessionRouter) broadcastPatchLocked(origin *Conn, env Envelope, command
 // (action/targetUUID/parameters) -- MOVE/ROTATE/FLIP's own sender already
 // applied its mutation optimistically and doesn't need to hear it back,
 // but UNDO/REDO's sender never applied anything and has no other way to
-// learn what the server actually restored (§6.6 extends ACK for exactly
-// this). action is empty for the idempotent-replay short-circuit, which
+// learn what the server actually restored (ACK is extended for exactly
+// this case). action is empty for the idempotent-replay short-circuit, which
 // has nothing new to report (commandID is 0 in that case too).
 func (r *SessionRouter) sendAck(c *Conn, seq uint64, action Action, targetUUID string, parameters json.RawMessage, commandID uint64) {
 	r.send(c, AckFrame{Type: "ACK", Seq: seq, DocVersion: r.sess.DocVersion, Action: action, TargetUUID: targetUUID, Parameters: parameters, CommandID: commandID})

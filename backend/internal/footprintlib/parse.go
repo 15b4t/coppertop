@@ -19,8 +19,9 @@ import (
 //
 // context.Background() is used deliberately rather than plumbing a caller's
 // context through: the only inputs are the go:embed'd seed files, which are
-// fixed, trusted, and parsed once at library-load time. The §7.1 guards
-// (size, depth, token cap) still apply.
+// fixed, trusted, and parsed once at library-load time. The ingest guards
+// (see docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
+// hardening": size, depth, token cap) still apply.
 func parseFootprintSource(src string) (*kicad.Document, error) {
 	doc, err := kicad.ParseAs(context.Background(), src, kicad.RootFootprint)
 	if err != nil {

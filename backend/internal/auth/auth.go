@@ -1,5 +1,5 @@
-// Package auth implements Phase 2's real account system (docs/plan/phase_02.md
-// §5.5, docs/architecture/phase_02.md Δ5), replacing Phase 1's single-dev-user
+// Package auth implements Phase 2's real account system (docs/plan/phase_02.md),
+// replacing Phase 1's single-dev-user
 // stub. It owns signup, email verification, login/logout session tokens, and
 // password reset, all behind the FromRequest/FromWSRequest/Owns interface
 // shape the rest of the codebase (internal/ws, cmd/server) already depends
@@ -51,9 +51,10 @@ func New(pool *pgxpool.Pool, sender mail.Sender) *Service {
 }
 
 // FromRequest extracts and validates a bearer session token from r's
-// Authorization header (docs/architecture/phase_01.md §7.3: validated
-// before WS upgrade, not after -- this function is also the HTTP-handler
-// path, which enforces the same rule for every REST endpoint).
+// Authorization header (docs/architecture/session-and-protocol.md's
+// "Authorization and tenancy": validated before WS upgrade, not after --
+// this function is also the HTTP-handler path, which enforces the same
+// rule for every REST endpoint).
 func (s *Service) FromRequest(r *http.Request) (accountID string, ok bool) {
 	const prefix = "Bearer "
 	h := r.Header.Get("Authorization")

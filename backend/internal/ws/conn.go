@@ -10,15 +10,19 @@ import (
 )
 
 const (
-	// outboundBufferSize is the buffered outbound channel capacity (§5.7).
+	// outboundBufferSize is the buffered outbound channel capacity (see
+	// docs/architecture/session-and-protocol.md's "The envelope, and the
+	// closed NACK set").
 	outboundBufferSize = 64
-	// readLimitBytes bounds a single inbound frame (§5.7).
+	// readLimitBytes bounds a single inbound frame.
 	readLimitBytes = 1 << 20 // 1 MB
 	pongWait       = 60 * time.Second
 	pingPeriod     = (pongWait * 9) / 10
 	writeWait      = 10 * time.Second
 	// policyViolation is the close code used when a connection's outbound
-	// buffer overflows (§5.7: "Overflow closes the connection with 1013").
+	// buffer overflows (docs/architecture/session-and-protocol.md's "The
+	// envelope, and the closed NACK set": "Overflow closes the connection
+	// with 1013").
 	policyViolation = 1013
 )
 
@@ -52,9 +56,9 @@ type Conn struct {
 	done     chan struct{}
 	closeOne sync.Once
 
-	// ID identifies this connection as a write-lease holder candidate
-	// (§5.4); it is generated fresh per connection, so a reconnect is a new
-	// identity. UserID and ProjectID are set by the caller that accepts the
+	// ID identifies this connection as a write-lease holder candidate; it
+	// is generated fresh per connection, so a reconnect is a new identity.
+	// UserID and ProjectID are set by the caller that accepts the
 	// connection (see Hub.Upgrade); ws itself doesn't interpret them.
 	ID        string
 	UserID    string
@@ -80,12 +84,12 @@ func newConn(wsConn *websocket.Conn, userID, projectID string) *Conn {
 
 // Send queues a text frame (JSON control/envelope traffic) on the outbound
 // channel. If the channel is full -- a slow or stuck client -- the
-// connection is closed with 1013 rather than blocking the caller (§5.7).
+// connection is closed with 1013 rather than blocking the caller.
 func (c *Conn) Send(msg []byte) {
 	c.enqueue(websocket.TextMessage, msg)
 }
 
-// SendBinary queues a binary frame (geometry buffers, §6.1) the same way.
+// SendBinary queues a binary frame (geometry buffers) the same way.
 func (c *Conn) SendBinary(msg []byte) {
 	c.enqueue(websocket.BinaryMessage, msg)
 }
@@ -99,7 +103,7 @@ func (c *Conn) enqueue(kind int, data []byte) {
 }
 
 // SendBlocking and SendBinaryBlocking are Send/SendBinary's counterparts for
-// BOARD_LOAD's bulk transfer (§6.1), which sends one frame per geometry
+// BOARD_LOAD's bulk transfer, which sends one frame per geometry
 // buffer plus one per filled zone polygon -- for a board with many zone
 // pours this routinely exceeds outboundBufferSize, as ordinary steady-state
 // protocol traffic (one ACK/PATCH at a time) never does. Enqueuing that

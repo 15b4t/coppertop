@@ -11,8 +11,9 @@ import (
 // symbol graphics, no pin shapes, no line styles) -- it exists to prove
 // this spike's extracted data is positionally correct and end-to-end
 // usable for a render, which is this spike's bar
-// (docs/plan/phase_02.md §8 item 1: "faithfully... symbols, wires, at
-// minimum"), not to be a production schematic view.
+// (docs/plan/phase_02.md §2.4's schematic-format-spike bullet:
+// "faithfully... symbols, wires, at minimum"), not to be a production
+// schematic view.
 //
 // Coordinates are millimetres in the source file; this writer scales by a
 // fixed factor into SVG user units and does not flip any axis (matching

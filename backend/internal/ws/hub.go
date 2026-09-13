@@ -1,6 +1,6 @@
 // Package ws implements the WebSocket session hub: one write-pump goroutine
 // per connection, the read-pump, and the envelope codec. See
-// docs/architecture/phase_01.md §5.7 and §6 for the wire contract.
+// docs/architecture/session-and-protocol.md for the wire contract.
 package ws
 
 import (
@@ -48,9 +48,10 @@ func (h *Hub) checkOrigin(r *http.Request) bool {
 }
 
 // Upgrade authenticates the request and, only on success, upgrades it to a
-// WebSocket connection and starts its read/write pumps (§7.3: authorize
-// before upgrade, not after -- an unauthenticated or wrong-project request
-// never reaches websocket.Upgrader).
+// WebSocket connection and starts its read/write pumps
+// (docs/architecture/session-and-protocol.md's "Authorization and
+// tenancy": authorize before upgrade, not after -- an unauthenticated or
+// wrong-project request never reaches websocket.Upgrader).
 func (h *Hub) Upgrade(w http.ResponseWriter, r *http.Request, projectID string) {
 	userID, ok := h.auth.FromWSRequest(r)
 	if !ok {

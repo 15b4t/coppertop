@@ -9,10 +9,10 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/overlay"
 )
 
-// This file is Track 4.2's decision-support benchmark (tmp/planning/
-// architecture_and_ai_feature_build_checklist.md Track 4, tmp/planning/
-// track4_2_rematerialize_benchmark.md for the write-up these numbers feed):
-// does "re-parse into a fresh *kicad.Document after every mutation" (the
+// This file is the decision-support benchmark behind the base+overlay
+// design's "arena's monotonic-growth problem disappears" claim
+// (docs/architecture.md §2.4): does "re-parse into a fresh *kicad.Document
+// after every mutation" (the
 // option that keeps every existing live-Doc reader in internal/session,
 // internal/ws, and cmd/server working unchanged, per this session's own
 // survey of that surface) cost too much to be viable for the create/

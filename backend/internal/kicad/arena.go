@@ -53,23 +53,28 @@ type nodeRec struct {
 // and the last child's nextSibling points back at the first. Appending is
 // therefore O(1) -- splice after tail, move tail.
 //
-// The load-bearing reason is ingest, not editing. The root of
-// testdata/boards/large.kicad_pcb has 36,125 direct children; if parseList
-// appended each one by walking to find the tail, building that one list would
-// cost sum(1..36125) ~= 652M pointer chases. parseList avoids that by linking
-// children locally as it goes (see parser.go), so strictly it does not need
-// the ring -- but every Create* does append to that same root at runtime, and
-// a walk to its tail measures 170us on this board. The ring makes that O(1).
+// The load-bearing reason is ingest, not editing: a real board's root list
+// can hold tens of thousands of direct children, and appending each one by
+// walking to find the tail would make building that list quadratic in
+// child count. parseList sidesteps that by linking children locally as it
+// goes instead (see parser.go), so strictly it does not need the ring --
+// but every Create* does append to that same root at runtime, where a
+// walk-to-tail is exactly the cost this ring makes O(1).
 //
-// Weigh that honestly if you are tempted to simplify: 170us per created
-// object is not a latency problem, so a plain first-child chain would also
-// have been defensible and would not carry the mutate-while-iterating hazard
-// documented on Node.Children. What the ring is NOT worth doing is storing a
-// separate lastChild index: that costs a 7th field, pushing nodeRec from 24 to
-// 28 bytes and +23MB on this board, for information the ring already encodes.
+// Weigh that honestly if you are tempted to simplify: a plain first-child
+// chain, without the ring, is not a latency problem for Create*'s
+// append-at-runtime case, so it would also have been defensible and would
+// not carry the mutate-while-iterating hazard documented on Node.Children.
+// What the ring is NOT worth doing is storing a separate lastChild index:
+// that costs a 7th field, pushing nodeRec from 24 to 28 bytes across every
+// node in the arena, for information the ring already encodes.
 
 const (
 	// noNode is the absent-index sentinel: a list with no children at all.
+	// This is an internal arena index, not the same thing as the exported
+	// zero Node (Node{}, "no such node" -- see Node's own doc comment):
+	// noNode never escapes this package, and a Node is never constructed
+	// from it directly.
 	noNode int32 = -1
 	// atomRec in tail marks the record as an atom rather than a list. Kind
 	// is stored this way, in a field an atom cannot use, so nodeRec stays

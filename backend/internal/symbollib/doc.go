@@ -1,5 +1,5 @@
 // Package symbollib implements the platform-hosted schematic symbol
-// library: docs/plan/phase_03.md §4.2's R-LIB-5 (hosted, versioned, pinned
+// library: docs/plan/phase_03.md §2.4's R-LIB-5 (hosted, versioned, pinned
 // symbol libraries seeded from KiCad's own standard libraries), R-LIB-6
 // (search by name/keyword/field), and R-LIB-9 (a missing-symbol lookup
 // fails visibly, never silently substitutes). R-LIB-8 (per-project local
@@ -22,8 +22,9 @@
 // shape to a schematic's own). Its per-symbol node shape
 // ((symbol "Name" (property ...) (symbol "Name_U_S" ...) ...)) is
 // structurally identical to one entry of a *schematic's* own embedded
-// (lib_symbols ...) cache (architecture/phase_03.md Δ2), so this package
-// reuses internal/schview.ParseSymbolDef verbatim rather than a second
+// (lib_symbols ...) cache (see docs/architecture/schematic-editor.md's
+// "Symbol library resolution"), so this package reuses
+// internal/schview.ParseSymbolDef verbatim rather than a second
 // implementation of the same graphics/pin extraction that could silently
 // drift from the render-only viewer's own.
 //

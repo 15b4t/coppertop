@@ -22,8 +22,8 @@ package zonefill
 // carry precisely so replay can detect that divergence and use the
 // originally-stored geometry instead of trusting a recompute. See
 // internal/session/create_zone.go's StoredZoneFill and replay.go's
-// ActionCreateZone case, and docs/architecture/phase_02.md's "Replay
-// purity" subsection under Δ2.
+// ActionCreateZone case, and docs/architecture/storage-and-revisions.md's
+// "Replay purity (why this all has to be argued, not assumed)" section.
 //
 // This project has already shipped exactly the kind of change this
 // constant exists to catch, without bumping anything, because it didn't

@@ -1,11 +1,13 @@
 // Package netlist parses kicad-cli's own `sch export netlist --format
 // kicadsexpr` output (Phase 3 slice 4, R-SCH-6) using internal/kicad's
 // existing lossless S-expression lexer/parser/serializer completely
-// unmodified (docs/architecture/phase_01.md §5.2) -- same discipline
+// unmodified (see docs/architecture/kicad-format-and-parsing.md's "The
+// core guarantee: byte-exact round-trip") -- same discipline
 // internal/schview already established for reading real KiCad output.
 //
-// This package does not generate a netlist itself (architecture/phase_03.md
-// Δ3's "delegate" decision, docs/plan/phase_02.md-style: kicad-cli's own
+// This package does not generate a netlist itself (see
+// docs/architecture/schematic-editor.md's "Netlist and ERC: delegated,
+// not reimplemented": kicad-cli's own
 // connectivity computation is authoritative, verified by construction
 // rather than by re-implementing net-tracing logic and testing it against
 // kicad-cli's output). It only extracts the two sections this platform's

@@ -168,8 +168,9 @@ func projectFootprint(fp kicad.Node, geo *GeometryBuffers, nt *kicad.NetTable) F
 // order, so PadRange/PadNumbers on the caller's FootprintMeta line up
 // record-for-record. Coordinates are the pad's own local (at ...), i.e.
 // relative to the footprint origin, unrotated -- matching Silk and the
-// spec's local_x/local_y contract (§6.3); the client applies the
-// footprint's world transform (§4.2).
+// spec's local_x/local_y contract; the client applies the footprint's
+// world transform (see docs/architecture/frontend-rendering-and-ui.md's
+// "The rendering model (unchanged since Phase 1, still correct)").
 func extractPads(fp kicad.Node, pads *[]float32, nt *kicad.NetTable) []string {
 	var numbers []string
 	for p := range fp.Children() {
@@ -218,7 +219,7 @@ func padShapeToken(p kicad.Node) string {
 	return p.ChildAt(3).Raw()
 }
 
-// padShapeEnum maps a pad shape keyword to the closed §6.3 enum. Verified
+// padShapeEnum maps a pad shape keyword to the closed PadShape enum. Verified
 // against real corpus pads: rect, circle, oval, roundrect and custom all
 // appear in backend/testdata/boards/medium.kicad_pcb. "trapezoid" is not
 // present in either corpus file -- it is still mapped, on the strength of
@@ -261,7 +262,7 @@ func padDrill(p kicad.Node) (d, offX, offY float64) {
 	return d, offX, offY
 }
 
-// padLayerMask maps a pad's (layers ...) to the §6.3 bitmask. Follows the
+// padLayerMask maps a pad's (layers ...) to the layer_mask bitmask. Follows the
 // convention already committed to by Vias (buffers.go): each named case is
 // its own bit (F.Cu=1, B.Cu=2, inner=4, all-copper=8), not additive
 // front+back bits. Verified against real corpus pads: SMD pads list
@@ -299,8 +300,9 @@ func padLayerMask(p kicad.Node) int {
 // segment per edge (including the closing edge back to the first point);
 // (fp_circle (center ...) (end ...) ...) has no straight-segment
 // representation at all, so it is flattened into a fixed polygon the same
-// way Graphics flattens board-outline arcs (§6.3's stated 0.01mm chord
-// tolerance). Only ".SilkS" layers are extracted, matching the "silk" role's
+// way Graphics flattens board-outline arcs (maxChordErrorMM's stated
+// 0.01mm chord tolerance). Only ".SilkS" layers are extracted, matching
+// the "silk" role's
 // example manifest entry (layer: "F.SilkS") -- courtyard/fab/user-layer
 // graphics are read separately, only for BBox (see courtyardOrFallbackPoints).
 func extractSilk(fp kicad.Node, silk *[]float32) {
@@ -390,10 +392,10 @@ func readAt(n kicad.Node) (x, y, angle float64) {
 	return x, y, angle
 }
 
-// footprintBBox computes a world-space axis-aligned bounding box (§6.2's
-// FootprintMeta.BBox is world-space, comparable to Pos) from the
-// footprint's courtyard if it has one, else its pad and silk extents
-// (§4.3). The local points are mirrored (if flipped) then rotated by angle
+// footprintBBox computes a world-space axis-aligned bounding box
+// (FootprintMeta.BBox is world-space, comparable to Pos) from the
+// footprint's courtyard if it has one, else its pad and silk extents.
+// The local points are mirrored (if flipped) then rotated by angle
 // then translated by (x,y) -- the same order CLAUDE.md's frontend
 // conventions state for back-side rendering (mirror, which "inverts
 // rotation sense", applied before the angle) -- so this stays consistent
@@ -459,7 +461,10 @@ func courtyardPoints(fp kicad.Node) []point {
 	return out
 }
 
-// padAndSilkPoints is the §4.3 fallback bbox source when fp has no
+// padAndSilkPoints is the fallback bbox source (see
+// docs/architecture/frontend-rendering-and-ui.md's "The rendering model
+// (unchanged since Phase 1, still correct)" on why a footprint's bbox
+// must be recomputed rather than cached) when fp has no
 // courtyard: every pad's four corners (using its half-size envelope,
 // ignoring local pad rotation for this coarse purpose) plus every silk
 // line's endpoints.
@@ -489,7 +494,7 @@ func padAndSilkPoints(fp kicad.Node) []point {
 }
 
 // footprintTexts extracts a footprint's reference/value/user text items in
-// local coordinates (§6.2's FootprintMeta.Texts). Hidden text ((hide yes),
+// local coordinates (FootprintMeta.Texts). Hidden text ((hide yes),
 // verified present in small.kicad_pcb) is skipped since it never renders.
 func footprintTexts(fp kicad.Node) []TextItem {
 	var out []TextItem

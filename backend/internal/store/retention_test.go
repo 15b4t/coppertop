@@ -84,7 +84,7 @@ func TestRetainedCheckpointsToKeepDropsAncientCheckpointWhenCloserOnesExist(t *t
 // checkpoint is unreachably far from head (farther than any power-of-two
 // target can match, so rule 2 alone would keep nothing from
 // existingRetainedNs at all), the single oldest one must still be force-kept
-// so pruning never loses its only floor entirely (guardrail 1, §3.4).
+// so pruning never loses its only floor entirely (the pruning guardrail).
 func TestRetainedCheckpointsToKeepFallbackFloorWhenNothingElseMatches(t *testing.T) {
 	existing := []int{1}
 	head := 1_000_000
@@ -144,9 +144,9 @@ func TestRetainedCheckpointsToKeepIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestRetentionStaysBoundedOverManyPromotions is the proposal's own claim
-// (storage_design_proposal.md §3.3: "A project with a thousand saves retains
-// about ten") -- simulate 1000 sequential promotions, thinning after each
+// TestRetentionStaysBoundedOverManyPromotions is the logarithmic thinning
+// design's own claim ("a project with a thousand saves retains about ten")
+// -- simulate 1000 sequential promotions, thinning after each
 // one exactly as handleSave's step 8 does, and confirm the retained set
 // never grows past a small bound instead of growing linearly with the
 // number of promotions.

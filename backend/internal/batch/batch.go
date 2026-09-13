@@ -64,8 +64,7 @@ const (
 	// newBatchSandbox's own comment) rather than adding that per-format
 	// distinction on the strength of one file's evidence.
 	OpSchExportNetlist Operation = "sch_export_netlist"
-	// OpSchExportBOM is `kicad-cli sch export bom` (Track 2.2, tmp/planning/
-	// architecture_and_ai_feature_build_checklist.md). Verified 2026-09-02
+	// OpSchExportBOM is `kicad-cli sch export bom`. Verified 2026-09-02
 	// against the real kicad/kicad:9.0 Docker image and the locally
 	// installed KiCad 10.0.6 build, both against
 	// backend/testdata/schematics/Arduino_Uno.kicad_sch -- kicad-cli 7.0.11
@@ -161,8 +160,9 @@ type Result struct {
 }
 
 // Sandbox runs kicad-cli jobs against ephemeral scratch copies, bounded by
-// a fixed-size worker pool (the first backpressure mechanism, architecture
-// Δ3) and a per-job wall-clock timeout.
+// a fixed-size worker pool (the first backpressure mechanism, see
+// docs/architecture/manufacturing-and-batch-tooling.md) and a per-job
+// wall-clock timeout.
 type Sandbox struct {
 	builds  []KiCadBuild
 	workDir string

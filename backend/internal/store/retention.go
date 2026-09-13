@@ -3,22 +3,25 @@ package store
 import "reflect"
 
 // ShouldPromote decides whether a save should become a retained checkpoint
-// (ISS-03, storage_design_proposal.md §3.1-§3.2). Promotion fires when any
+// (ISS-03, see docs/architecture/storage-and-revisions.md's "Retained
+// checkpoints, promotion, thinning, pruning"). Promotion fires when any
 // of:
 //
 //   - hasRetainedFloor is false: this project has no retained checkpoint at
 //     all yet, so this save -- whatever its size -- becomes the bootstrap
 //     floor. Without this, a project could go its entire life never crossing
 //     the byte threshold and pruning would never have anything to prune
-//     against (guardrail 1, §3.4: "never prune without at least one retained
-//     checkpoint").
+//     against (the pruning guardrail: "never prune without at least one
+//     retained checkpoint").
 //   - accumulatedBytes (session_commands params_json bytes logged since the
 //     last retained checkpoint, CommandLog.SumParamsBytesSince) has reached
 //     threshold (CHECKPOINT_PROMOTION_BYTES).
 //   - the current build's versioned-engine set (currentEngineVersions,
 //     e.g. {"zonefill": zonefill.FillAlgorithmVersion}) differs from the one
 //     that produced the last retained checkpoint's content -- the
-//     correctness trigger (§3.6): a replay crossing this boundary from an
+//     correctness trigger (see docs/architecture/storage-and-revisions.md's
+//     "Replay purity (why this all has to be argued, not assumed)"): a
+//     replay crossing this boundary from an
 //     older base would silently reproduce different output than what the
 //     user's board actually contained, so a fresh checkpoint must exist
 //     right at the boundary.
@@ -42,7 +45,8 @@ func ShouldPromote(accumulatedBytes, threshold int64, hasRetainedFloor bool, pre
 }
 
 // RetainedCheckpointsToKeep implements the logarithmic thinning pass
-// (ISS-03, storage_design_proposal.md §3.3): given the revision numbers
+// (ISS-03, see docs/architecture/storage-and-revisions.md's "Retained
+// checkpoints, promotion, thinning, pruning"): given the revision numbers
 // currently marked retained (existingRetainedNs, NOT including the brand-new
 // head -- the caller adds headN to the candidate pool itself) and a
 // retention depth (the number of "saves back from head" target distances to
@@ -63,8 +67,9 @@ func ShouldPromote(accumulatedBytes, threshold int64, hasRetainedFloor bool, pre
 //     is farther back than roughly 2^depth saves, a pathological/rare case
 //     that would otherwise leave pruning with no floor at all), force-keep
 //     the single oldest of existingRetainedNs. This is a fallback
-//     guaranteeing *a* floor always exists (guardrail 1, §3.4: "never prune
-//     without at least one retained checkpoint") -- it is deliberately NOT
+//     guaranteeing *a* floor always exists (the same pruning guardrail:
+//     "never prune without at least one retained checkpoint") -- it is
+//     deliberately NOT
 //     an unconditional, permanent pin on whatever checkpoint happened to be
 //     oldest at some point in the past. An earlier version of this function
 //     did pin the global-minimum n forever, which meant the prune floor
