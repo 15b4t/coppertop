@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
-import { importProject, uploadBoard, UnauthorizedError, type ImportResponse, type UploadResponse } from "./api";
-import { Blueprint } from "./kit";
+import {
+  importProject,
+  peekUnsupportedKicadVersion,
+  uploadBoard,
+  UnauthorizedError,
+  type ImportResponse,
+  type UploadResponse,
+} from "./api";
+import { Blueprint, ConfirmModal } from "./kit";
 import { notImplemented, showToast } from "./toast";
 
 export interface ImportScreenProps {
@@ -44,6 +51,11 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   // user's project, so what conversion actually verified is shown before
   // onImported hands off to the editor, not skipped past.
   const [importResult, setImportResult] = useState<ImportResponse | null>(null);
+  // QA-6: set when a picked .kicad_pcb file's own (version ...) isn't on
+  // the backend's real allowlist -- peekUnsupportedKicadVersion checks
+  // before committing an upload the backend would otherwise only mark
+  // read-only after the fact, with no chance to back out first.
+  const [pendingLegacyFile, setPendingLegacyFile] = useState<{ file: File; version: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleUpload = async (file: File) => {
@@ -61,6 +73,15 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const handlePickKicadFile = async (file: File) => {
+    const version = await peekUnsupportedKicadVersion(file);
+    if (version) {
+      setPendingLegacyFile({ file, version });
+      return;
+    }
+    void handleUpload(file);
   };
 
   const handleImport = async (file: File) => {
@@ -131,7 +152,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void handleUpload(file);
+                    if (file) void handlePickKicadFile(file);
                   }}
                 />
               </label>
@@ -203,6 +224,29 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
 
         </div>
       </main>
+      {pendingLegacyFile && (
+        <ConfirmModal
+          title="Older KiCad version"
+          body={
+            <>
+              This file was made with a KiCad version (<code>{pendingLegacyFile.version}</code>) this server doesn&rsquo;t
+              have full support for. It will still import, but the project will open <strong>read-only</strong>.
+            </>
+          }
+          confirmLabel="Import anyway"
+          confirmVariant="warningSolid"
+          busy={uploading}
+          onConfirm={() => {
+            const { file } = pendingLegacyFile;
+            setPendingLegacyFile(null);
+            void handleUpload(file);
+          }}
+          onCancel={() => {
+            setPendingLegacyFile(null);
+            if (fileInputRef.current) fileInputRef.current.value = "";
+          }}
+        />
+      )}
     </div>
   );
 }

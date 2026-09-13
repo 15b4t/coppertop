@@ -94,6 +94,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /api/kicad-versions", handleKicadVersions)
 
 	mux.HandleFunc("POST /api/auth/signup", handleSignup(authSvc))
 	mux.HandleFunc("POST /api/auth/verify-email", handleVerifyEmail(authSvc))

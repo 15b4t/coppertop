@@ -263,6 +263,42 @@ export interface ProjectSummary {
   latest_revision: number;
 }
 
+// --- Legacy-version pre-upload warning (QA-6) -------------------------
+
+let supportedKicadVersionsCache: Promise<string[]> | null = null;
+
+/** The backend's real (version ...) allowlist (GET /api/kicad-versions,
+ * unauthenticated, cacheable like /healthz) -- fetched once per page load
+ * and memoized, rather than hardcoded here, so this can never silently
+ * drift from internal/kicad.SupportedVersions as that list grows. */
+function getSupportedKicadVersions(): Promise<string[]> {
+  if (!supportedKicadVersionsCache) {
+    supportedKicadVersionsCache = fetch(`${API_BASE_URL}/api/kicad-versions`)
+      .then((resp) => resp.json() as Promise<{ supported: string[] }>)
+      .then((body) => body.supported)
+      .catch(() => []); // Unreachable/erroring: peekBoardVersion below just won't warn.
+  }
+  return supportedKicadVersionsCache;
+}
+
+/** Reads only the first 4KB of a picked .kicad_pcb file to find its
+ * (version ...) integer -- real files put it in the root list's first
+ * couple of children (internal/kicad/blank.go's own template does the
+ * same), so a full parse isn't needed just to peek at this one field.
+ * Returns null if a version couldn't be found (never blocks upload on
+ * this failing -- the backend is still the real authority either way) or
+ * if it's on the supported allowlist; returns the version string if it's
+ * one the backend would open read-only. */
+export async function peekUnsupportedKicadVersion(file: File): Promise<string | null> {
+  const head = await file.slice(0, 4096).text();
+  const match = /\(version\s+"?([A-Za-z0-9.]+)"?\)/.exec(head);
+  if (!match) return null;
+  const version = match[1];
+  const supported = await getSupportedKicadVersions();
+  if (supported.length === 0 || supported.includes(version)) return null;
+  return version;
+}
+
 export async function uploadBoard(file: File): Promise<UploadResponse> {
   const resp = await authedFetch("/api/projects", { method: "POST", body: file });
   await throwIfNotOk(resp, "upload");
