@@ -162,17 +162,35 @@ func (s *Session) recordDisappearLocked(node kicad.Node) {
 // recordAppearLocked is the dual-write hook for every mutation that makes a
 // node newly reachable in the live document: every CREATE_* command, and
 // applyStructuralLocked's "node now exists" branch (undo-of-delete,
-// redo-of-create). No ambiguity check is needed here, symmetrically with
-// recordDisappearLocked: a fresh CREATE_* always assigns a brand-new
-// identity (never reused from an existing node), and an undo-of-delete/
-// redo-of-create for a node whose original delete was itself ambiguous
-// already went through a rebase at delete time (see
-// recordDisappearLocked), so no Tombstone exists for it to clear here --
-// overlayAccumulator.recordAppear's own "else" branch (record a fresh
-// CreatedSubtree) is exactly correct in that case too, relative to
-// whatever s.baseSnap.base currently is.
+// redo-of-create).
+//
+// A fresh CREATE_* always assigns a brand-new identity (never reused from
+// an existing node), so it's never ambiguous -- but an undo-of-delete for
+// a node whose ORIGINAL delete went through recordDisappearLocked's
+// ambiguous-identity rebase path is a real, different case: that delete
+// recorded no Tombstone at all ("no Tombstone is even needed for this
+// node, since the freshly rebased Base simply won't contain it"), so
+// there is nothing in s.acc.deletes for THIS reappearance's recordAppear
+// to find and clear. Without this check, overlayAccumulator.recordAppear
+// falls through to its "genuinely new node" branch and records the
+// reappeared node as a brand-new CreatedSubtree -- which
+// overlay.CreatedSubtree always end-appends (docs/architecture.md §3.5),
+// landing it at the END of the document instead of back at its real,
+// original position. Found via TestDualWriteFidelityAcrossCorpus against
+// blemoisture.kicad_pcb (real tstamp collisions) once
+// kicad.ResolveTopLevelIdentities started giving every no-identity node
+// its own addressable derived-path key -- addressable now means
+// deletable-and-undoable, a path this test had never exercised for these
+// nodes before. A rebase here is always safe (baseSnapshot's own doc
+// comment) and captures the live document exactly as it now stands, node
+// back in its correct position.
 func (s *Session) recordAppearLocked(node kicad.Node) {
-	s.acc.recordAppear(identityOf(node), node)
+	identity := identityOf(node)
+	if s.baseSnap.isAmbiguous(identity) {
+		s.rebaseOverlayLocked()
+		return
+	}
+	s.acc.recordAppear(identity, node)
 }
 
 // rebaseOverlayLocked collapses the current live document into a brand-new

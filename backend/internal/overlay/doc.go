@@ -39,12 +39,17 @@
 // real, currently-supported board carries a native (uuid ...)/
 // (tstamp ...) identity. filmscanner.kicad_pcb (real, MIT-licensed,
 // version 20221018 -- on the write allowlist) has real footprint and
-// gr_text nodes with neither field. NodeIdentity has no derived-path
-// fallback for this case (the architecture doc's own anticipated "child-
-// index chain from root" option) -- this package cannot yet target such a
-// node at all, and neither can the already-shipped
-// MOVE_COMPONENT/DELETE_OBJECT/EDIT_OBJECT (kicad.BuildFullIndex simply
-// omits it). A real, pre-existing gap, not one this package introduces;
-// flagged as necessary follow-up scope for whoever builds Track 4.2 or
-// touches this corner of Phase 1/2, not solved here.
+// gr_text nodes with neither field; blemoisture.kicad_pcb (real,
+// pre-KiCad-6) has three real zone nodes sharing one colliding legacy
+// tstamp value. **Resolved**: kicad.ResolveTopLevelIdentities implements
+// the architecture doc's own anticipated "child-index chain from root"
+// fallback -- a node's ordinal position among root's children when its
+// native value is empty or shared with a sibling -- and
+// BuildIndex/BuildFullIndex/BuildSchematicIndex all use it now. This
+// package's own Serialize is unaffected: it never targets these nodes by
+// identity in the first place (see writeNode's use of kicad.NodeIdentity
+// directly), and internal/session/overlay_base.go's ambiguity check
+// (findAmbiguousIdentities) now treats "no native identity" the same
+// safe way it already treated a real collision -- rebase rather than
+// trust a shared/absent key.
 package overlay

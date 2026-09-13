@@ -281,16 +281,21 @@ func TestUnTombstoneRestoresOriginalPosition(t *testing.T) {
 // version 20221018, which IS on kicad.SupportedVersions -- unlike
 // boatcontrol.kicad_pcb, filtered below) has 4 real footprint nodes and 6
 // real gr_text nodes with neither a (uuid ...) nor a (tstamp ...) child at
-// all. This directly answers docs/architecture.md Part III §3.3's open
+// all. This directly answered docs/architecture.md Part III §3.3's open
 // question: NOT every indexed-kind node in every real, currently-supported
-// board carries native identity. The architecture doc already anticipates
-// exactly this ("Derived path -- the child-index chain from root -- where
-// no UUID exists"), but that fallback is not implemented by this package
-// -- flagged as necessary follow-up scope, not solved here. It also means
-// these specific footprint/gr_text nodes are silently untargetable by the
-// already-shipped MOVE_COMPONENT/DELETE_OBJECT/EDIT_OBJECT today
-// (kicad.BuildFullIndex simply omits them) -- a real, pre-existing gap
-// this test surfaced, not one Track 4 introduces.
+// board carries native identity.
+//
+// **Resolved, this package's own corpus data pointed at the fix**: the
+// architecture doc's anticipated "derived path -- the child-index chain
+// from root -- where no UUID exists" is now implemented
+// (kicad.ResolveTopLevelIdentities, used by BuildIndex/BuildFullIndex/
+// BuildSchematicIndex and by internal/view so a client sees and can send
+// back the same id). This test now asserts the fix directly: every
+// indexed-kind top-level node -- native identity or not -- must resolve
+// through kicad.ResolveTopLevelIdentities to a key present in
+// BuildFullIndex's own result. knownMissingIdentity is kept as a
+// documented, expected case (not a skip) so this test still fails loudly
+// if the corpus ever loses its only real no-identity example.
 var knownMissingIdentity = map[string]bool{"filmscanner.kicad_pcb": true}
 
 func TestNodeIdentityCoverageAcrossCorpus(t *testing.T) {
@@ -308,11 +313,21 @@ func TestNodeIdentityCoverageAcrossCorpus(t *testing.T) {
 				}
 			}
 			idx := kicad.BuildFullIndex(root)
+			_, byNode := kicad.ResolveTopLevelIdentities(root, func(n kicad.Node) bool {
+				if n.Kind() != kicad.KindList {
+					return false
+				}
+				switch n.Head() {
+				case "footprint", "segment", "via", "zone", "gr_line", "gr_text":
+					return true
+				default:
+					return false
+				}
+			})
 			// Cross-check: every top-level node of an indexed kind must
-			// actually be *in* the index (i.e. have a real identity) -- a
-			// direct tree walk, independent of BuildFullIndex's own
-			// internals, so this test can't just be confirming its own
-			// premise.
+			// resolve to a key actually present in the index -- a direct
+			// tree walk, independent of BuildFullIndex's own internals, so
+			// this test can't just be confirming its own premise.
 			for c := range root.Children() {
 				if c.Kind() != kicad.KindList {
 					continue
@@ -320,17 +335,16 @@ func TestNodeIdentityCoverageAcrossCorpus(t *testing.T) {
 				switch c.Head() {
 				case "footprint", "segment", "via", "zone", "gr_line", "gr_text":
 					checkedAnyNode = true
-					id := kicad.NodeIdentity(c)
-					if id == "" {
-						if knownMissingIdentity[board] {
-							t.Logf("confirmed known exception: %s has a real %q node with no identity", board, c.Head())
-							continue
-						}
-						t.Errorf("%s: a real top-level %q node has no (uuid ...)/(tstamp ...) identity", board, c.Head())
+					if kicad.NodeIdentity(c) == "" && knownMissingIdentity[board] {
+						t.Logf("confirmed known exception: %s has a real %q node with no native identity", board, c.Head())
+					}
+					id, ok := byNode[c]
+					if !ok || id == "" {
+						t.Errorf("%s: a real top-level %q node resolved to no identity at all", board, c.Head())
 						continue
 					}
-					if _, ok := idx[id]; !ok {
-						t.Errorf("%s: a real top-level %q node's identity %q is not in BuildFullIndex's own result", board, c.Head(), id)
+					if got, ok := idx[id]; !ok || got != c {
+						t.Errorf("%s: a real top-level %q node's resolved identity %q is not in BuildFullIndex's own result", board, c.Head(), id)
 					}
 				}
 			}

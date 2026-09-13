@@ -132,6 +132,37 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
     literal `(tstamp 0)` — already a latent gap in `s.Index` (which silently aliases them to one), but
     a real correctness risk for identity-keyed `Tombstone`/`FieldPatch`; fixed by detecting ambiguous
     identities per rebase and falling back to a rebase rather than trusting them.
+  - **2026-09-14 follow-up, closing OQ-10 properly**: the fix above only made the collision case safe
+    for the AI-overlay path (rebase instead of trusting a shared key) — it left the *other* real case,
+    a node with no native identity at all, both unindexed (`s.Index` silently omitted it, so
+    `MOVE_COMPONENT`/`DELETE_OBJECT`/`EDIT_OBJECT` could never target it) and invisible to
+    `internal/view` (an empty UUID sent to the client, so it could never be selected in the first
+    place). A corpus-wide measurement (not just the single `filmscanner.kicad_pcb` anecdote §3.3 used
+    to cite) found this is common, not rare: **21 of 72 boards have at least one such node, 45,835
+    nodes total** — almost all of them `segment`/`via`/`gr_line`/`gr_text` primitives on real
+    pre-KiCad-6 boards (`(version 20171130)` or older), where individual board-level primitives never
+    carried a tstamp at all — confirmed directly against `boatcontrol.kicad_pcb` (7,350 missing) and
+    `teensy_cv_frontpanel.kicad_pcb` (29,658 missing), both real `20171130` exports. Separately, **6 of
+    72 boards have a real collision**, 177 nodes total (blemoisture.kicad_pcb's three zones are one
+    instance, not the only one). `filmscanner.kicad_pcb` itself — on a modern, write-allowlisted
+    version (`20221018`) — turned out to be the anomaly, not the pattern: fetching its real pinned
+    GitHub source directly and reading it shows no pads, no reference/value text, and `;;`-style
+    comments no real `pcbnew` save ever emits, next to two real corpus files (`small.kicad_pcb`, KiCad
+    9; `medium.kicad_pcb`, KiCad 7) where every single footprint has its `uuid`/`tstamp` — real
+    `pcbnew` output was never observed to omit identity from a footprint in this pass; the gap is real
+    for board-level primitives on old-format boards, not for footprints generally. Both cases are now
+    fixed uniformly: `kicad.ResolveTopLevelIdentities` gives every top-level indexed-kind node a
+    derived-path key (its ordinal position among root's children, stable for the life of a parsed
+    document) whenever its native value is empty or shared with a sibling, and
+    `BuildIndex`/`BuildFullIndex`/`BuildSchematicIndex`/`internal/view` all resolve through it — closing
+    the addressability gap, not just papering over the AI-overlay path's exposure to it.
+    `internal/session/overlay_base.go`'s `findAmbiguousIdentities` now also treats "no native identity"
+    as ambiguous, the same safe rebase-not-trust treatment the collision case already had. Making
+    these nodes addressable at all surfaced one more real, pre-existing bug along the way:
+    `recordAppearLocked` had no ambiguity check, so undoing the delete of such a node was silently
+    recorded as a brand-new, end-appended `CreatedSubtree` instead of reappearing at its real position
+    — caught by `TestDualWriteFidelityAcrossCorpus` against `blemoisture.kicad_pcb`, fixed the same way
+    its sibling hooks already handle ambiguity (rebase).
   - **Real, measured costs** (`dualwrite_bench_test.go`, AMD Ryzen 5 PRO 7540U): a field-patch edit
     costs ~740-783ns/op (4-8 allocs) regardless of board size — negligible. A created-subtree costs
     ~11.6µs (medium) to ~75.5µs (large) — small, and independent of document size (cost scales with the
@@ -171,7 +202,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 | --- | --- | --- | --- |
 | RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
 | OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. | **Resolved, 2026-09-02 — PASS.** Corrected 2026-09-09 (this row previously said unresolved). See `docs/spikes/track1_overlay_formatting_spike.md`. R-AI-3 is not blocked. |
-| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Resolved, 2026-09-02 — no.** Corrected 2026-09-09 (this row previously said open/pending R-AI-1). `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither `uuid` nor `tstamp` — a pre-existing gap shared by the already-shipped mutation commands, not new. Not yet fixed; no derived-path fallback exists for this case. |
+| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Fixed, 2026-09-14.** `kicad.ResolveTopLevelIdentities` implements the derived-path fallback (a node's ordinal position among root's children) `BuildIndex`/`BuildFullIndex`/`BuildSchematicIndex` and `internal/view` now all use — see §3.3 for the full write-up, including a corpus-wide measurement (21/72 boards, not one) and a related latent bug (`recordAppearLocked`) this fix surfaced and closed in the same pass. |
 | — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |
 
 ## 7. Explicit Non-Goals (this phase)

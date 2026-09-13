@@ -1,6 +1,9 @@
 package kicad
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Index maps a footprint's UUID (the wire identity -- see
 // docs/architecture/session-and-protocol.md's "The object model: UUID is
@@ -10,26 +13,113 @@ import "strings"
 // legal).
 type Index map[string]Node
 
+// topLevelPathPrefix marks a synthetic, position-derived identity (see
+// ResolveTopLevelIdentities) so it can never collide with a real
+// (uuid ...)/(tstamp ...) string, which never contains a NUL byte.
+const topLevelPathPrefix = "\x00path:"
+
+// topLevelPathIdentity is the derived-path fallback for a root-level node
+// with no usable native identity: its 0-based ordinal position among ALL
+// of root's direct children (not just kind-matching ones, so the same
+// position means the same thing regardless of which caller -- BuildIndex,
+// BuildFullIndex, BuildSchematicIndex, internal/view -- is asking).
+func topLevelPathIdentity(pos int) string {
+	return topLevelPathPrefix + strconv.Itoa(pos)
+}
+
+// ResolveTopLevelIdentities computes, in one pass over root's direct
+// children, the final identity string for every child keep accepts --
+// the shared rule BuildIndex, BuildFullIndex and BuildSchematicIndex all
+// apply, and the one internal/view must also apply when it shows/sends a
+// node's id externally, so a value shown to a client and a value looked up
+// server-side always agree.
+//
+// The rule: a node's own (uuid ...)/(tstamp ...) value when it is present
+// AND unique among ALL of root's children (not merely unique among
+// keep-matching ones -- a real uuid is meant to be globally unique, not
+// unique-per-kind) -- otherwise a synthetic topLevelPathIdentity fallback.
+//
+// The fallback covers two real, corpus-confirmed cases, not one:
+//
+//   - No native identity at all. docs/architecture.md Part III §3.3:
+//     filmscanner.kicad_pcb (real, MIT-licensed, on the write allowlist)
+//     has real footprint and gr_text nodes with neither field. Previously
+//     these were silently omitted from every Index -- untargetable by
+//     MOVE_COMPONENT/DELETE_OBJECT/EDIT_OBJECT and invisible to
+//     internal/view -- not merely unresolvable by a stale key.
+//   - A native identity that collides with a sibling's.
+//     blemoisture.kicad_pcb (real, pre-KiCad-6 `(version 20160815)`
+//     export) has three separate real (zone ...) nodes sharing the
+//     literal legacy placeholder (tstamp 0) -- a real identity collision
+//     in the wild, not synthetic test data; KiCad 6 introduced per-object
+//     UUIDs specifically because this class of bug was possible in the
+//     older tstamp scheme. Keying on "0" as-is would silently alias all
+//     three to one Index slot (whichever was walked last); each now gets
+//     its own derived key instead.
+//
+// Position is stable for the life of a parsed Document: root's children
+// are only ever appended to, never reordered or spliced
+// (docs/architecture.md §3.5), and a faithful structural copy
+// (kicad.Document.CopyFrom, used to snapshot overlay.Base -- see
+// internal/session/overlay_base.go) preserves child order for the same
+// underlying reason byte-exact serialization requires it to. So this key
+// means the same thing computed against either document, for any node
+// present in both -- the property internal/session/overlay_base.go's
+// baseSnapshot depends on for every OTHER node kind already.
+//
+// Returns both directions: byIdentity for BuildIndex-family callers
+// (string -> Node, the shape Index already is), byNode for callers like
+// internal/view that hold a Node and need to show/send its id (Node is a
+// small comparable value -- a document pointer and an arena index -- so
+// it's a valid map key).
+func ResolveTopLevelIdentities(root Node, keep func(Node) bool) (byIdentity map[string]Node, byNode map[Node]string) {
+	type entry struct {
+		node   Node
+		native string
+	}
+	var all []entry
+	counts := map[string]int{}
+	for c := range root.Children() {
+		native := ""
+		if c.Kind() == KindList {
+			native = NodeIdentity(c)
+		}
+		if native != "" {
+			counts[native]++
+		}
+		all = append(all, entry{node: c, native: native})
+	}
+	byIdentity = make(map[string]Node)
+	byNode = make(map[Node]string)
+	for pos, e := range all {
+		if !keep(e.node) {
+			continue
+		}
+		id := e.native
+		if id == "" || counts[id] > 1 {
+			id = topLevelPathIdentity(pos)
+		}
+		byIdentity[id] = e.node
+		byNode[e.node] = id
+	}
+	return byIdentity, byNode
+}
+
 // BuildIndex walks root (a parsed kicad_pcb list) and indexes every
-// footprint by its identity value. Built once during ingest so mutation
-// lookup is O(1); ref is never used as a key, since reference designators
-// are not unique (REF**, duplicates are legal). Footprint-only: Phase 1's
-// MOVE/ROTATE/FLIP are only ever valid against a footprint, and existing
-// code (e.g. Flip's own corpus tests) assumes every entry in this index is
-// one. Phase 2's broader object lifecycle protocol (see
+// footprint by its identity value (see ResolveTopLevelIdentities for the
+// native-value-or-derived-path rule). Built once during ingest so
+// mutation lookup is O(1); ref is never used as a key, since reference
+// designators are not unique (REF**, duplicates are legal). Footprint-only:
+// Phase 1's MOVE/ROTATE/FLIP are only ever valid against a footprint, and
+// existing code (e.g. Flip's own corpus tests) assumes every entry in this
+// index is one. Phase 2's broader object lifecycle protocol (see
 // docs/architecture/session-and-protocol.md), which
 // needs to reach segment/via/etc. by UUID too, uses BuildFullIndex instead.
 func BuildIndex(root Node) Index {
-	idx := make(Index)
-	for c := range root.Children() {
-		if c.Kind() != KindList || c.Head() != "footprint" {
-			continue
-		}
-		if id := NodeIdentity(c); id != "" {
-			idx[id] = c
-		}
-	}
-	return idx
+	byIdentity, _ := ResolveTopLevelIdentities(root, func(n Node) bool {
+		return n.Kind() == KindList && n.Head() == "footprint"
+	})
+	return Index(byIdentity)
 }
 
 // fullyIndexedTopLevelKinds are the top-level node types Phase 2's object
@@ -62,16 +152,10 @@ var fullyIndexedTopLevelKinds = map[string]bool{
 // (at ...) node too, so without that check a MOVE_COMPONENT sent against a
 // via's UUID would silently succeed at the wrong semantic).
 func BuildFullIndex(root Node) Index {
-	idx := make(Index)
-	for c := range root.Children() {
-		if c.Kind() != KindList || !fullyIndexedTopLevelKinds[c.Head()] {
-			continue
-		}
-		if id := NodeIdentity(c); id != "" {
-			idx[id] = c
-		}
-	}
-	return idx
+	byIdentity, _ := ResolveTopLevelIdentities(root, func(n Node) bool {
+		return n.Kind() == KindList && fullyIndexedTopLevelKinds[n.Head()]
+	})
+	return Index(byIdentity)
 }
 
 // schematicIndexedTopLevelKinds are the top-level node types Phase 3's
@@ -99,16 +183,10 @@ var schematicIndexedTopLevelKinds = map[string]bool{
 // indexes every top-level node schsession.Session can create/delete/edit
 // by its identity value.
 func BuildSchematicIndex(root Node) Index {
-	idx := make(Index)
-	for c := range root.Children() {
-		if c.Kind() != KindList || !schematicIndexedTopLevelKinds[c.Head()] {
-			continue
-		}
-		if id := NodeIdentity(c); id != "" {
-			idx[id] = c
-		}
-	}
-	return idx
+	byIdentity, _ := ResolveTopLevelIdentities(root, func(n Node) bool {
+		return n.Kind() == KindList && schematicIndexedTopLevelKinds[n.Head()]
+	})
+	return Index(byIdentity)
 }
 
 // NodeIdentity returns a top-level node's identity value (its (uuid ...) or

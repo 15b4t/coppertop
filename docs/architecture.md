@@ -321,6 +321,38 @@ already-shipped `MOVE_COMPONENT`/`DELETE_OBJECT`/`EDIT_OBJECT` can't target such
 real, pre-existing gap rather than starting from a clean identity model. Flagged as necessary,
 not-yet-scoped follow-up for whoever finishes R-AI-3 or next touches this corner of Phase 1/2.
 
+**Fixed, 2026-09-14 — and the gap was bigger than the single-file citation above suggested.** A fresh
+corpus-wide scan (not just `filmscanner.kicad_pcb`) found **21 of 72 boards have at least one
+indexed-kind node with no native identity at all (45,835 nodes total)**, and **6 of 72 have a real
+collision** (177 nodes total — `blemoisture.kicad_pcb`'s three zones sharing `(tstamp 0)` is one
+instance, not the only one). The missing-identity boards are overwhelmingly real pre-KiCad-6 exports
+(`(version 20171130)` or older): `boatcontrol.kicad_pcb` (7,350 missing) and
+`teensy_cv_frontpanel.kicad_pcb` (29,658 missing) confirm individual `segment`/`via`/`gr_line`/
+`gr_text` primitives — not footprints — simply never carried a tstamp at all in that era.
+`filmscanner.kicad_pcb` itself, despite being on a modern write-allowlisted version (`20221018`),
+turned out to be the anomaly on inspection: its real, pinned GitHub source has footprints with no
+pads, no reference/value text, and `;;`-style comments no real `pcbnew` save ever emits — next to
+`small.kicad_pcb` (KiCad 9) and `medium.kicad_pcb` (KiCad 7), where every footprint carries its
+`uuid`/`tstamp`. Real `pcbnew` output was never observed missing identity on a footprint in this
+pass; the genuine gap is board-level primitives on old-format boards.
+
+The fix: `kicad.ResolveTopLevelIdentities` gives every indexed-kind top-level node a derived-path
+key — its ordinal position among root's children — whenever its native value is empty or shared with
+a sibling, stable for the life of a parsed document since root's children are only ever appended to
+(§3.5), never reordered or spliced, and a faithful structural copy (`kicad.Document.CopyFrom`, used
+to snapshot `overlay.Base`) preserves that order for the same reason byte-exact serialization
+requires it to. `BuildIndex`/`BuildFullIndex`/`BuildSchematicIndex` and `internal/view` all resolve
+through it now, so these nodes are addressable end to end — a client actually receives and can send
+back the same id a server-side lookup resolves. `internal/session/overlay_base.go`'s
+`findAmbiguousIdentities` now also treats "no native identity" as ambiguous, giving it the same safe
+rebase-not-trust handling the collision case already had, rather than inventing a second key scheme
+inside `internal/overlay`'s own (higher-risk, byte-exact-critical) `Serialize` walk. One more real,
+pre-existing bug surfaced along the way, now fixed: `recordAppearLocked` had no ambiguity check, so
+undoing the delete of such a node was silently recorded as a brand-new, end-appended
+`CreatedSubtree` instead of reappearing at its real position — caught by
+`TestDualWriteFidelityAcrossCorpus` against `blemoisture.kicad_pcb` once these nodes became
+addressable (and therefore deletable-and-undoable) for the first time.
+
 ## 3.4 The load-bearing problem: generated formatting must be deterministic
 
 A created node needs `Leading` whitespace. Today it is copied from the previous sibling at creation
@@ -604,7 +636,7 @@ completeness, not because it happened.)
 | Question | Blocks | Status |
 |---|---|---|
 | Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole Phase 6 design | **Resolved: PASS, 2026-09-02** (Part IX) |
-| Does every editable base node kind have stable identity? | Field patch keying | **Resolved: no — `filmscanner.kicad_pcb` has real `footprint`/`gr_text` nodes with neither `uuid` nor `tstamp`** (§3.3), a pre-existing gap the overlay inherits, not a new one it creates |
+| Does every editable base node kind have stable identity? | Field patch keying | **Fixed, 2026-09-14 — `kicad.ResolveTopLevelIdentities`'s derived-path fallback** (§3.3), closing a gap corpus-measured at 21/72 boards missing identity and 6/72 with a real collision, not just the one file this row originally cited |
 | Multi-sheet instance-path identity | Schematic↔PCB sync under hierarchy | Open since Phase 3; R-SCH-8 not built, and whether it's even required was never formally decided (`docs/plan/phase_03.md`) |
 | BOM identity under hierarchy: definition or instance? | Quantity correctness | Open, currently moot (no hierarchy exists) |
 | Yjs performance for edit-set-shaped data at real volumes | The (unphased) CRDT swap library choice | Unmeasured |

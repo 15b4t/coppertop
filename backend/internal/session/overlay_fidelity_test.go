@@ -479,3 +479,75 @@ func applyRandomMutation(t *testing.T, s *Session, rng *rand.Rand, nextID func()
 	id := nextID()
 	_ = s.CreateVia(id, CreateViaParams{X: rng.Float64() * 100, Y: rng.Float64() * 100, Size: 0.6, Drill: 0.3, Layer1: "F.Cu", Layer2: "B.Cu", Net: 0})
 }
+
+// TestUndoDeleteOfAmbiguousIdentityNodeStaysInPlace is the minimal,
+// deterministic regression test for a real bug TestDualWriteFidelityAcrossCorpus
+// found against blemoisture.kicad_pcb once kicad.ResolveTopLevelIdentities
+// started giving every no-identity/colliding-identity node its own
+// addressable derived-path key: deleting, then undoing the delete of, such
+// a node was silently recorded as a brand-new CreatedSubtree (always
+// end-appended, docs/architecture.md §3.5) instead of reappearing at its
+// real, original position -- because recordDisappearLocked's own
+// ambiguous-identity rebase never records a Tombstone for such a node in
+// the first place (nothing for recordAppear's a.deletes[identity] branch
+// to clear), and recordAppearLocked (before this test's own fix) had no
+// symmetric ambiguity check to catch that. This board has no native
+// identity on its (net ...)/(segment ...) nodes at all (real KiCad 7
+// behavior for a hand-authored board with no footprints -- see
+// filmscanner.kicad_pcb's own SOURCES.md entry for the same real-world
+// shape), so its one segment is exactly the always-ambiguous ("") case.
+func TestUndoDeleteOfAmbiguousIdentityNodeStaysInPlace(t *testing.T) {
+	const src = `(kicad_pcb
+  (version 20221018)
+  (generator "pcbnew")
+  (generator_version "7.0")
+  (general
+    (thickness 1.6)
+  )
+  (paper "A4")
+  (layers
+    (0 "F.Cu" signal)
+    (31 "B.Cu" signal)
+  )
+  (setup
+  )
+  (net 0 "")
+  (segment (start 0 0) (end 1 1) (width 0.25) (layer "F.Cu") (net 0))
+  (segment (start 2 2) (end 3 3) (width 0.25) (layer "F.Cu") (net 0))
+  (segment (start 4 4) (end 5 5) (width 0.25) (layer "F.Cu") (net 0))
+)
+`
+	doc, err := kicad.ParseAsPCB(context.Background(), src)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	s := New("undo-ambiguous-test", "undo-ambiguous-test", doc)
+
+	var targetID string
+	for id, n := range s.Index {
+		if n.Head() == "segment" {
+			targetID = id
+			break
+		}
+	}
+	if targetID == "" {
+		t.Fatal("test fixture assumption broken: no segment found in s.Index")
+	}
+	if kicad.NodeIdentity(s.Index[targetID]) != "" {
+		t.Fatal("test fixture assumption broken: chosen segment unexpectedly has a native identity")
+	}
+
+	if err := s.DeleteObject(targetID); err != nil {
+		t.Fatalf("DeleteObject: %v", err)
+	}
+	assertOverlayFidelity(t, s, "after delete")
+
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	assertOverlayFidelity(t, s, "after undo")
+
+	if got := kicad.Serialize(s.Doc); got != src {
+		t.Fatalf("undo did not restore the original document exactly\nwant:\n%s\ngot:\n%s", src, got)
+	}
+}

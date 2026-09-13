@@ -39,12 +39,28 @@ func Project(doc *kicad.Document, nt *kicad.NetTable) (BoardLoadMeta, GeometryBu
 	}
 	var geo GeometryBuffers
 
+	// byNode gives every footprint its wire-visible id the same way
+	// kicad.BuildIndex/BuildFullIndex resolve it server-side: a real
+	// (uuid ...)/(tstamp ...) value when the footprint has one and it's
+	// unique among root's children, a derived-path fallback otherwise (see
+	// kicad.ResolveTopLevelIdentities). Without this, a footprint with no
+	// native identity (a real, corpus-confirmed case -- see
+	// backend/testdata/boards/SOURCES.md's filmscanner.kicad_pcb entry)
+	// would be sent to the client with an empty UUID: visible on the
+	// board but never selectable/movable, since the client would have
+	// nothing valid to send back in a MOVE_COMPONENT/EDIT_OBJECT/
+	// DELETE_OBJECT command. Computed once per Project call, not per
+	// footprint, to stay O(n) over root's children rather than O(n²).
+	_, byNode := kicad.ResolveTopLevelIdentities(root, func(n kicad.Node) bool {
+		return n.Kind() == kicad.KindList && n.Head() == "footprint"
+	})
+
 	refCounts := map[string]int{}
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "footprint" {
 			continue
 		}
-		fm := projectFootprint(c, &geo, nt)
+		fm := projectFootprint(c, byNode[c], &geo, nt)
 		meta.Footprints = append(meta.Footprints, fm)
 		if fm.Ref != "" {
 			refCounts[fm.Ref]++
@@ -125,8 +141,12 @@ func projectLayers(root kicad.Node) []Layer {
 	return out
 }
 
-func projectFootprint(fp kicad.Node, geo *GeometryBuffers, nt *kicad.NetTable) FootprintMeta {
-	fm := FootprintMeta{UUID: kicad.FootprintUUID(fp), Locked: kicad.FootprintLocked(fp)}
+// id is fp's wire-visible identity, already resolved by the caller via
+// kicad.ResolveTopLevelIdentities -- kicad.FootprintUUID(fp)'s native-only
+// value with no fallback for a footprint that has none (see Project's own
+// doc comment on byNode for why that matters).
+func projectFootprint(fp kicad.Node, id string, geo *GeometryBuffers, nt *kicad.NetTable) FootprintMeta {
+	fm := FootprintMeta{UUID: id, Locked: kicad.FootprintLocked(fp)}
 
 	if l := fp.Child("layer"); !l.IsNil() && l.NumChildren() >= 2 {
 		fm.Layer = kicad.AtomValue(l.ChildAt(1))
