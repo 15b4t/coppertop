@@ -27,9 +27,13 @@ type projectSummary struct {
 }
 
 // handleListProjects returns every project the authenticated account owns,
-// most recently created first. Archived projects are excluded unless
-// ?include_archived=true -- R-ACC-2's "archive" is meant to declutter the
-// default view, not hide data that still needs to be reachable.
+// most recently opened first, falling back to most recently created for a
+// project never opened since it was made (QA-2: featuring the
+// most-recently-*created* project regardless of use meant an old, actively
+// worked-on project stayed buried behind a five-minute-old throwaway one).
+// Archived projects are excluded unless ?include_archived=true -- R-ACC-2's
+// "archive" is meant to declutter the default view, not hide data that
+// still needs to be reachable.
 func handleListProjects(pool *pgxpool.Pool, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
@@ -46,7 +50,7 @@ func handleListProjects(pool *pgxpool.Pool, authSvc *auth.Service) http.HandlerF
 		if r.URL.Query().Get("include_archived") != "true" {
 			query += ` AND p.archived_at IS NULL`
 		}
-		query += ` ORDER BY p.created_at DESC`
+		query += ` ORDER BY COALESCE(p.last_opened_at, p.created_at) DESC`
 
 		rows, err := pool.Query(r.Context(), query, accountID)
 		if err != nil {

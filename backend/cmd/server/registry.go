@@ -38,14 +38,23 @@ const leaseTTL = 30 * time.Second
 // ISS-04: routerFor used to cache a router indefinitely -- "open" meant
 // "opened once since process start," not "someone is editing," so a
 // project's memory was never reclaimed short of deletion. See
-// docs/architecture.md's "Process topology and session residency" section
-// for the decision (single-instance with a documented RAM ceiling, not
-// multi-instance sticky routing) this eviction policy implements.
+// docs/architecture/session-and-protocol.md's "Session residency and
+// eviction" section for the decision (single-instance with a documented
+// RAM ceiling, not multi-instance sticky routing) this eviction policy
+// implements.
 type Registry[T ws.Handler] struct {
 	mu      sync.Mutex
 	routers map[string]*routerEntry[T]
 
 	load func(ctx context.Context, projectID string) (T, error)
+
+	// touchOpened records that projectID was just opened (QA-2), so the
+	// dashboard can feature the project the user is actually using rather
+	// than the one merely created most recently. Called from HandleConnect
+	// only -- a real WS connect is the one unambiguous "the user opened
+	// this" signal; the one-shot HTTP handlers that also call routerFor
+	// (save, export, DRC, ...) are not opens and must not bump this.
+	touchOpened func(ctx context.Context, projectID string)
 
 	// idleTimeout and maxResident are ISS-04's two eviction knobs; either
 	// zero disables the corresponding mechanism. See EvictionConfig
@@ -71,13 +80,27 @@ type routerEntry[T ws.Handler] struct {
 
 func newRegistry[T ws.Handler](
 	load func(ctx context.Context, projectID string) (T, error),
+	touchOpened func(ctx context.Context, projectID string),
 	evictionCfg EvictionConfig,
 ) *Registry[T] {
 	return &Registry[T]{
 		routers:     make(map[string]*routerEntry[T]),
 		load:        load,
+		touchOpened: touchOpened,
 		idleTimeout: evictionCfg.IdleTimeout,
 		maxResident: evictionCfg.MaxResidentSessions,
+	}
+}
+
+// touchProjectOpened updates projects.last_opened_at for projectID.
+// Best-effort: a failure here should never refuse or tear down the WS
+// connection that triggered it, so callers log and continue rather than
+// propagate the error.
+func touchProjectOpened(pool *pgxpool.Pool) func(ctx context.Context, projectID string) {
+	return func(ctx context.Context, projectID string) {
+		if _, err := pool.Exec(ctx, `UPDATE projects SET last_opened_at = now() WHERE id = $1`, projectID); err != nil {
+			log.Printf("registry: recording last_opened_at for project %s: %v", projectID, err)
+		}
 	}
 }
 
@@ -207,6 +230,10 @@ func (reg *Registry[T]) HandleConnect(c *ws.Conn) {
 	}
 	reg.mu.Unlock()
 
+	if reg.touchOpened != nil {
+		reg.touchOpened(context.Background(), c.ProjectID)
+	}
+
 	r.HandleConnect(c)
 }
 
@@ -289,7 +316,7 @@ func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore, eviction
 		router.AccountID = accountID
 		router.Quota = quota
 		return router, nil
-	}, evictionCfg)
+	}, touchProjectOpened(pool), evictionCfg)
 }
 
 func readAll(ctx context.Context, objStore store.ObjectStore, key string) ([]byte, error) {

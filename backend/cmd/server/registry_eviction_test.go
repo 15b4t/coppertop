@@ -41,7 +41,7 @@ func (f *fakeHandler) HandleClose(_ *ws.Conn) {
 func newFakeRegistry(cfg EvictionConfig) *Registry[*fakeHandler] {
 	return newRegistry(func(_ context.Context, _ string) (*fakeHandler, error) {
 		return &fakeHandler{}, nil
-	}, cfg)
+	}, nil, cfg)
 }
 
 // resident reports whether projectID is currently cached, via direct map

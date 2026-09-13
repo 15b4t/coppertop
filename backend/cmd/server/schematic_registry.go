@@ -85,5 +85,5 @@ func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore, evicti
 		router.AccountID = accountID
 		router.Quota = quota
 		return router, nil
-	}, evictionCfg)
+	}, touchProjectOpened(pool), evictionCfg)
 }
