@@ -589,7 +589,7 @@ function CompactProjectRow({
             onChange={(e) => setName(e.target.value)}
             className="min-w-0 flex-1 border border-app-line bg-app-sunk px-2 py-1 text-sm text-app-text"
           />
-          <Button size="sm" disabled={busy}>
+          <Button type="submit" size="sm" disabled={busy}>
             Save
           </Button>
           <Button size="sm" onClick={onCancelRename}>
