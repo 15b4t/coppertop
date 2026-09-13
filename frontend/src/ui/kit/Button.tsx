@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes } from "react";
 
-export type ButtonVariant = "ghost" | "solid" | "danger";
+export type ButtonVariant = "ghost" | "solid" | "danger" | "dangerSolid" | "warningSolid";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -12,6 +12,13 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   ghost: "border border-app-line bg-transparent text-app-text hover:bg-app-hover",
   solid: "border border-app-accent bg-app-accent text-app-panel hover:opacity-90 font-heading font-semibold tracking-wide",
   danger: "border border-app-line bg-transparent text-err hover:bg-err-soft",
+  // Filled, not the transparent-text `danger` above -- for a confirm-modal's
+  // actual destructive action (QA-5), where the ask was a real red button,
+  // not the row-level text-link treatment `danger` already covers.
+  dangerSolid: "border border-err bg-err text-app-panel hover:opacity-90 font-heading font-semibold tracking-wide",
+  // Same idea for a "proceed, but this is worth a second look" action
+  // (QA-6's "Import anyway") -- filled yellow, not destructive-red.
+  warningSolid: "border border-warn bg-warn text-app-panel hover:opacity-90 font-heading font-semibold tracking-wide",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

@@ -12,7 +12,7 @@ import {
   type ProjectSummary,
   type UploadResponse,
 } from "./api";
-import { Blueprint, Button, Divider, IconButton, Tag } from "./kit";
+import { Blueprint, Button, ConfirmModal, Divider, IconButton, Tag } from "./kit";
 import type { Theme } from "./theme";
 import { showToast } from "./toast";
 
@@ -61,11 +61,12 @@ function formatDate(iso: string): string {
  * project was unreachable from the browser.
  *
  * Styled after the coppertop mockup's Home screen (tmp/design/
- * ui_overhaul_plan.md §5 step 2): the most-recently-created project (the
- * list is server-sorted `created_at DESC`, backend/cmd/server/projects.go)
- * gets the blueprint-framed featured card; the rest render as a compact
- * list. Every project keeps the same full action set regardless -- the
- * featured treatment is visual only, not a capability difference.
+ * ui_overhaul_plan.md §5 step 2): the most-recently-*opened* project (the
+ * list is server-sorted `COALESCE(last_opened_at, created_at) DESC`,
+ * backend/cmd/server/projects.go -- QA-2) gets the blueprint-framed
+ * featured card; the rest render as a compact list. Every project keeps
+ * the same full action set regardless -- the featured treatment is visual
+ * only, not a capability difference.
  */
 export function ProjectDashboard({
   onOpenProject,
@@ -224,7 +225,6 @@ export function ProjectDashboard({
     project: p,
     busy: busyId === p.id,
     renaming: renamingId === p.id,
-    confirmingDelete: confirmingDeleteId === p.id,
     onOpen: () => handleOpen(p),
     onOpenSchematic: () => handleOpenSchematic(p),
     onOpenManufacturing: () => handleOpenManufacturing(p),
@@ -238,13 +238,21 @@ export function ProjectDashboard({
     onToggleArchive: () => withBusy(p.id, () => setProjectArchived(p.id, !p.archived_at)),
     onDuplicate: () => withBusy(p.id, () => duplicateProject(p.id).then(() => undefined)),
     onStartDelete: () => setConfirmingDeleteId(p.id),
-    onCancelDelete: () => setConfirmingDeleteId(null),
-    onConfirmDelete: () =>
-      withBusy(p.id, async () => {
-        await deleteProject(p.id);
-        setConfirmingDeleteId(null);
-      }),
   });
+
+  // Single top-level modal (QA-5), not one confirm-UI per row: a real
+  // confirmation for an irreversible action, replacing the small inline
+  // text-swap that was too easy to trigger by mistake next to the row's
+  // other actions.
+  const deletingProject = projects.find((p) => p.id === confirmingDeleteId) ?? null;
+  const handleConfirmDelete = () => {
+    if (!confirmingDeleteId) return;
+    const id = confirmingDeleteId;
+    void withBusy(id, async () => {
+      await deleteProject(id);
+      setConfirmingDeleteId(null);
+    });
+  };
 
   const [featured, ...rest] = projects;
 
@@ -368,6 +376,22 @@ export function ProjectDashboard({
           )}
         </div>
       </main>
+      {deletingProject && (
+        <ConfirmModal
+          title="Delete this project?"
+          body={
+            <>
+              <strong className="text-app-text">{deletingProject.name}</strong> and every one of its revisions will be
+              permanently deleted. This can&rsquo;t be undone.
+            </>
+          }
+          confirmLabel="Delete permanently"
+          confirmVariant="dangerSolid"
+          busy={busyId === deletingProject.id}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setConfirmingDeleteId(null)}
+        />
+      )}
     </div>
   );
 }
@@ -376,7 +400,6 @@ interface ProjectRowProps {
   project: ProjectSummary;
   busy: boolean;
   renaming: boolean;
-  confirmingDelete: boolean;
   onOpen: () => void;
   onOpenSchematic: () => void;
   onOpenManufacturing: () => void;
@@ -386,8 +409,6 @@ interface ProjectRowProps {
   onToggleArchive: () => void;
   onDuplicate: () => void;
   onStartDelete: () => void;
-  onCancelDelete: () => void;
-  onConfirmDelete: () => void;
 }
 
 function StatusTags({ project }: { project: ProjectSummary }) {
@@ -406,39 +427,14 @@ function StatusTags({ project }: { project: ProjectSummary }) {
 function SecondaryActions({
   busy,
   renaming,
-  confirmingDelete,
   onStartRename,
   onToggleArchive,
   onDuplicate,
   onStartDelete,
-  onCancelDelete,
-  onConfirmDelete,
   isArchived,
-}: Pick<
-  ProjectRowProps,
-  | "busy"
-  | "renaming"
-  | "confirmingDelete"
-  | "onStartRename"
-  | "onToggleArchive"
-  | "onDuplicate"
-  | "onStartDelete"
-  | "onCancelDelete"
-  | "onConfirmDelete"
-> & { isArchived: boolean }) {
-  if (confirmingDelete) {
-    return (
-      <div className="flex items-center gap-2 text-xs">
-        <span className="text-err">Delete permanently?</span>
-        <button type="button" disabled={busy} onClick={onConfirmDelete} className="cursor-pointer text-err hover:opacity-80">
-          Confirm
-        </button>
-        <button type="button" onClick={onCancelDelete} className="cursor-pointer text-app-faint hover:text-app-dim">
-          Cancel
-        </button>
-      </div>
-    );
-  }
+}: Pick<ProjectRowProps, "busy" | "renaming" | "onStartRename" | "onToggleArchive" | "onDuplicate" | "onStartDelete"> & {
+  isArchived: boolean;
+}) {
   return (
     <div className="flex shrink-0 items-center gap-3 text-xs text-app-faint">
       <button type="button" disabled={busy || renaming} onClick={onStartRename} className="cursor-pointer hover:text-app-dim">
@@ -461,7 +457,6 @@ function FeaturedProjectCard({
   project,
   busy,
   renaming,
-  confirmingDelete,
   onOpen,
   onOpenSchematic,
   onOpenManufacturing,
@@ -471,8 +466,6 @@ function FeaturedProjectCard({
   onToggleArchive,
   onDuplicate,
   onStartDelete,
-  onCancelDelete,
-  onConfirmDelete,
 }: ProjectRowProps) {
   const [name, setName] = useState(project.name);
   const isArchived = Boolean(project.archived_at);
@@ -527,13 +520,10 @@ function FeaturedProjectCard({
           <SecondaryActions
             busy={busy}
             renaming={renaming}
-            confirmingDelete={confirmingDelete}
             onStartRename={onStartRename}
             onToggleArchive={onToggleArchive}
             onDuplicate={onDuplicate}
             onStartDelete={onStartDelete}
-            onCancelDelete={onCancelDelete}
-            onConfirmDelete={onConfirmDelete}
             isArchived={isArchived}
           />
         </div>
@@ -564,7 +554,6 @@ function CompactProjectRow({
   project,
   busy,
   renaming,
-  confirmingDelete,
   onOpen,
   onOpenSchematic,
   onStartRename,
@@ -573,8 +562,6 @@ function CompactProjectRow({
   onToggleArchive,
   onDuplicate,
   onStartDelete,
-  onCancelDelete,
-  onConfirmDelete,
 }: ProjectRowProps) {
   const [name, setName] = useState(project.name);
   const isArchived = Boolean(project.archived_at);
@@ -625,13 +612,10 @@ function CompactProjectRow({
       <SecondaryActions
         busy={busy}
         renaming={renaming}
-        confirmingDelete={confirmingDelete}
         onStartRename={onStartRename}
         onToggleArchive={onToggleArchive}
         onDuplicate={onDuplicate}
         onStartDelete={onStartDelete}
-        onCancelDelete={onCancelDelete}
-        onConfirmDelete={onConfirmDelete}
         isArchived={isArchived}
       />
     </li>

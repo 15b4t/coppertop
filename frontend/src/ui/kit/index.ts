@@ -7,6 +7,8 @@ export type { TagProps, TagTone } from "./Tag";
 export { Divider } from "./Divider";
 export type { DividerProps } from "./Divider";
 export { Blueprint } from "./Blueprint";
+export { ConfirmModal } from "./ConfirmModal";
+export type { ConfirmModalProps } from "./ConfirmModal";
 export { SidebarTabs } from "./SidebarTabs";
 export type { SidebarTab, SidebarTabsProps } from "./SidebarTabs";
 export { ToastHost } from "./ToastHost";
