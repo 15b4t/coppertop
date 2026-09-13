@@ -143,6 +143,31 @@ func TestSetAngleThenRestoreRemovesAppended(t *testing.T) {
 	}
 }
 
+// TestSetAngleExistingThenSetZero pins SetAngle's OQ-1 case (see mutate.go):
+// rotating a footprint that already carries an explicit angle back to 0
+// keeps the 3rd (at ...) argument as a literal "0" rather than truncating
+// to a 2-argument (at x y). This locks in the current, unverified-against-
+// real-KiCad behavior so a future change to it is deliberate, not
+// accidental -- it is NOT an assertion that this is the correct behavior.
+func TestSetAngleExistingThenSetZero(t *testing.T) {
+	fp := parseFootprint(t, `(kicad_pcb (footprint "R1" (at 10 20 90)))`)
+
+	prevRaw, hadAngle, err := SetAngle(fp, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hadAngle || prevRaw != "90" {
+		t.Errorf("hadAngle=%v prevRaw=%q, want true,90", hadAngle, prevRaw)
+	}
+	at := fp.Child("at")
+	if at.NumChildren() != 4 { // head + x + y + angle: NOT truncated to 3
+		t.Errorf("at.NumChildren() = %d, want 4 (3rd argument kept as literal \"0\")", at.NumChildren())
+	}
+	if got := at.ChildAt(3).Raw(); got != "0" {
+		t.Errorf("angle atom raw = %q, want %q", got, "0")
+	}
+}
+
 func TestSetAngleExistingThenRestore(t *testing.T) {
 	fp := parseFootprint(t, `(kicad_pcb (footprint "R1" (at 10 20 90)))`)
 

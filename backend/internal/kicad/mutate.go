@@ -220,6 +220,16 @@ func SetAngle(footprint Node, angle float64) (prevRaw string, hadAngle bool, err
 		return "", false, err
 	}
 	if nargs >= 3 {
+		// OQ-1: this keeps the 3rd argument and writes it as literal "0" when a
+		// footprint that already had an explicit angle is rotated back to 0,
+		// rather than truncating to a 2-argument (at x y). No corpus board's
+		// footprint-level (at ...) contains a literal "0" 3rd argument (checked
+		// across the whole of testdata/boards/*.kicad_pcb), so this shape may
+		// never be one real KiCad itself produces -- but that only shows what
+		// KiCad writes from scratch, not what its own editor does to an
+		// existing 3-argument (at ...) on this exact edit, which is the
+		// untested case here. Not verified either way; do not change this
+		// without a real KiCad-edited before/after fixture to check against.
 		a := at.ChildAt(3)
 		prevRaw = a.Raw()
 		a.SetRaw(formatNumber(angle))
