@@ -231,6 +231,12 @@ make verify
 - **Authorize before upgrade,** not after. Set `CheckOrigin` explicitly — the default is permissive.
 - Patched numbers use KiCad's formatting (mm, trailing zeros trimmed, ≤6 decimals) so a patched
   line is indistinguishable from a KiCad-authored one.
+- **Comment why and how, not what** — good naming should already say what the code does. The
+  exception is types/DTOs/schemas (`Node`, `Document`, wire-protocol structs, ...), which do need a
+  clear statement of what they are, alongside why they're shaped that way. Don't narrate a value's
+  edit history (specific corpus board names, one-time measured numbers, "raised from X to Y") in the
+  comment itself — keep the durable invariant and its rationale there, and let the commit message or
+  an architecture doc carry the measurement/provenance trail.
 
 ## Frontend conventions
 
