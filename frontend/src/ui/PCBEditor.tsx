@@ -4,6 +4,7 @@ import { RightSidebar } from "./RightSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
+import { Button } from "./kit";
 import { wsURL, type UploadResponse } from "./api";
 
 export interface PCBEditorProps {
@@ -65,6 +66,26 @@ export function PCBEditor({
 }: PCBEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<PCBViewerEngine | null>(null);
+  const [footprintCount, setFootprintCount] = useState<number | null>(null);
+  const [dismissedForProject, setDismissedForProject] = useState<string | null>(null);
+  const [syncJump, setSyncJump] = useState(0);
+  const bannerDismissed = dismissedForProject === project.id;
+
+  // QA-3: a project created schematic-first still gets a blank PCB (every
+  // project has one), but nothing here previously told the user that
+  // Sidebar's Sync tab -- SyncPcbPanel's "Update PCB from Schematic",
+  // already fully functional -- is how to populate it; the schematic side
+  // already prompts explicitly when it's the empty one (SchematicViewer's
+  // "This project has no schematic yet" screen). footprintCount === 0 after
+  // a real BOARD_LOAD is the same signal as an empty schematic, just
+  // reached from boardMeta instead of a hasSchematic flag, since a PCB
+  // never has a "doesn't exist yet" state the way a schematic does.
+  useEffect(() => {
+    if (!engine) return undefined;
+    const refresh = () => setFootprintCount(engine.boardMeta?.footprints.length ?? null);
+    refresh();
+    return engine.events.on("docVersionChanged", refresh);
+  }, [engine]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -100,12 +121,29 @@ export function PCBEditor({
         onOpenPalette={onOpenPalette}
       />
       <div className="flex min-h-0 flex-1">
-        <Sidebar engine={engine} projectId={project.id} />
+        <Sidebar key={syncJump} engine={engine} projectId={project.id} defaultTab={syncJump > 0 ? "sync" : undefined} />
         {/* bg matches engine/theme.ts's fixed canvas background (0x001023, same
             in both chrome themes) -- a safety fill for any sliver uncovered
             before the PixiJS canvas element is sized, rather than falling
             back to the browser's white default. */}
         <main ref={containerRef} className="relative flex-1 bg-[#001023]">
+          {footprintCount === 0 && !bannerDismissed && (
+            <div className="absolute top-0 right-0 left-0 z-10 flex items-center justify-between gap-3 border-b border-app-line bg-app-panel px-3 py-1.5 text-xs">
+              <span>This board has no footprints yet. If this project has a schematic, use Sync to bring its parts in.</span>
+              <div className="flex shrink-0 items-center gap-2.5">
+                <Button size="sm" variant="solid" onClick={() => setSyncJump((n) => n + 1)}>
+                  Open Sync tab
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedForProject(project.id)}
+                  className="cursor-pointer text-app-faint hover:text-app-dim"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           {engine && <StatusBar engine={engine} />}
         </main>
         <RightSidebar engine={engine} projectId={project.id} />

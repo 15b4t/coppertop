@@ -12,6 +12,9 @@ import { ZonePanel } from "./panels/ZonePanel";
 export interface SidebarProps {
   engine: PCBViewerEngine | null;
   projectId: string;
+  /** Opens the Sync tab instead of the default Layers tab -- see
+   * SidebarTabs' own doc comment on defaultTab. */
+  defaultTab?: string;
 }
 
 /**
@@ -25,10 +28,11 @@ export interface SidebarProps {
  * comments) -- this file only changes how a panel is reached, not what it
  * talks to.
  */
-export function Sidebar({ engine, projectId }: SidebarProps) {
+export function Sidebar({ engine, projectId, defaultTab }: SidebarProps) {
   return (
     <SidebarTabs
       side="left"
+      defaultTab={defaultTab}
       tabs={[
         { id: "layers", label: "Layers", content: <LayersPanel engine={engine} /> },
         { id: "nets", label: "Nets", content: <NetsPanel engine={engine} /> },

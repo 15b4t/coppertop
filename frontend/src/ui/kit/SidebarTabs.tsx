@@ -10,6 +10,11 @@ export interface SidebarTabsProps {
   tabs: SidebarTab[];
   side: "left" | "right";
   className?: string;
+  /** Which tab id to open initially, instead of tabs[0] -- e.g. a "jump to
+   * the Sync tab" nudge from outside the sidebar. Only read on mount; pass
+   * a changing `key` on the SidebarTabs element from the caller if a later
+   * jump needs to force it open again. */
+  defaultTab?: string;
 }
 
 /**
@@ -20,8 +25,8 @@ export interface SidebarTabsProps {
  * -- every panel it switches between already existed; this only changes
  * how they're reached, not what they do.
  */
-export function SidebarTabs({ tabs, side, className = "" }: SidebarTabsProps) {
-  const [activeId, setActiveId] = useState(tabs[0]?.id);
+export function SidebarTabs({ tabs, side, className = "", defaultTab }: SidebarTabsProps) {
+  const [activeId, setActiveId] = useState(defaultTab ?? tabs[0]?.id);
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 
   return (
