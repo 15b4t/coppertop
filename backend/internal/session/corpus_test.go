@@ -34,7 +34,7 @@ func TestT2MutationDiffScoping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := kicad.Parse(context.Background(), string(src))
+			doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -112,7 +112,7 @@ func assertOnlyAtLinesChanged(t *testing.T, want, got string) {
 // identity, `ref` is a label"; T-5, docs/plan/phase_01.md §10.2): ref is a
 // display label, never a key.
 func TestT5DuplicateRefFootprintsAllIndexed(t *testing.T) {
-	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
+	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb
   (footprint "R_0603" (uuid "11111111-1111-1111-1111-111111111111") (at 0 0))
   (footprint "R_0603" (uuid "22222222-2222-2222-2222-222222222222") (at 1 1))
   (footprint "R_0603" (uuid "33333333-3333-3333-3333-333333333333") (at 2 2))

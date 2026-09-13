@@ -39,7 +39,7 @@ func TestFootprintLockedSyntheticForms(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc, err := Parse(context.Background(), tt.src)
+			doc, err := ParseAsPCB(context.Background(), tt.src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestFootprintLockedRealCorpus(t *testing.T) {
 			if err != nil {
 				t.Skipf("corpus file not present: %v", err)
 			}
-			doc, err = Parse(context.Background(), string(src))
+			doc, err = ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatal(err)
 			}

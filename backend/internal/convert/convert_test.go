@@ -55,7 +55,7 @@ func TestConvert_RealEasyEDAFile(t *testing.T) {
 		t.Fatalf("output does not look like a .kicad_pcb (first 100 bytes: %q)", out[:min(100, len(out))])
 	}
 
-	doc, err := kicad.Parse(context.Background(), string(out))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(out))
 	if err != nil {
 		t.Fatalf("parsing converted output: %v", err)
 	}

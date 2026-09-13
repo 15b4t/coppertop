@@ -23,7 +23,7 @@ var blankSchematicTemplate []byte
 // (instances ...) path), so every call must be independent, not a repeated
 // parse of the identical template content.
 func NewBlankSchematic(ctx context.Context) (*Document, error) {
-	doc, err := ParseAs(ctx, string(blankSchematicTemplate), RootKiCadSch)
+	doc, err := ParseAsSchematic(ctx, string(blankSchematicTemplate))
 	if err != nil {
 		return nil, fmt.Errorf("kicad: parsing embedded blank schematic template: %w", err)
 	}

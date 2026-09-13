@@ -18,7 +18,7 @@ func loadCorpusBoard(t *testing.T, name string) *kicad.Document {
 	if err != nil {
 		t.Skipf("corpus file %s not present: %v", name, err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(src))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse %s: %v", name, err)
 	}
@@ -91,7 +91,7 @@ func TestProjectMediumBoardHandlesFpTextAndTstamp(t *testing.T) {
 }
 
 func TestProjectDuplicateRefWarning(t *testing.T) {
-	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
+	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb
   (footprint "R" (uuid "11111111-1111-1111-1111-111111111111") (layer "F.Cu") (property "Reference" "R5" (at 0 0)) (at 0 0))
   (footprint "R" (uuid "22222222-2222-2222-2222-222222222222") (layer "F.Cu") (property "Reference" "R5" (at 0 0)) (at 1 1))
 )`)
@@ -108,7 +108,7 @@ func TestProjectDuplicateRefWarning(t *testing.T) {
 }
 
 func TestProjectFlippedFootprint(t *testing.T) {
-	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
+	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb
   (footprint "R" (uuid "11111111-1111-1111-1111-111111111111") (layer "B.Cu") (at 0 0))
 )`)
 	if err != nil {
@@ -306,7 +306,7 @@ func TestArcsAgainstCorpus(t *testing.T) {
 		}
 	}
 
-	doc, err := kicad.Parse(context.Background(), `(kicad_pcb
+	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb
   (arc (start 0 0) (mid 5 5) (end 10 0) (width 0.2) (layer "F.Cu") (net 3))
 )`)
 	if err != nil {

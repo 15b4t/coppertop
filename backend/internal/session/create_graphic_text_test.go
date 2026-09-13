@@ -122,7 +122,7 @@ func TestCreateTextEscapesAndRoundTripsSpecialCharacters(t *testing.T) {
 	// Re-parse the serialized document from scratch -- the real proof this
 	// round-trips through the lexer, not just through the in-memory Node.
 	reserialized := kicad.Serialize(s.Doc)
-	reparsed, err := kicad.Parse(t.Context(), reserialized)
+	reparsed, err := kicad.ParseAsPCB(t.Context(), reserialized)
 	if err != nil {
 		t.Fatalf("re-parsing serialized document: %v", err)
 	}

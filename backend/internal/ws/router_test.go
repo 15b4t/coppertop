@@ -57,7 +57,7 @@ func newRouterTestServerWithBoard(t *testing.T, pcbSource string) *httptest.Serv
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.Parse(ctx, pcbSource)
+	doc, err := kicad.ParseAsPCB(ctx, pcbSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +611,7 @@ func TestForceReadOnlyRejectsMutationRegardlessOfLease(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	doc, err := kicad.ParseAsPCB(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +673,7 @@ func TestT13ScriptedDragsNoServerSideDrift(t *testing.T) {
 	}()
 
 	startX, startY := 10.0, 20.0
-	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	doc, err := kicad.ParseAsPCB(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
 	if err != nil {
 		t.Fatal(err)
 	}

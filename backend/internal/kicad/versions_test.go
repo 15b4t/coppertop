@@ -35,7 +35,7 @@ func TestCorpusVersionsAreAllowlisted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc, err := Parse(context.Background(), string(src))
+		doc, err := ParseAsPCB(context.Background(), string(src))
 		if err != nil {
 			t.Fatalf("%s: Parse: %v", e.Name(), err)
 		}

@@ -9,7 +9,7 @@ import (
 
 func newTestSession(t *testing.T, src string) *Session {
 	t.Helper()
-	doc, err := kicad.Parse(context.Background(), src)
+	doc, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

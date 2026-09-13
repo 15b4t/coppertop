@@ -31,7 +31,7 @@ func loadBoard(t *testing.T, name string) (kicad.Node, string) {
 	if err != nil {
 		t.Skipf("corpus board %s not present locally: %v", name, err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(src))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse(%s): %v", name, err)
 	}

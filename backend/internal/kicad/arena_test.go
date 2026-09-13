@@ -80,7 +80,7 @@ func TestCorpusMemoryFootprint(t *testing.T) {
 			runtime.GC()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			doc, err := Parse(context.Background(), src)
+			doc, err := ParseAsPCB(context.Background(), src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,7 +164,7 @@ func TestInternLRUBoundsRepeatedMoveGrowth(t *testing.T) {
 	if err != nil {
 		t.Skipf("corpus board not available: %v", err)
 	}
-	doc, err := Parse(context.Background(), string(raw))
+	doc, err := ParseAsPCB(context.Background(), string(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestInternLRUBoundsRepeatedMoveGrowth(t *testing.T) {
 // is tested on its own rather than only through the corpus round-trip.
 func TestChildRingSurgery(t *testing.T) {
 	const src = `(root (a 1) (b 2) (c 3))`
-	doc, err := ParseAs(context.Background(), src, "root")
+	doc, err := Parse(context.Background(), src, "root")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestChildRingSurgery(t *testing.T) {
 // representation level: patching one atom's text must not disturb any
 // adjacent span, since that is what keeps a patched save to a one-line diff.
 func TestSpanWritesLeaveNeighboursAlone(t *testing.T) {
-	doc, err := ParseAs(context.Background(), "(at 1.5 2.5)\n", "at")
+	doc, err := Parse(context.Background(), "(at 1.5 2.5)\n", "at")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestScratchDocumentInternsEverySpan(t *testing.T) {
 		t.Fatalf("empty leading span = %q, want the empty string", got)
 	}
 
-	reparsed, err := Parse(context.Background(), want)
+	reparsed, err := ParseAsPCB(context.Background(), want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,11 +370,11 @@ func TestScratchDocumentInternsEverySpan(t *testing.T) {
 // arenas: a Node is a cursor into one Document, so a library footprint has to
 // be copied into a board's own arena rather than linked across.
 func TestCopyFromCrossesDocuments(t *testing.T) {
-	lib, err := ParseAs(context.Background(), `(footprint "R_0805" (pad "1" smd) )`, RootFootprint)
+	lib, err := ParseAsFootprint(context.Background(), `(footprint "R_0805" (pad "1" smd) )`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	board, err := Parse(context.Background(), "(kicad_pcb)\n")
+	board, err := ParseAsPCB(context.Background(), "(kicad_pcb)\n")
 	if err != nil {
 		t.Fatal(err)
 	}

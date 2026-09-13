@@ -34,9 +34,9 @@ func TestSchematicCorpusVersionsAreAllowlisted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc, err := ParseAs(context.Background(), string(src), RootKiCadSch)
+		doc, err := ParseAsSchematic(context.Background(), string(src))
 		if err != nil {
-			t.Fatalf("%s: ParseAs: %v", e.Name(), err)
+			t.Fatalf("%s: ParseAsSchematic: %v", e.Name(), err)
 		}
 		versionNode := doc.Root().Child("version")
 		if versionNode.IsNil() || versionNode.NumChildren() < 2 {

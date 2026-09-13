@@ -12,8 +12,8 @@ import (
 // internal/kicad's T-1 gate: parse -> serialize must be byte-identical for
 // every real, checked-in .kicad_mod seed file, not just a couple of
 // samples. It was written to verify this package's own former copy of the
-// grammar; now that .kicad_mod files go through kicad.ParseAs, it verifies
-// the shared implementation against the same real seed corpus -- the
+// grammar; now that .kicad_mod files go through kicad.ParseAsFootprint, it
+// verifies the shared implementation against the same real seed corpus -- the
 // coverage is kept deliberately, not deleted with the copy it once tested.
 func TestParseFootprintSource_RoundTripsRealSeedFiles(t *testing.T) {
 	count := 0

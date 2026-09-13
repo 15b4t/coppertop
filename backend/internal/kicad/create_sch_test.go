@@ -12,7 +12,7 @@ func parseCorpusSchematic(t *testing.T, filename string) *Document {
 	if err != nil {
 		t.Fatalf("reading %s: %v", filename, err)
 	}
-	doc, err := ParseAs(context.Background(), string(src), RootKiCadSch)
+	doc, err := ParseAsSchematic(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

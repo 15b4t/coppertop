@@ -109,7 +109,7 @@ func (s *Symbol) Def() *schview.SymbolDef { return s.def }
 // /usr/share/kicad/symbols/*.kicad_sym (root head "kicad_symbol_lib", (version
 // ...)/(generator ...) same shape as a schematic's own).
 func parseSymbolLibSource(filePath, src string) (*kicad.Document, error) {
-	doc, err := kicad.ParseAs(noCancelCtx, src, kicad.RootKiCadSymbolLib)
+	doc, err := kicad.ParseAsSymbolLib(noCancelCtx, src)
 	if err != nil {
 		return nil, fmt.Errorf("symbollib: %s: %w", filePath, err)
 	}

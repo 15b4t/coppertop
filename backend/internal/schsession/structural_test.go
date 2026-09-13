@@ -108,7 +108,7 @@ func TestCreateSymbol_FirstPlacementSeedsLibSymbolsCache(t *testing.T) {
 	// still be a well-formed, re-parseable .kicad_sch (T-1's shape, applied
 	// to a freshly authored file rather than an uploaded one).
 	serialized := kicad.Serialize(s.Doc)
-	if _, err := kicad.ParseAs(context.Background(), serialized, kicad.RootKiCadSch); err != nil {
+	if _, err := kicad.ParseAsSchematic(context.Background(), serialized); err != nil {
 		t.Fatalf("mutated document does not re-parse: %v", err)
 	}
 }

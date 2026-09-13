@@ -33,7 +33,7 @@ import (
 // size scales with schematic complexity, so callers should still apply
 // their own timeout the way schview.ParseSource's own callers do.
 func ParseSource(ctx context.Context, src string) (*kicad.Document, error) {
-	doc, err := kicad.ParseAs(ctx, src, kicad.RootExport)
+	doc, err := kicad.ParseAsNetlistExport(ctx, src)
 	if err != nil {
 		return nil, fmt.Errorf("netlist: %w", err)
 	}

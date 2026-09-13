@@ -345,7 +345,7 @@ func TestVerifyBeforeDeleteBlocksPruningOnCorruptFloor(t *testing.T) {
 	}
 
 	// Corrupt the floor's stored blob in place: valid bytes at that key
-	// become something that will fail kicad.Parse outright, which
+	// become something that will fail kicad.ParseAsPCB outright, which
 	// verifyCheckpointSelfConsistent treats as "does not round-trip."
 	if _, err := objStore.Put(context.Background(), rev1.URI, strings.NewReader("this is not a kicad_pcb file at all")); err != nil {
 		t.Fatalf("corrupting floor blob: %v", err)

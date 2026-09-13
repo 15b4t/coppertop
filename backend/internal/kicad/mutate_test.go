@@ -8,9 +8,9 @@ import (
 
 func parseFootprint(t *testing.T, src string) Node {
 	t.Helper()
-	doc, err := Parse(context.Background(), src)
+	doc, err := ParseAsPCB(context.Background(), src)
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatalf("ParseAsPCB: %v", err)
 	}
 	fp := doc.Root().Child("footprint")
 	if fp.IsNil() {
@@ -20,7 +20,7 @@ func parseFootprint(t *testing.T, src string) Node {
 }
 
 func TestBuildIndex(t *testing.T) {
-	doc, err := Parse(context.Background(), `(kicad_pcb
+	doc, err := ParseAsPCB(context.Background(), `(kicad_pcb
   (footprint "R1" (uuid "8f14e45f-ea3d-4b1f-9a2c-77b0c1d9e001") (at 1 2))
   (footprint "R2" (uuid bare-uuid-value) (at 3 4))
 )`)
@@ -43,7 +43,7 @@ func TestBuildIndex(t *testing.T) {
 // against backend/testdata/boards/medium.kicad_pcb): no (uuid ...) node at
 // all, identity is (tstamp ...) instead.
 func TestBuildIndexFallsBackToTstamp(t *testing.T) {
-	doc, err := Parse(context.Background(), `(kicad_pcb
+	doc, err := ParseAsPCB(context.Background(), `(kicad_pcb
   (footprint "R_0402" (tstamp 00000000-0000-0000-0000-00005fb219fb) (at 1 2))
 )`)
 	if err != nil {

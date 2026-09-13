@@ -31,8 +31,10 @@ func readCorpus(t *testing.T, name string) string {
 // (docs/plan/phase_01.md T-1's discipline) extends to real .kicad_sch
 // files through internal/kicad's completely unmodified lexer/parser/
 // serializer, once ParseSource's head-atom shim (documented on ParseSource
-// itself) sidesteps kicad.Parse's hardcoded "kicad_pcb" check. This is the
-// central grammar-reuse claim underlying schview's existence, verified
+// itself) sidesteps the parser's "kicad_pcb"-only root check the way it
+// used to be hardcoded, before it took a wantRoot parameter (kicad.Parse
+// today). This is the central grammar-reuse claim underlying schview's
+// existence, verified
 // against real bytes rather than assumed.
 //
 // Auto-discovers every *.kicad_sch in testdata/schematics/ (mirroring
@@ -83,7 +85,7 @@ func TestParseSourceRoundTrip(t *testing.T) {
 }
 
 // TestParseSourceRejectsNonSchematic documents, rather than works around,
-// the one real blocker this spike found in kicad.Parse: it is not just
+// the one real blocker this spike found in the board parser: it is not just
 // "any s-expression file," it hardcodes the literal "kicad_pcb" head. A
 // file that is neither .kicad_pcb nor .kicad_sch (once shimmed) still
 // fails the same way. This is left as evidence for the spike report, not

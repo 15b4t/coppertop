@@ -17,7 +17,7 @@ func TestNewBlankSchematicParsesAndRoundTrips(t *testing.T) {
 	}
 
 	got := Serialize(doc)
-	doc2, err := ParseAs(context.Background(), got, RootKiCadSch)
+	doc2, err := ParseAsSchematic(context.Background(), got)
 	if err != nil {
 		t.Fatalf("re-parsing serialized output: %v", err)
 	}

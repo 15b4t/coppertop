@@ -25,7 +25,7 @@ func readCorpusBoard(b *testing.B, name string) *kicad.Document {
 	if err != nil {
 		b.Skipf("corpus board %s not present locally: %v", name, err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(src))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		b.Fatalf("Parse(%s): %v", name, err)
 	}
@@ -92,7 +92,7 @@ func BenchmarkDualWriteCreatedSubtree(b *testing.B) {
 }
 
 // BenchmarkSessionNewBaseConstruction isolates newBaseFrom's one-time cost
-// at session-open, separately from kicad.Parse itself -- this is the cost
+// at session-open, separately from kicad.ParseAsPCB itself -- this is the cost
 // EVERY session pays once (and every rebase pays again), not a per-mutation
 // cost.
 func BenchmarkSessionNewBaseConstruction(b *testing.B) {
@@ -125,7 +125,7 @@ func BenchmarkCompactWithRebase(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				b.StopTimer()
-				doc, err := kicad.Parse(context.Background(), string(src))
+				doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 				if err != nil {
 					b.Fatalf("Parse: %v", err)
 				}
@@ -153,7 +153,7 @@ func TestNewBaseFromMemoryFootprint(t *testing.T) {
 	if err != nil {
 		t.Skipf("large.kicad_pcb not present locally: %v", err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(src))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

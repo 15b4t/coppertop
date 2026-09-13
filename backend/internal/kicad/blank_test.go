@@ -20,7 +20,7 @@ func TestNewBlankBoardParsesAndRoundTrips(t *testing.T) {
 	}
 
 	got := Serialize(doc)
-	doc2, err := Parse(context.Background(), got)
+	doc2, err := ParseAsPCB(context.Background(), got)
 	if err != nil {
 		t.Fatalf("re-parsing serialized output: %v", err)
 	}

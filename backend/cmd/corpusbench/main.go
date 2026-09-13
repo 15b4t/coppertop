@@ -161,7 +161,7 @@ func runParseSerialize(name string, boardBytes int64, src string, emit func(reco
 	var doc *kicad.Document
 	for i := 0; i < n; i++ {
 		start := time.Now()
-		d, err := kicad.Parse(context.Background(), src)
+		d, err := kicad.ParseAsPCB(context.Background(), src)
 		elapsed := time.Since(start)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "  parse:", err)
@@ -198,7 +198,7 @@ func runMemoryFootprint(name string, boardBytes int64, src string, emit func(rec
 	var m0, m1, m2, m3 runtime.MemStats
 
 	runtime.ReadMemStats(&m0)
-	doc, err := kicad.Parse(context.Background(), src)
+	doc, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "  memory/parse:", err)
 		return
@@ -243,7 +243,7 @@ func heapDelta(before, after runtime.MemStats) int64 {
 // largest board" figure gets neighbors across the size range instead of
 // standing alone.
 func runCompaction(name string, boardBytes int64, src string, emit func(record)) {
-	doc, err := kicad.Parse(context.Background(), src)
+	doc, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "  compaction/parse:", err)
 		return

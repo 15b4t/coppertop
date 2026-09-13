@@ -45,7 +45,7 @@ func newRouterTestServerWithTTL(t *testing.T, ttl time.Duration) *httptest.Serve
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.Parse(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
+	doc, err := kicad.ParseAsPCB(ctx, `(kicad_pcb (footprint "R1" (uuid "`+routerTestUUID+`") (at 10 20)))`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func newSchematicRouterTestServerWithTTL(t *testing.T, ttl time.Duration) *httpt
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.ParseAs(ctx, testSchematicSource(), kicad.RootKiCadSch)
+	doc, err := kicad.ParseAsSchematic(ctx, testSchematicSource())
 	if err != nil {
 		t.Fatal(err)
 	}

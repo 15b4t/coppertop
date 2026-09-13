@@ -43,7 +43,7 @@ func TestT1ByteExactRoundTrip(t *testing.T) {
 				t.Fatalf("reading %s: %v", path, err)
 			}
 
-			doc, err := Parse(context.Background(), string(src))
+			doc, err := ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}

@@ -57,7 +57,7 @@ func newSchematicRouterTestServer(t *testing.T) *httptest.Server {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.ParseAs(ctx, testSchematicSource(), kicad.RootKiCadSch)
+	doc, err := kicad.ParseAsSchematic(ctx, testSchematicSource())
 	if err != nil {
 		t.Fatal(err)
 	}

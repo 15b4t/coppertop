@@ -41,7 +41,7 @@ func SHA256Hex(data []byte) string {
 // "reconstructed doc_version matches recorded" check even though the
 // document content itself replayed correctly.
 func Reconstruct(ctx context.Context, source []byte, baseDocVersion uint64, entries []ReplayEntry) (serialized string, docVersion uint64, err error) {
-	doc, err := kicad.Parse(ctx, string(source))
+	doc, err := kicad.ParseAsPCB(ctx, string(source))
 	if err != nil {
 		return "", 0, fmt.Errorf("session: reconstruct: parsing source: %w", err)
 	}

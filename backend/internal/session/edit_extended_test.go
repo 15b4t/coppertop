@@ -121,7 +121,7 @@ func TestEditObjectGrTextEscapesNewText(t *testing.T) {
 		t.Fatalf("EditObject: %v", err)
 	}
 
-	reparsed, err := kicad.Parse(t.Context(), kicad.Serialize(s.Doc))
+	reparsed, err := kicad.ParseAsPCB(t.Context(), kicad.Serialize(s.Doc))
 	if err != nil {
 		t.Fatalf("re-parsing: %v", err)
 	}

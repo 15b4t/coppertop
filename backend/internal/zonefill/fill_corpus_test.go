@@ -49,7 +49,7 @@ func mustParseCorpus(t *testing.T) kicad.Node {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	doc, err := kicad.Parse(ctx, string(data))
+	doc, err := kicad.ParseAsPCB(ctx, string(data))
 	if err != nil {
 		t.Fatalf("parsing corpus file: %v", err)
 	}

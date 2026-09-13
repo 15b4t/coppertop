@@ -19,9 +19,9 @@ func TestParseSerializeRoundTrip(t *testing.T) {
 	}
 
 	for _, src := range cases {
-		doc, err := Parse(context.Background(), src)
+		doc, err := ParseAsPCB(context.Background(), src)
 		if err != nil {
-			t.Fatalf("Parse(%q) error: %v", src, err)
+			t.Fatalf("ParseAsPCB(%q) error: %v", src, err)
 		}
 		got := Serialize(doc)
 		if got != src {
@@ -31,7 +31,7 @@ func TestParseSerializeRoundTrip(t *testing.T) {
 }
 
 func TestParseRejectsNonKicadPcb(t *testing.T) {
-	_, err := Parse(context.Background(), "(kicad_sch (version 1))")
+	_, err := ParseAsPCB(context.Background(), "(kicad_sch (version 1))")
 	if err == nil {
 		t.Fatal("expected error for non-kicad_pcb first token, got nil")
 	}
@@ -47,21 +47,21 @@ func TestParseRejectsMaxDepth(t *testing.T) {
 	}
 	src += ")"
 
-	_, err := Parse(context.Background(), src)
+	_, err := ParseAsPCB(context.Background(), src)
 	if err == nil {
 		t.Fatal("expected max-depth error, got nil")
 	}
 }
 
 func TestParseRejectsUnterminatedString(t *testing.T) {
-	_, err := Parse(context.Background(), `(kicad_pcb (gr_text "unterminated))`)
+	_, err := ParseAsPCB(context.Background(), `(kicad_pcb (gr_text "unterminated))`)
 	if err == nil {
 		t.Fatal("expected unterminated-string error, got nil")
 	}
 }
 
 func TestHead(t *testing.T) {
-	doc, err := Parse(context.Background(), "(kicad_pcb (at 1 2 3))")
+	doc, err := ParseAsPCB(context.Background(), "(kicad_pcb (at 1 2 3))")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +76,10 @@ func TestHead(t *testing.T) {
 	}
 }
 
-// TestParseAsRootHead covers ParseAs's generalized root check: the head must
-// match wantRoot, "" accepts any head, and Parse still pins "kicad_pcb" so
-// the board-upload path cannot accept a schematic or a footprint file.
-func TestParseAsRootHead(t *testing.T) {
+// TestParseRootHead covers Parse's generalized root check: the head must
+// match wantRoot, "" accepts any head, and ParseAsPCB still pins "kicad_pcb"
+// so the board-upload path cannot accept a schematic or a footprint file.
+func TestParseRootHead(t *testing.T) {
 	const sch = `(kicad_sch (version 20230121) (paper "A4"))`
 	const mod = `(footprint "R_0805" (layer "F.Cu"))`
 	const pcb = `(kicad_pcb (version 20221018))`
@@ -97,12 +97,12 @@ func TestParseAsRootHead(t *testing.T) {
 		{"any head accepted, footprint", mod, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			doc, err := ParseAs(context.Background(), tc.src, tc.wantRoot)
+			doc, err := Parse(context.Background(), tc.src, tc.wantRoot)
 			switch {
 			case tc.wantErr && err == nil:
-				t.Fatalf("ParseAs(%q, %q) succeeded, want an error", tc.src, tc.wantRoot)
+				t.Fatalf("Parse(%q, %q) succeeded, want an error", tc.src, tc.wantRoot)
 			case !tc.wantErr && err != nil:
-				t.Fatalf("ParseAs(%q, %q): %v", tc.src, tc.wantRoot, err)
+				t.Fatalf("Parse(%q, %q): %v", tc.src, tc.wantRoot, err)
 			case tc.wantErr:
 				return
 			}
@@ -112,12 +112,12 @@ func TestParseAsRootHead(t *testing.T) {
 		})
 	}
 
-	// Parse is ParseAs pinned to the board head: this is the upload path's
-	// safety property, so it gets its own explicit assertion.
-	if _, err := Parse(context.Background(), sch); err == nil {
-		t.Fatal("Parse accepted a .kicad_sch source; the board path must reject it")
+	// ParseAsPCB is Parse pinned to the board head: this is the upload
+	// path's safety property, so it gets its own explicit assertion.
+	if _, err := ParseAsPCB(context.Background(), sch); err == nil {
+		t.Fatal("ParseAsPCB accepted a .kicad_sch source; the board path must reject it")
 	}
-	if _, err := Parse(context.Background(), mod); err == nil {
-		t.Fatal("Parse accepted a .kicad_mod source; the board path must reject it")
+	if _, err := ParseAsPCB(context.Background(), mod); err == nil {
+		t.Fatal("ParseAsPCB accepted a .kicad_mod source; the board path must reject it")
 	}
 }

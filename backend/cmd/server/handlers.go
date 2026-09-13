@@ -62,7 +62,7 @@ type uploadResponse struct {
 // docs/architecture/kicad-format-and-parsing.md's "Adversarial-input
 // hardening" and "Version support: a real, cited allowlist, not a guess"):
 // size/depth/token
-// guards via kicad.Parse, then an explicit version-allowlist check that
+// guards via kicad.ParseAsPCB, then an explicit version-allowlist check that
 // only affects write_access, never rejects the upload outright -- an
 // unsupported version still loads, read-only. The source is stored
 // content-addressed (see docs/architecture/storage-and-revisions.md's "The
@@ -99,7 +99,7 @@ func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.
 
 		parseCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		doc, err := kicad.Parse(parseCtx, string(body))
+		doc, err := kicad.ParseAsPCB(parseCtx, string(body))
 		if err != nil {
 			http.Error(w, "UNSUPPORTED_FILE: "+err.Error(), http.StatusBadRequest)
 			return
@@ -494,7 +494,7 @@ func handleSave(pool *pgxpool.Pool, blobStore *store.BlobStore, reg *ProjectRegi
 // stand in as pruning's replay base, since the whole scheme depends on being
 // able to re-derive later revisions from it byte-for-byte.
 func verifyCheckpointSelfConsistent(ctx context.Context, blobBytes []byte) error {
-	doc, err := kicad.Parse(ctx, string(blobBytes))
+	doc, err := kicad.ParseAsPCB(ctx, string(blobBytes))
 	if err != nil {
 		return fmt.Errorf("parsing: %w", err)
 	}
@@ -519,7 +519,7 @@ func verifyBlob(ctx context.Context, blobStore *store.BlobStore, hash, expected 
 	if string(written) != expected {
 		return session.ErrSaveVerifyFailed
 	}
-	if _, err := kicad.Parse(ctx, string(written)); err != nil {
+	if _, err := kicad.ParseAsPCB(ctx, string(written)); err != nil {
 		return fmt.Errorf("%w: %v", session.ErrSaveVerifyFailed, err)
 	}
 	return nil

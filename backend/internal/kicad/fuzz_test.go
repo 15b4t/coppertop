@@ -44,6 +44,6 @@ func FuzzParse(f *testing.F) {
 	}
 
 	f.Fuzz(func(_ *testing.T, src string) {
-		_, _ = Parse(context.Background(), src)
+		_, _ = ParseAsPCB(context.Background(), src)
 	})
 }

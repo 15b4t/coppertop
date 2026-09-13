@@ -23,7 +23,7 @@ var blankBoardTemplate []byte
 // a .kicad_pcb carries no project name inside its own content, so every
 // call returns an independent parse of the identical template.
 func NewBlankBoard(ctx context.Context) (*Document, error) {
-	doc, err := Parse(ctx, string(blankBoardTemplate))
+	doc, err := ParseAsPCB(ctx, string(blankBoardTemplate))
 	if err != nil {
 		return nil, fmt.Errorf("kicad: parsing embedded blank board template: %w", err)
 	}

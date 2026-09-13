@@ -33,7 +33,7 @@ func TestNewBaseFromRoundTripsAcrossCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := kicad.Parse(context.Background(), string(src))
+			doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -58,7 +58,7 @@ func TestNewBaseFromRoundTripsAcrossCorpus(t *testing.T) {
 // Document: mutating the live doc afterward must not change what Base
 // serializes to.
 func TestNewBaseFromIsIndependent(t *testing.T) {
-	doc, err := kicad.Parse(context.Background(), testBoard())
+	doc, err := kicad.ParseAsPCB(context.Background(), testBoard())
 	if err != nil {
 		t.Fatal(err)
 	}

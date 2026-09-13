@@ -11,8 +11,9 @@ import (
 // session's OWN current serialized state -- not from history, unlike
 // Reconstruct (reconstruct.go), which replays the command log against the
 // original upload. It runs the exact same three calls session.New already
-// makes when a session is first created (kicad.Parse, kicad.BuildFullIndex,
-// kicad.BuildNetTable), just re-run against kicad.Serialize(s.Doc) instead
+// makes when a session is first created (kicad.ParseAsPCB,
+// kicad.BuildFullIndex, kicad.BuildNetTable), just re-run against
+// kicad.Serialize(s.Doc) instead
 // of the original source bytes.
 //
 // # Why this reclaims memory
@@ -55,7 +56,7 @@ import (
 // s.mu is held for the whole call, not just the final swap, matching every
 // other Session method (Apply, CreateSegment, DeleteObject, ... --
 // session.go, structural.go) which also holds it for their entire body.
-// Splitting the lock around the expensive kicad.Parse call would open a
+// Splitting the lock around the expensive kicad.ParseAsPCB call would open a
 // window where a mutation applied by another path between this method's
 // Serialize and its swap of s.Doc would be silently discarded by that
 // swap -- lost, not just delayed. Compaction is rare by construction (see
@@ -67,7 +68,7 @@ func (s *Session) Compact(ctx context.Context) error {
 	defer s.mu.Unlock()
 
 	serialized := kicad.Serialize(s.Doc)
-	doc, err := kicad.Parse(ctx, serialized)
+	doc, err := kicad.ParseAsPCB(ctx, serialized)
 	if err != nil {
 		return fmt.Errorf("session: compact: reparsing serialized document: %w", err)
 	}

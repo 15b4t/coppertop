@@ -22,13 +22,15 @@
 // same parenthesized-list structure, same bare/quoted atom rules, same
 // backslash-escaping inside quoted atoms. Only the root list's head differs
 // ("footprint" rather than "kicad_pcb"), so this package calls
-// kicad.ParseAs directly (see parse.go) and builds genuine, drop-in
+// kicad.ParseAsFootprint directly (see parse.go) and builds genuine, drop-in
 // kicad.Node subtrees.
 //
 // This package previously carried its own ~170-line copy of that grammar,
-// because kicad.Parse hardcoded the board's root head and the lexer/parser
-// types were unexported. Generalizing that one check to kicad.ParseAs
-// removed the need, deleting a second implementation of the highest-risk
+// because the parser's root-head check used to be hardcoded to the board
+// format, with no parameter to point it at another one, and the lexer/
+// parser types were unexported. Generalizing that check into what's now
+// kicad.Parse's wantRoot parameter removed the need, deleting a second
+// implementation of the highest-risk
 // grammar in the repo -- two implementations of byte-exactness is one too
 // many. The round-trip gate that verified the copy now verifies the shared
 // implementation against the same real seed corpus (parse_test.go).

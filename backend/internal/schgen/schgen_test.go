@@ -18,7 +18,7 @@ func parseCorpusBoard(t *testing.T, filename string) *kicad.Document {
 	if err != nil {
 		t.Skipf("corpus board %s not present locally (gitignored, see docs/ROADMAP.md RK-8): %v", filename, err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(src))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestGenerateRealBoardRoundTrips(t *testing.T) {
 	}
 
 	serialized := kicad.Serialize(doc)
-	reparsed, err := kicad.ParseAs(context.Background(), serialized, kicad.RootKiCadSch)
+	reparsed, err := kicad.ParseAsSchematic(context.Background(), serialized)
 	if err != nil {
 		t.Fatalf("generated schematic does not parse back through this codebase's own parser: %v", err)
 	}

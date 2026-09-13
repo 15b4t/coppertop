@@ -10,7 +10,7 @@ import (
 
 func newTestSession(t *testing.T, src string) *Session {
 	t.Helper()
-	doc, err := kicad.ParseAs(context.Background(), src, kicad.RootKiCadSch)
+	doc, err := kicad.ParseAsSchematic(context.Background(), src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

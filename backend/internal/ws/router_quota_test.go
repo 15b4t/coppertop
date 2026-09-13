@@ -64,7 +64,7 @@ func TestApplyLockedIncrementsCommandRowsUsed(t *testing.T) {
 	})
 
 	board := `(kicad_pcb (footprint "R1" (layer "F.Cu") (uuid "` + routerTestUUID + `") (at 10 20 90)))`
-	doc, err := kicad.Parse(ctx, board)
+	doc, err := kicad.ParseAsPCB(ctx, board)
 	if err != nil {
 		t.Fatal(err)
 	}

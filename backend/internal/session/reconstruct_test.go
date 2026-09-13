@@ -10,7 +10,7 @@ import (
 func TestReconstructMatchesLiveSessionAtEachStep(t *testing.T) {
 	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 
-	live, err := kicad.Parse(context.Background(), src)
+	live, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestReconstructFromNonZeroBaseDocVersion(t *testing.T) {
 	// Simulate a checkpoint taken after 3 live moves (its own doc_version is
 	// 3), then reconstruct forward by 2 more moves from that checkpoint's
 	// blob -- exactly reconstructRevision's base-switch shape.
-	live, err := kicad.Parse(context.Background(), src)
+	live, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		t.Fatal(err)
 	}

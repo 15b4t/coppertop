@@ -10,7 +10,7 @@ import (
 
 func testNode(t *testing.T) kicad.Node {
 	t.Helper()
-	doc, err := kicad.Parse(context.Background(), `(kicad_pcb (via (at 1 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 0) (uuid "11111111-1111-1111-1111-111111111111")))`)
+	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb (via (at 1 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 0) (uuid "11111111-1111-1111-1111-111111111111")))`)
 	if err != nil {
 		t.Fatal(err)
 	}

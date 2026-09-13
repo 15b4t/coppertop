@@ -33,7 +33,7 @@ func BenchmarkTodayAppendTopLevel(b *testing.B) {
 			if err != nil {
 				b.Skipf("corpus board %s not present locally: %v", board, err)
 			}
-			doc, err := kicad.Parse(context.Background(), string(src))
+			doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				b.Fatalf("Parse(%s): %v", board, err)
 			}
@@ -69,7 +69,7 @@ func BenchmarkRematerializePerMutation(b *testing.B) {
 			if err != nil {
 				b.Skipf("corpus board %s not present locally: %v", board, err)
 			}
-			doc, err := kicad.Parse(context.Background(), string(src))
+			doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				b.Fatalf("Parse(%s): %v", board, err)
 			}
@@ -93,7 +93,7 @@ func BenchmarkRematerializePerMutation(b *testing.B) {
 					}},
 				}
 				text := overlay.Serialize(base, ov)
-				newDoc, err := kicad.Parse(context.Background(), text)
+				newDoc, err := kicad.ParseAsPCB(context.Background(), text)
 				if err != nil {
 					b.Fatalf("re-parse failed: %v", err)
 				}
@@ -120,7 +120,7 @@ func TestArenaGrowthVsRematerialize(t *testing.T) {
 	}
 
 	// Today: mutate one live arena in place, N create+delete cycles.
-	todayDoc, err := kicad.Parse(context.Background(), string(src))
+	todayDoc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -147,13 +147,13 @@ func TestArenaGrowthVsRematerialize(t *testing.T) {
 	// Session's own create-then-delete would actually happen (the delete
 	// targets a node the *previous* mutation's re-materialization already
 	// made real).
-	rematDoc, err := kicad.Parse(context.Background(), string(src))
+	rematDoc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
 	rematerialize := func(ov overlay.Overlay) {
 		text := overlay.Serialize(overlay.Base{Root: rematDoc.Root()}, ov)
-		newDoc, err := kicad.Parse(context.Background(), text)
+		newDoc, err := kicad.ParseAsPCB(context.Background(), text)
 		if err != nil {
 			t.Fatalf("re-parse failed: %v", err)
 		}

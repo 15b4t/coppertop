@@ -50,7 +50,7 @@ func newDegradedZoneTestServer(t *testing.T, pcbSource string) (*httptest.Server
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
 
-	doc, err := kicad.Parse(ctx, pcbSource)
+	doc, err := kicad.ParseAsPCB(ctx, pcbSource)
 	if err != nil {
 		t.Fatal(err)
 	}

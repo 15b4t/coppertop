@@ -25,7 +25,7 @@ func loadCompactionTestSession(t *testing.T) (*Session, []byte) {
 	if err != nil {
 		t.Skipf("corpus board not available: %v", err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(raw))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(raw))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestCompactIsByteExact(t *testing.T) {
 
 	// And the compacted document's own bytes must still round-trip on a
 	// fresh parse, same as any other document (T-1).
-	reparsed, err := kicad.Parse(context.Background(), after)
+	reparsed, err := kicad.ParseAsPCB(context.Background(), after)
 	if err != nil {
 		t.Fatalf("re-parsing the compacted document: %v", err)
 	}

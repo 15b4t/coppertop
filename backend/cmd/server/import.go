@@ -136,7 +136,7 @@ func handleImport(pool *pgxpool.Pool, blobStore *store.BlobStore, convertSandbox
 
 		parseCtx, parseCancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer parseCancel()
-		doc, err := kicad.Parse(parseCtx, string(converted))
+		doc, err := kicad.ParseAsPCB(parseCtx, string(converted))
 		if err != nil {
 			// A converted file that our own parser rejects is this
 			// pipeline's bug, not the user's -- pcbnew's Save(KICAD_SEXP)

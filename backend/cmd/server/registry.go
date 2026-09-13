@@ -287,7 +287,7 @@ func newProjectRegistry(pool *pgxpool.Pool, objStore store.ObjectStore, eviction
 
 		parseCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		doc, err := kicad.Parse(parseCtx, string(src))
+		doc, err := kicad.ParseAsPCB(parseCtx, string(src))
 		if err != nil {
 			return nil, fmt.Errorf("parsing source: %w", err)
 		}

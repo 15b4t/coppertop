@@ -30,12 +30,12 @@ import (
 // confirming the grammar-level half of the schematic-editor's own
 // hypothesis (docs/architecture/schematic-editor.md's "What it is"). The
 // root list's head is the only difference the grammar sees,
-// so kicad.ParseAs handles it directly with no shimming of the source bytes;
-// this package's earlier 10-byte "(kicad_sch" -> "(kicad_pcb" prefix swap
-// existed only because kicad.Parse hardcoded the board's root head, and is
-// gone.
+// so kicad.ParseAsSchematic handles it directly with no shimming of the
+// source bytes; this package's earlier 10-byte "(kicad_sch" -> "(kicad_pcb"
+// prefix swap existed only because the parser's root-head check used to be
+// hardcoded to the board format, and is gone now that it's parameterized.
 func ParseSource(ctx context.Context, src string) (*kicad.Document, error) {
-	doc, err := kicad.ParseAs(ctx, src, kicad.RootKiCadSch)
+	doc, err := kicad.ParseAsSchematic(ctx, src)
 	if err != nil {
 		return nil, fmt.Errorf("schview: %w", err)
 	}

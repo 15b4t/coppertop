@@ -58,7 +58,7 @@ func newSchematicRegistry(pool *pgxpool.Pool, blobStore *store.BlobStore, evicti
 
 		parseCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		doc, err := kicad.ParseAs(parseCtx, string(src), kicad.RootKiCadSch)
+		doc, err := kicad.ParseAsSchematic(parseCtx, string(src))
 		if err != nil {
 			return nil, fmt.Errorf("parsing schematic source: %w", err)
 		}

@@ -12,7 +12,7 @@ func TestReplayReproducesLiveSessionState(t *testing.T) {
 	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 
 	// "Live" session: apply commands directly, recording what was applied.
-	liveDoc, err := kicad.Parse(context.Background(), src)
+	liveDoc, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestReplayReproducesLiveSessionState(t *testing.T) {
 
 	// "Recovered" session: re-parse the same original source and replay
 	// the same logged entries via the public Replay function.
-	recoveredDoc, err := kicad.Parse(context.Background(), src)
+	recoveredDoc, err := kicad.ParseAsPCB(context.Background(), src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestReplayCreateZoneUsesStoredGeometryOnVersionMismatch(t *testing.T) {
 	mutatedSrc := zoneTestBoardWithExtraVia()
 
 	t.Run("version matches: recomputes, diverging from the original (sanity check on the fixture)", func(t *testing.T) {
-		doc, err := kicad.Parse(context.Background(), mutatedSrc)
+		doc, err := kicad.ParseAsPCB(context.Background(), mutatedSrc)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestReplayCreateZoneUsesStoredGeometryOnVersionMismatch(t *testing.T) {
 		currentFillAlgorithmVersion = "simulated-future-algorithm-version"
 		t.Cleanup(func() { currentFillAlgorithmVersion = previous })
 
-		doc, err := kicad.Parse(context.Background(), mutatedSrc)
+		doc, err := kicad.ParseAsPCB(context.Background(), mutatedSrc)
 		if err != nil {
 			t.Fatal(err)
 		}

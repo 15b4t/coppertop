@@ -23,7 +23,7 @@ func benchmarkParse(b *testing.B, filename string) {
 	b.ResetTimer()
 
 	for i := 0; i < b.N; i++ {
-		if _, err := Parse(context.Background(), s); err != nil {
+		if _, err := ParseAsPCB(context.Background(), s); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -38,7 +38,7 @@ func benchmarkSerialize(b *testing.B, filename string) {
 	if err != nil {
 		b.Skipf("corpus file %s not present: %v", filename, err)
 	}
-	doc, err := Parse(context.Background(), string(src))
+	doc, err := ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		b.Fatal(err)
 	}

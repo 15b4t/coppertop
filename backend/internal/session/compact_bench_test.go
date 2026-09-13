@@ -28,7 +28,7 @@ func BenchmarkCompactOnLargeBoard(b *testing.B) {
 	if err != nil {
 		b.Skipf("corpus board not available: %v", err)
 	}
-	doc, err := kicad.Parse(context.Background(), string(raw))
+	doc, err := kicad.ParseAsPCB(context.Background(), string(raw))
 	if err != nil {
 		b.Fatalf("Parse: %v", err)
 	}

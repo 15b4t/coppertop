@@ -31,7 +31,7 @@ const flipTestBoard = `(kicad_pcb
 
 func mustParseFlipBoard(t *testing.T) (*Document, Node) {
 	t.Helper()
-	doc, err := Parse(context.Background(), flipTestBoard)
+	doc, err := ParseAsPCB(context.Background(), flipTestBoard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestFlipRealCorpusFootprintsDoesNotError(t *testing.T) {
 			if err != nil {
 				t.Skipf("corpus file not present: %v", err)
 			}
-			doc, err := Parse(context.Background(), string(src))
+			doc, err := ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -296,7 +296,7 @@ func TestFlipDiffScopedToFootprintSubtree(t *testing.T) {
 			if err != nil {
 				t.Skipf("corpus file not present: %v", err)
 			}
-			doc, err := Parse(context.Background(), string(src))
+			doc, err := ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatal(err)
 			}

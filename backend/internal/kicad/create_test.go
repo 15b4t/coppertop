@@ -50,7 +50,7 @@ func parseCorpusBoard(t *testing.T, filename string) *Document {
 	if err != nil {
 		t.Fatalf("reading %s: %v", filename, err)
 	}
-	doc, err := Parse(context.Background(), string(src))
+	doc, err := ParseAsPCB(context.Background(), string(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

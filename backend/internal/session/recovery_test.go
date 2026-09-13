@@ -52,7 +52,7 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 	// (docs/architecture/session-and-protocol.md's "Mutation order is
 	// fixed, and the order matters"): patch, then
 	// append to session_commands, then (in production) ACK.
-	liveDoc, err := kicad.Parse(ctx, src)
+	liveDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestT6RecoveryReplayRestoresDocVersion(t *testing.T) {
 
 	// Simulate the crash: no reference to `live` survives past this
 	// point in a real recovery path. Recover from source + log only.
-	recoveredDoc, err := kicad.Parse(ctx, src)
+	recoveredDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestT6RecoveryReplayRestoresCreateAndDelete(t *testing.T) {
 	log := store.NewCommandLog(pool)
 	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 
-	liveDoc, err := kicad.Parse(ctx, src)
+	liveDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestT6RecoveryReplayRestoresCreateAndDelete(t *testing.T) {
 	}
 	appendLog(ActionUndo, "", json.RawMessage("{}"))
 
-	recoveredDoc, err := kicad.Parse(ctx, src)
+	recoveredDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestT6RecoveryReplayRestoresFootprintTopLevelUUID(t *testing.T) {
 	log := store.NewCommandLog(pool)
 	src := `(kicad_pcb (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 
-	liveDoc, err := kicad.Parse(ctx, src)
+	liveDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestT6RecoveryReplayRestoresFootprintTopLevelUUID(t *testing.T) {
 		t.Fatalf("Append: %v", err)
 	}
 
-	recoveredDoc, err := kicad.Parse(ctx, src)
+	recoveredDoc, err := kicad.ParseAsPCB(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}

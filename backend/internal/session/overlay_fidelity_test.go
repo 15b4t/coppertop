@@ -298,7 +298,7 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := kicad.Parse(context.Background(), string(src))
+			doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
