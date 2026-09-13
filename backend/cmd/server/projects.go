@@ -327,7 +327,10 @@ type createBlankProjectRequest struct {
 	Name string `json:"name"`
 }
 
-const defaultBlankProjectName = "Untitled Board"
+// defaultBlankProjectName is shared by both the PCB-first and
+// schematic-first blank-creation paths (QA-9: neither is the product's
+// default, so the fallback name shouldn't read as PCB-specific either).
+const defaultBlankProjectName = "Untitled Project"
 
 // handleCreateBlankProject creates a project with no uploaded file: a
 // minimal, empty, valid .kicad_pcb (internal/kicad.NewBlankBoard --

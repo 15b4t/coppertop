@@ -354,7 +354,7 @@ export async function importProject(format: ImportFormat, file: File, name?: str
 /** Creates a project with no uploaded file -- the backend seeds it from a
  * minimal, empty, valid .kicad_pcb (internal/kicad.NewBlankBoard), so it's
  * a real project from the moment it's created, not a special-cased empty
- * state. `name` defaults server-side to "Untitled Board" if omitted/blank. */
+ * state. `name` defaults server-side to "Untitled Project" if omitted/blank. */
 export async function createBlankProject(name?: string): Promise<UploadResponse> {
   const resp = await authedFetch("/api/projects/blank", {
     method: "POST",

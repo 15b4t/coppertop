@@ -357,8 +357,8 @@ func TestCreateBlankProjectDefaultsName(t *testing.T) {
 	for _, p := range projects {
 		if p.ID == created.ID {
 			found = true
-			if p.Name != "Untitled Board" {
-				t.Errorf("Name = %q, want default %q", p.Name, "Untitled Board")
+			if p.Name != "Untitled Project" {
+				t.Errorf("Name = %q, want default %q", p.Name, "Untitled Project")
 			}
 		}
 	}

@@ -295,21 +295,24 @@ export function ProjectDashboard({
 
           {showBlankForm && (
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleCreateBlank();
-              }}
+              // QA-9: neither creation path is the product's default (real
+              // EDA tools treat schematic-first as canonical, but this
+              // product's own cross-platform-import pitch is inherently
+              // PCB-shaped, so neither should be nudged over the other) --
+              // preventDefault only, no implicit Enter-key winner. Both
+              // buttons below are plain/ghost and require an explicit click.
+              onSubmit={(e) => e.preventDefault()}
               className="mt-3 flex items-center gap-2"
             >
               <input
                 autoFocus
                 value={blankName}
                 onChange={(e) => setBlankName(e.target.value)}
-                placeholder="Untitled Board"
+                placeholder="Untitled Project"
                 disabled={creatingBlank}
                 className="w-56 border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
               />
-              <Button type="submit" variant="solid" size="md" disabled={creatingBlank}>
+              <Button type="button" size="md" disabled={creatingBlank} onClick={() => void handleCreateBlank()}>
                 {creatingBlank ? "Creating..." : "Start with PCB"}
               </Button>
               <Button
@@ -504,10 +507,12 @@ function FeaturedProjectCard({
           <StatusTags project={project} />
         </div>
         <div className="mt-4 flex gap-1.5">
+          {/* QA-9: no `variant="solid"` on either -- see the new-project
+              form's own comment above on why neither path is the default. */}
           <Button size="md" onClick={onOpenSchematic} disabled={busy}>
             Open schematic
           </Button>
-          <Button variant="solid" size="md" onClick={onOpen} disabled={busy}>
+          <Button size="md" onClick={onOpen} disabled={busy}>
             Open PCB
           </Button>
           <Button size="md" onClick={onOpenManufacturing} disabled={busy} title="Preview -- not built yet">
@@ -592,10 +597,13 @@ function CompactProjectRow({
   }
 
   return (
-    <li className="group flex items-center gap-3 border-b border-app-line-soft py-1.5">
-      <button type="button" disabled={busy} onClick={onOpen} className="min-w-0 flex-1 cursor-pointer text-left">
-        <span className="font-mono text-[12px] text-app-text group-hover:text-app-accent">{project.name}</span>
-      </button>
+    <li className="flex items-center gap-3 border-b border-app-line-soft py-1.5">
+      {/* QA-9: the name used to be a big flex-1 button that only opened the
+          PCB, with "Schematic" a small link off to the side -- the single
+          biggest click target in the whole row favored one path. Now the
+          name is a plain label and PCB/Schematic are two equally-sized
+          buttons, neither the default. */}
+      <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-app-text">{project.name}</span>
       <div className="flex items-center gap-1.5">
         <StatusTags project={project} />
       </div>
@@ -603,6 +611,9 @@ function CompactProjectRow({
         {formatDate(project.created_at)}
       </span>
       <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-app-faint">
+        <button type="button" disabled={busy} onClick={onOpen} className="cursor-pointer hover:text-app-dim">
+          PCB
+        </button>
         <button type="button" disabled={busy} onClick={onOpenSchematic} className="cursor-pointer hover:text-app-dim">
           Schematic
         </button>
