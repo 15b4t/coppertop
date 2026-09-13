@@ -27,6 +27,8 @@ export interface SchematicToolbarProps {
   onOpenManufacturing: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
+  /** Opens the import screen (QA-7) -- mirrors ../ui/Toolbar.tsx's own. */
+  onOpenImport: () => void;
 }
 
 /** Mirrors ../ui/Toolbar.tsx exactly (undo/redo/rotate/mirror/zoom/save),
@@ -41,6 +43,7 @@ export function SchematicToolbar({
   onOpenManufacturing,
   onOpenSettings,
   onOpenPalette,
+  onOpenImport,
 }: SchematicToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(false);
@@ -80,6 +83,9 @@ export function SchematicToolbar({
       </Button>
       <Button size="sm" title="Manufacturing (preview -- not built yet)" onClick={onOpenManufacturing}>
         Manufacturing
+      </Button>
+      <Button size="sm" title="Import another design as a new project" onClick={onOpenImport}>
+        Import
       </Button>
 
       <Divider />

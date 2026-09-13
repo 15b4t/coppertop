@@ -23,7 +23,11 @@ type View =
   | { name: "schematic"; project: UploadResponse }
   | { name: "manufacturing"; project: UploadResponse; from: EditorOrigin | "dashboard" }
   | { name: "settings"; project: UploadResponse; from: EditorOrigin }
-  | { name: "import" };
+  // QA-7: reachable from inside an already-open project too, not just the
+  // dashboard -- `back` carries where to return to on exit/cancel (the
+  // dashboard's own "Import existing design" button omits it, since there
+  // is no project yet to go back to).
+  | { name: "import"; back?: { from: EditorOrigin; project: UploadResponse } };
 
 /**
  * Top-level view state machine: auth gate -> project dashboard -> placement
@@ -240,6 +244,7 @@ function App() {
           onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
           onOpenManufacturing={() => setView({ name: "manufacturing", project: view.project, from: "editor" })}
           onOpenSettings={() => setView({ name: "settings", project: view.project, from: "editor" })}
+          onOpenImport={() => setView({ name: "import", back: { from: "editor", project: view.project } })}
           onOpenPalette={() => setPaletteOpen(true)}
           onEngineReady={setPcbEngine}
         />
@@ -258,6 +263,7 @@ function App() {
           onOpenPCB={() => setView({ name: "editor", project: view.project })}
           onOpenManufacturing={() => setView({ name: "manufacturing", project: view.project, from: "schematic" })}
           onOpenSettings={() => setView({ name: "settings", project: view.project, from: "schematic" })}
+          onOpenImport={() => setView({ name: "import", back: { from: "schematic", project: view.project } })}
           onOpenPalette={() => setPaletteOpen(true)}
           onUnauthorized={() => setView({ name: "auth" })}
           onEngineReady={setSchEngine}
@@ -299,10 +305,19 @@ function App() {
   }
 
   if (view.name === "import") {
+    const back = view.back;
     return (
       <>
         <ImportScreen
-          onExit={() => setView({ name: "dashboard" })}
+          onExit={() =>
+            setView(
+              !back
+                ? { name: "dashboard" }
+                : back.from === "schematic"
+                  ? { name: "schematic", project: back.project }
+                  : { name: "editor", project: back.project },
+            )
+          }
           onImported={(project) => setView({ name: "editor", project })}
           onUnauthorized={() => setView({ name: "auth" })}
         />

@@ -26,6 +26,8 @@ export interface PCBEditorProps {
   onOpenManufacturing: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
+  /** Opens the import screen (QA-7, Toolbar's "Import" button). */
+  onOpenImport: () => void;
   /** Lets App.tsx's Command Palette drive Undo/Redo without lifting the
    * whole engine lifecycle up -- App only ever calls engine?.undo()/redo()
    * on the value handed back here, mirroring what Toolbar already does
@@ -62,6 +64,7 @@ export function PCBEditor({
   onOpenManufacturing,
   onOpenSettings,
   onOpenPalette,
+  onOpenImport,
   onEngineReady,
 }: PCBEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -119,6 +122,7 @@ export function PCBEditor({
         onOpenManufacturing={onOpenManufacturing}
         onOpenSettings={onOpenSettings}
         onOpenPalette={onOpenPalette}
+        onOpenImport={onOpenImport}
       />
       <div className="flex min-h-0 flex-1">
         <Sidebar key={syncJump} engine={engine} projectId={project.id} defaultTab={syncJump > 0 ? "sync" : undefined} />

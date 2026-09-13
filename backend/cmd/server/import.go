@@ -194,7 +194,7 @@ func handleImport(pool *pgxpool.Pool, blobStore *store.BlobStore, convertSandbox
 			)
 			VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8)
 			RETURNING id
-		`, "imported-board", kicadVersion, generator, accountID, len(converted),
+		`, projectNameOr(r, "imported-board"), kicadVersion, generator, accountID, len(converted),
 			string(format), len(originalBody), json.RawMessage(reportBytes)).Scan(&projectID)
 		if err != nil {
 			releaseReservations()

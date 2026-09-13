@@ -27,6 +27,10 @@ export interface ToolbarProps {
   onOpenManufacturing: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
+  /** Opens the import screen (QA-7) -- previously only reachable from the
+   * dashboard, so importing a second design meant leaving whatever project
+   * you had open first. Cancelling there returns here, to this project. */
+  onOpenImport: () => void;
 }
 
 /**
@@ -43,6 +47,7 @@ export function Toolbar({
   onOpenManufacturing,
   onOpenSettings,
   onOpenPalette,
+  onOpenImport,
 }: ToolbarProps) {
   const [selection, setSelection] = useState<string[]>([]);
   const [writeAccess, setWriteAccess] = useState(project.write_access);
@@ -94,6 +99,9 @@ export function Toolbar({
       </Button>
       <Button size="sm" title="Manufacturing export & pre-flight checks" onClick={onOpenManufacturing}>
         Manufacturing
+      </Button>
+      <Button size="sm" title="Import another design as a new project" onClick={onOpenImport}>
+        Import
       </Button>
 
       <Divider />

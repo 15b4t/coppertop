@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -137,7 +138,7 @@ func handleUpload(pool *pgxpool.Pool, blobStore *store.BlobStore, authSvc *auth.
 			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id, source_bytes)
 			VALUES ($1, '', $2, $3, $4, $5)
 			RETURNING id
-		`, "uploaded-board", kicadVersion, generator, accountID, len(body)).Scan(&projectID)
+		`, projectNameOr(r, "uploaded-board"), kicadVersion, generator, accountID, len(body)).Scan(&projectID)
 		if err != nil {
 			releaseReservations()
 			log.Printf("insert project: %v", err)
@@ -658,4 +659,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// projectNameOr reads an optional ?name= query param off an upload/import
+// request (QA-8: the frontend now offers a name field before either
+// commits, since the request body is the raw file itself with nowhere else
+// to carry one), trimmed, falling back to def if absent or blank -- def
+// preserves the previous hardcoded behavior for any caller that omits it
+// (e.g. a direct API call), rather than a request ever failing or silently
+// storing a blank name.
+func projectNameOr(r *http.Request, def string) string {
+	if name := strings.TrimSpace(r.URL.Query().Get("name")); name != "" {
+		return name
+	}
+	return def
 }

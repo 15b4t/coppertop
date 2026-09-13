@@ -7,7 +7,7 @@ import {
   type ImportResponse,
   type UploadResponse,
 } from "./api";
-import { Blueprint, ConfirmModal } from "./kit";
+import { Blueprint, Button, ConfirmModal } from "./kit";
 import { notImplemented, showToast } from "./toast";
 
 export interface ImportScreenProps {
@@ -21,6 +21,14 @@ interface Importer {
   ext: string;
   note: string;
   implemented: boolean;
+}
+
+/** A reasonable starting name for a picked file, before extension --
+ * QA-8's name step is prefilled with this rather than starting empty, but
+ * the user can change it before the upload/import request is sent. */
+function nameFromFilename(filename: string): string {
+  const withoutExt = filename.replace(/\.[^./\\]+$/, "");
+  return withoutExt || filename;
 }
 
 const IMPORTERS: Importer[] = [
@@ -55,13 +63,24 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   // the backend's real allowlist -- peekUnsupportedKicadVersion checks
   // before committing an upload the backend would otherwise only mark
   // read-only after the fact, with no chance to back out first.
-  const [pendingLegacyFile, setPendingLegacyFile] = useState<{ file: File; version: string } | null>(null);
+  const [pendingLegacyFile, setPendingLegacyFile] = useState<{ file: File; name: string; version: string } | null>(
+    null,
+  );
+  // QA-8: a picked file no longer uploads/imports immediately -- these hold
+  // it while the user gets a chance to name the project first (prefilled
+  // from the filename), for either importer.
+  const [pendingKicadFile, setPendingKicadFile] = useState<{ file: File; name: string } | null>(null);
+  const [pendingEasyEdaFile, setPendingEasyEdaFile] = useState<{ file: File; name: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleUpload = async (file: File) => {
+  const resetFileInput = () => {
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleUpload = async (file: File, name: string) => {
     setUploading(true);
     try {
-      const result = await uploadBoard(file);
+      const result = await uploadBoard(file, name);
       onImported(result);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -71,23 +90,27 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      resetFileInput();
     }
   };
 
-  const handlePickKicadFile = async (file: File) => {
+  const handleConfirmKicadName = async () => {
+    if (!pendingKicadFile) return;
+    const { file, name } = pendingKicadFile;
     const version = await peekUnsupportedKicadVersion(file);
     if (version) {
-      setPendingLegacyFile({ file, version });
+      setPendingKicadFile(null);
+      setPendingLegacyFile({ file, name, version });
       return;
     }
-    void handleUpload(file);
+    setPendingKicadFile(null);
+    void handleUpload(file, name);
   };
 
-  const handleImport = async (file: File) => {
+  const handleImport = async (file: File, name: string) => {
     setUploading(true);
     try {
-      const result = await importProject("easyeda", file);
+      const result = await importProject("easyeda", file, name);
       setImportResult(result);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -97,7 +120,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      resetFileInput();
     }
   };
 
@@ -140,7 +163,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
             ))}
           </div>
 
-          {picked === "KiCad" && (
+          {picked === "KiCad" && !pendingKicadFile && (
             <div className="mt-7 flex items-center gap-2.5">
               <label className="inline-flex h-[33px] cursor-pointer items-center border border-app-accent bg-app-accent px-3.5 font-heading text-[13.5px] font-semibold text-app-panel">
                 {uploading ? "Uploading..." : "Choose a .kicad_pcb file"}
@@ -152,14 +175,45 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void handlePickKicadFile(file);
+                    if (file) setPendingKicadFile({ file, name: nameFromFilename(file.name) });
                   }}
                 />
               </label>
             </div>
           )}
 
-          {picked === "EasyEDA" && !importResult && (
+          {pendingKicadFile && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleConfirmKicadName();
+              }}
+              className="mt-7 flex items-center gap-2.5"
+            >
+              <span className="text-[12.5px] text-app-dim">Project name</span>
+              <input
+                autoFocus
+                value={pendingKicadFile.name}
+                onChange={(e) => setPendingKicadFile({ ...pendingKicadFile, name: e.target.value })}
+                className="min-w-0 flex-1 max-w-[280px] border border-app-line bg-app-sunk px-2 py-1.5 text-[13px] text-app-text"
+              />
+              <Button type="submit" size="md" variant="solid" disabled={uploading}>
+                {uploading ? "Uploading..." : "Upload"}
+              </Button>
+              <Button
+                size="md"
+                disabled={uploading}
+                onClick={() => {
+                  setPendingKicadFile(null);
+                  resetFileInput();
+                }}
+              >
+                Cancel
+              </Button>
+            </form>
+          )}
+
+          {picked === "EasyEDA" && !importResult && !pendingEasyEdaFile && (
             <div className="mt-7 flex items-center gap-2.5">
               <label className="inline-flex h-[33px] cursor-pointer items-center border border-app-accent bg-app-accent px-3.5 font-heading text-[13.5px] font-semibold text-app-panel">
                 {uploading ? "Converting..." : "Choose an EasyEDA .json file"}
@@ -171,11 +225,44 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void handleImport(file);
+                    if (file) setPendingEasyEdaFile({ file, name: nameFromFilename(file.name) });
                   }}
                 />
               </label>
             </div>
+          )}
+
+          {pendingEasyEdaFile && !importResult && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const { file, name } = pendingEasyEdaFile;
+                setPendingEasyEdaFile(null);
+                void handleImport(file, name);
+              }}
+              className="mt-7 flex items-center gap-2.5"
+            >
+              <span className="text-[12.5px] text-app-dim">Project name</span>
+              <input
+                autoFocus
+                value={pendingEasyEdaFile.name}
+                onChange={(e) => setPendingEasyEdaFile({ ...pendingEasyEdaFile, name: e.target.value })}
+                className="min-w-0 flex-1 max-w-[280px] border border-app-line bg-app-sunk px-2 py-1.5 text-[13px] text-app-text"
+              />
+              <Button type="submit" size="md" variant="solid" disabled={uploading}>
+                {uploading ? "Converting..." : "Convert"}
+              </Button>
+              <Button
+                size="md"
+                disabled={uploading}
+                onClick={() => {
+                  setPendingEasyEdaFile(null);
+                  resetFileInput();
+                }}
+              >
+                Cancel
+              </Button>
+            </form>
           )}
 
           {importResult && (
@@ -237,13 +324,13 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
           confirmVariant="warningSolid"
           busy={uploading}
           onConfirm={() => {
-            const { file } = pendingLegacyFile;
+            const { file, name } = pendingLegacyFile;
             setPendingLegacyFile(null);
-            void handleUpload(file);
+            void handleUpload(file, name);
           }}
           onCancel={() => {
             setPendingLegacyFile(null);
-            if (fileInputRef.current) fileInputRef.current.value = "";
+            resetFileInput();
           }}
         />
       )}

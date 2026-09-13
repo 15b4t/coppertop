@@ -299,8 +299,12 @@ export async function peekUnsupportedKicadVersion(file: File): Promise<string | 
   return version;
 }
 
-export async function uploadBoard(file: File): Promise<UploadResponse> {
-  const resp = await authedFetch("/api/projects", { method: "POST", body: file });
+/** name (QA-8) becomes the project's name if given -- the request body is
+ * the raw file itself, so there's nowhere else to carry one; omitted or
+ * blank falls back to the backend's own default. */
+export async function uploadBoard(file: File, name?: string): Promise<UploadResponse> {
+  const qs = name?.trim() ? `?name=${encodeURIComponent(name.trim())}` : "";
+  const resp = await authedFetch(`/api/projects${qs}`, { method: "POST", body: file });
   await throwIfNotOk(resp, "upload");
   return (await resp.json()) as UploadResponse;
 }
@@ -338,8 +342,10 @@ export interface ImportResponse extends UploadResponse {
  * tmp/planning/MVP_ROADMAP_V2.md §4.1) via internal/convert's pcbnew
  * PCB_IO_MGR sandbox. Only "easyeda" is wired end to end today -- see
  * ImportScreen.tsx's own IMPORTERS list for the rest. */
-export async function importProject(format: ImportFormat, file: File): Promise<ImportResponse> {
-  const resp = await authedFetch(`/api/projects/import?format=${format}`, { method: "POST", body: file });
+/** name (QA-8): see uploadBoard's own doc comment -- same reasoning. */
+export async function importProject(format: ImportFormat, file: File, name?: string): Promise<ImportResponse> {
+  const nameQs = name?.trim() ? `&name=${encodeURIComponent(name.trim())}` : "";
+  const resp = await authedFetch(`/api/projects/import?format=${format}${nameQs}`, { method: "POST", body: file });
   await throwIfNotOk(resp, "import");
   return (await resp.json()) as ImportResponse;
 }

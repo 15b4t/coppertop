@@ -33,6 +33,8 @@ export interface SchematicViewerProps {
   onOpenManufacturing: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
+  /** Opens the import screen (QA-7) -- mirrors PCBEditorProps.onOpenImport. */
+  onOpenImport: () => void;
   onUnauthorized: () => void;
   /** Lets App.tsx's Command Palette drive Undo/Redo without lifting the
    * whole engine lifecycle up -- mirrors PCBEditorProps.onEngineReady. */
@@ -71,6 +73,7 @@ export function SchematicViewer({
   onOpenManufacturing,
   onOpenSettings,
   onOpenPalette,
+  onOpenImport,
   onUnauthorized,
   onEngineReady,
 }: SchematicViewerProps) {
@@ -203,6 +206,7 @@ export function SchematicViewer({
           onOpenManufacturing={onOpenManufacturing}
           onOpenSettings={onOpenSettings}
           onOpenPalette={onOpenPalette}
+          onOpenImport={onOpenImport}
         />
       ) : (
         <header className="flex h-9 shrink-0 items-center justify-between border-b border-app-line bg-app-toolbar px-3">
@@ -210,6 +214,9 @@ export function SchematicViewer({
           <div className="flex items-center gap-3">
             <button type="button" onClick={onOpenPCB} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
               Open PCB
+            </button>
+            <button type="button" onClick={onOpenImport} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
+              Import
             </button>
             <button type="button" onClick={onExit} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
               Back to projects
