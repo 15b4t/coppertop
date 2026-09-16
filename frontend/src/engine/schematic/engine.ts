@@ -366,7 +366,7 @@ export class SchematicViewerEngine {
 
     this.events.emit(
       "liveViolationsChanged",
-      runSchematicLiveChecks(sch.symbols ?? [], sch.labels ?? [], sch.wires ?? []),
+      runSchematicLiveChecks(sch.symbols ?? [], sch.labels ?? []),
     );
 
     if (!this.cameraInitialized) {

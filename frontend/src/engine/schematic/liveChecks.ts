@@ -1,19 +1,22 @@
 /**
  * Schematic-side live ERC checks -- mirrors ../pcbLiveChecks.ts's shape and
- * reasoning. See tmp/planning/drc_erc_frontend_survey.md for why these
- * three (all "single-object property check" rows).
+ * reasoning (all "single-object property check" rows,
+ * tmp/planning/drc_erc_frontend_survey.md).
+ *
+ * Same hard invariant as ../pcbLiveChecks.ts: a live finding must be a
+ * sound subset of what a real kicad-cli-backed ERC run would confirm --
+ * never a false positive, even if it means missing something. No rule
+ * here may stand in a hardcoded guess for a real per-project setting this
+ * project doesn't actually model. An earlier version of this file shipped
+ * ERCE_ENDPOINT_OFF_GRID against a hardcoded 1.27mm "connection grid"
+ * constant -- pulled 2026-09-16 for exactly that reason: this project
+ * doesn't track a per-project connection-grid setting anywhere, so a real
+ * project using a different grid could get a false positive from it.
+ * Re-add once that setting is actually modeled and readable client-side.
  */
-import type { SchLabel, SchSymbolInstance, SchWire } from "../../ui/api";
+import type { SchLabel, SchSymbolInstance } from "../../ui/api";
 import type { Violation, ViolationItem } from "../../shared/violations";
 import { groupIntoViolation } from "../liveChecks";
-import { positiveMod } from "../grid";
-
-/** KiCad's real default schematic connection grid (1.27mm/50mil) -- already
- * cited this session as the schematic engine's own dot-grid base spacing
- * (engine.ts's updateGrid). No separate "connection grid" setting exists
- * in this project yet, so this is the same real value, not a new guess. */
-const CONNECTION_GRID_MM = 1.27;
-const GRID_EPS_MM = 0.01;
 
 /** ERCE_UNANNOTATED: a placed symbol still has its pre-annotation reference
  * (e.g. "R?" instead of "R14"). */
@@ -42,33 +45,10 @@ export function checkEmptyLabel(labels: SchLabel[]): Violation | null {
   return groupIntoViolation("empty_label_name", "warning", "Empty labels", items);
 }
 
-/** ERCE_ENDPOINT_OFF_GRID, scoped to wire endpoints only for this pass (pin
- * endpoints need a per-symbol transform lookup -- a later increment). A
- * wire endpoint not landing on the real connection grid silently fails to
- * join a coincident-looking point. */
-export function checkWireEndpointOffGrid(wires: SchWire[]): Violation | null {
-  const offGrid = (v: number) => {
-    const rem = positiveMod(v, CONNECTION_GRID_MM);
-    const dist = Math.min(rem, CONNECTION_GRID_MM - rem);
-    return dist > GRID_EPS_MM;
-  };
-  const items: ViolationItem[] = [];
-  for (const w of wires) {
-    if (offGrid(w.x1) || offGrid(w.y1)) {
-      items.push({ description: "Wire endpoint off the connection grid", uuid: w.uuid, on_canvas: true, pos: { x: w.x1, y: w.y1 } });
-    }
-    if (offGrid(w.x2) || offGrid(w.y2)) {
-      items.push({ description: "Wire endpoint off the connection grid", uuid: w.uuid, on_canvas: true, pos: { x: w.x2, y: w.y2 } });
-    }
-  }
-  return groupIntoViolation("endpoint_off_grid", "warning", "Wire endpoints off-grid", items);
-}
+// ERCE_ENDPOINT_OFF_GRID was removed here (2026-09-16) -- see this file's
+// own doc comment above.
 
-export function runSchematicLiveChecks(symbols: SchSymbolInstance[], labels: SchLabel[], wires: SchWire[]): Violation[] {
-  const results = [
-    checkUnannotatedReference(symbols),
-    checkEmptyLabel(labels),
-    checkWireEndpointOffGrid(wires),
-  ];
+export function runSchematicLiveChecks(symbols: SchSymbolInstance[], labels: SchLabel[]): Violation[] {
+  const results = [checkUnannotatedReference(symbols), checkEmptyLabel(labels)];
   return results.filter((v): v is Violation => v !== null);
 }

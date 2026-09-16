@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAnnularWidth, checkMirroredText, checkThroughHolePadWithoutHole } from "./pcbLiveChecks";
+import { checkMirroredText, checkThroughHolePadWithoutHole } from "./pcbLiveChecks";
 import type { FootprintMeta } from "../shared/protocol";
 import type { Pad } from "./bake";
 
@@ -83,29 +83,5 @@ describe("checkThroughHolePadWithoutHole", () => {
     const fp = makeFootprint({ pad_range: [0, 1] });
     const pads = [makePad({ layerMask: 1, drillD: 0 })];
     expect(checkThroughHolePadWithoutHole([fp], pads)).toBeNull();
-  });
-});
-
-describe("checkAnnularWidth", () => {
-  it("flags a circular pad with a too-thin annular ring", () => {
-    const fp = makeFootprint({ pad_range: [0, 1] });
-    // sizeW 0.5, drillD 0.4 -> annular width 0.05mm, below the 0.13mm minimum.
-    const pads = [makePad({ shape: 2, sizeW: 0.5, drillD: 0.4 })];
-    const v = checkAnnularWidth([fp], pads);
-    expect(v).not.toBeNull();
-    expect(v!.items).toHaveLength(1);
-  });
-
-  it("does not flag a pad with a healthy annular ring", () => {
-    const fp = makeFootprint({ pad_range: [0, 1] });
-    // sizeW 1.0, drillD 0.4 -> annular width 0.3mm, comfortably above minimum.
-    const pads = [makePad({ shape: 2, sizeW: 1.0, drillD: 0.4 })];
-    expect(checkAnnularWidth([fp], pads)).toBeNull();
-  });
-
-  it("skips non-circular pads and pads with no drill", () => {
-    const fp = makeFootprint({ pad_range: [0, 2] });
-    const pads = [makePad({ shape: 1, sizeW: 0.1, drillD: 0.4 }), makePad({ shape: 2, sizeW: 0.5, drillD: 0 })];
-    expect(checkAnnularWidth([fp], pads)).toBeNull();
   });
 });

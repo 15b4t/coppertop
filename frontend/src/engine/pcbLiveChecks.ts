@@ -1,21 +1,33 @@
 /**
  * PCB-side live DRC checks -- see liveChecks.ts's own doc comment for the
  * shared plumbing these build on, and tmp/planning/drc_erc_frontend_survey.md
- * for why exactly these three (all "single-object property check" rows,
- * the survey's cheapest pattern: no spatial index, no net-class rule table
- * yet). Each function is called once per rebake() (engine.ts) over the
- * already-decoded footprint/pad/text arrays -- no new data structure.
- */
+ * for why exactly these (all "single-object property check" rows, the
+ * survey's cheapest pattern). Each function is called once per rebake()
+ * (engine.ts) over the already-decoded footprint/pad/text arrays -- no new
+ * data structure.
+ *
+ * Hard invariant for every rule in this file: a live finding must be a
+ * sound subset of what the real kicad-cli-backed DRC panel would confirm --
+ * missing a violation the server catches is fine (this engine is advisory,
+ * not authoritative), but flagging one the server run doesn't confirm is
+ * not acceptable at any rate. Concretely: no rule here may depend on a
+ * hardcoded stand-in for a real per-board/net-class design-rule value
+ * (annular width, track width minimums, etc.) -- this project doesn't
+ * model those board-wide constraints server-side at all yet (checked
+ * 2026-09-16: backend/internal/kicadpro has real per-net-class
+ * TrackWidth/ViaDiameter/ViaDrill/Clearance, but no board-wide minimum
+ * annular width or equivalent), so a rule needing one either reads the
+ * real configured value once that modeling exists, or doesn't ship here at
+ * all. An earlier version of this file shipped an annular-width check
+ * against a hardcoded 0.13mm constant -- pulled for exactly this reason,
+ * not because the idea is wrong, only because nothing real backs the
+ * number yet. */
+
 import type { FootprintMeta } from "../shared/protocol";
 import type { Violation, ViolationItem } from "../shared/violations";
 import type { Pad } from "./bake";
 import { localToWorld } from "./transform";
 import { groupIntoViolation } from "./liveChecks";
-
-/** A common real fab minimum -- not read from any per-board/net-class rule
- * yet (that needs R-PCB-10's rule model wired to the client, a later
- * increment); flagged here rather than presented as board-configured. */
-const MIN_ANNULAR_WIDTH_MM = 0.13;
 
 /** mirrored_text_on_front_layer / nonmirrored_text_on_back_layer: front-side
  * text (F.*) should never be mirrored (reads backwards); back-side text
@@ -74,37 +86,12 @@ export function checkThroughHolePadWithoutHole(footprints: FootprintMeta[], pads
   );
 }
 
-/** annular_width: copper ring around a pad's drill hole thinner than a
- * real fab minimum -- a real yield concern (thin rings crack). Circular
- * pads only for this pass (shape === 2); non-circular THT pads are rarer
- * and need a different width computation, left for later. */
-export function checkAnnularWidth(footprints: FootprintMeta[], pads: Pad[]): Violation | null {
-  const items: ViolationItem[] = [];
-  for (const fp of footprints) {
-    const [start, end] = fp.pad_range;
-    for (let i = start; i < end && i < pads.length; i++) {
-      const pad = pads[i];
-      if (pad.shape !== 2 || pad.drillD <= 0) continue;
-      const annularWidth = (pad.sizeW - pad.drillD) / 2;
-      if (annularWidth < MIN_ANNULAR_WIDTH_MM) {
-        const pos = localToWorld(fp, { x: pad.localX, y: pad.localY });
-        items.push({
-          description: `${fp.ref}: annular ring ${annularWidth.toFixed(3)}mm below ${MIN_ANNULAR_WIDTH_MM}mm minimum`,
-          uuid: fp.uuid,
-          on_canvas: true,
-          pos,
-        });
-      }
-    }
-  }
-  return groupIntoViolation("annular_width", "error", "Annular ring too thin", items);
-}
+// annular_width was removed here (2026-09-16) -- it depended on a hardcoded
+// stand-in minimum with no real per-board rule behind it. See this file's
+// own doc comment above. Re-add once a real board-wide minimum-annular-
+// width design rule exists server-side and is readable client-side.
 
 export function runPcbLiveChecks(footprints: FootprintMeta[], pads: Pad[]): Violation[] {
-  const results = [
-    checkMirroredText(footprints),
-    checkThroughHolePadWithoutHole(footprints, pads),
-    checkAnnularWidth(footprints, pads),
-  ];
+  const results = [checkMirroredText(footprints), checkThroughHolePadWithoutHole(footprints, pads)];
   return results.filter((v): v is Violation => v !== null);
 }
