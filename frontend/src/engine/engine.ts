@@ -52,6 +52,7 @@ import type {
   CreateTextParams,
   CreateTraceParams,
   CreateViaParams,
+  DuplicateObjectParams,
   EditObjectParams,
   FootprintMeta,
   NackReason,
@@ -461,6 +462,19 @@ export class PCBViewerEngine {
     { uuid: string; pos: [number, number, number]; layer: string; flipped: boolean }
   >();
 
+  /** Every seq a duplicateUuids (Ctrl+C/V/D) send is still waiting on --
+   * checked in handleControlFrame's ACK case so the resulting new object
+   * gets selected as its ACK arrives (see that case's own comment). */
+  private pendingDuplicateSeqs = new Set<number>();
+  /** uuids to duplicate on the next pasteClipboard() -- populated by
+   * copySelection. Holds uuids only, not a geometry snapshot: paste
+   * re-reads each one's live state via DUPLICATE_OBJECT's source_uuid at
+   * send time, so if a copied object was deleted since, the server just
+   * NACKs unknown_target for that one entry and paste silently skips it --
+   * a disclosed, acceptable limitation rather than a snapshot-based
+   * clipboard needing its own separate geometry-tracking machinery. */
+  private clipboard = new Set<string>();
+
   /** Every currently multi-selected footprint (uuid -> "footprint";
    * multi-select is deliberately footprint-only -- segments/vias/graphics/
    * text have no MOVE mutation to drag with and no meaningful multi-object
@@ -769,6 +783,27 @@ export class PCBViewerEngine {
         this.docVersion = frame.doc_version;
         this.events.emit("docVersionChanged", frame.doc_version);
         const hadPendingRollback = this.pendingRollbacks.delete(frame.seq);
+        // A duplicateUuids send (Ctrl+C/V/D) tracked this seq -- the ACK's
+        // target_uuid is the new copy's real identity, and (since the
+        // backend resolves DUPLICATE_OBJECT's own ACK to the resulting
+        // object's real CREATE_*-shaped action, not an echo of the
+        // request) frame.action already tells us its kind. Select it now,
+        // before the render branches below run, so their rebake() picks
+        // up the new selection highlight for free.
+        if (this.pendingDuplicateSeqs.delete(frame.seq) && frame.target_uuid && frame.action) {
+          const kind = kindForCreateAction(frame.action);
+          if (kind === "footprint") {
+            this.selectedUuids.set(frame.target_uuid, "footprint");
+            this.selectedUuid = frame.target_uuid;
+            this.selectedKind = "footprint";
+            this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+          } else if (kind) {
+            this.selectedUuids.clear();
+            this.selectedUuid = frame.target_uuid;
+            this.selectedKind = kind;
+            this.events.emit("selectionChanged", [frame.target_uuid]);
+          }
+        }
         // CREATE_ZONE/CREATE_FOOTPRINT need a fresh BOARD_LOAD to render
         // correctly -- see requestFreshBoardLoad's doc comment. Checked
         // before the generic apply-and-rebake path below since there is
@@ -2467,6 +2502,56 @@ export class PCBViewerEngine {
     }
   }
 
+  /** Ctrl/Cmd+C: copies the current selection's uuids into the clipboard
+   * (clipboard's own doc comment covers why this holds uuids, not a
+   * geometry snapshot). */
+  copySelection(): void {
+    const uuids = this.selectedUuids.size > 0 ? [...this.selectedUuids.keys()] : this.selectedUuid ? [this.selectedUuid] : [];
+    this.clipboard = new Set(uuids);
+  }
+
+  /** Ctrl/Cmd+V: duplicates every uuid currently in the clipboard. */
+  pasteClipboard(): void {
+    this.duplicateUuids([...this.clipboard]);
+  }
+
+  /** Ctrl/Cmd+D: copies and pastes the current selection in one step,
+   * without touching the persistent clipboard (so a later plain Ctrl+V
+   * still pastes whatever was last explicitly copied). */
+  duplicateSelection(): void {
+    const uuids = this.selectedUuids.size > 0 ? [...this.selectedUuids.keys()] : this.selectedUuid ? [this.selectedUuid] : [];
+    this.duplicateUuids(uuids);
+  }
+
+  /** Sends one DUPLICATE_OBJECT per uuid, offset by a small fixed amount
+   * (KiCad's own paste-offset convention is a reasonable reference) --
+   * same doc_version-tracking discipline as moveSelectedMany/deleteSelected
+   * (see moveSelectedMany's own doc comment). Clears the current selection
+   * immediately (a paste/duplicate always replaces it, the same way a
+   * plain click replacing the selection does): handleControlFrame's ACK
+   * case adds each resulting new uuid back in as its own ACK arrives, so
+   * once every ACK has returned the selection is exactly the newly
+   * created copies, ready to drag away from the originals. */
+  private duplicateUuids(uuids: readonly string[]): void {
+    if (!this.protocol || !this.writeAccess || uuids.length === 0) return;
+    const pasteOffsetMm = 2;
+    this.selectedUuids.clear();
+    this.selectedUuid = null;
+    this.selectedKind = null;
+    this.events.emit("selectionChanged", []);
+    let optimisticDocVersion = this.docVersion;
+    for (const uuid of uuids) {
+      const seq = this.protocol.send(
+        "DUPLICATE_OBJECT",
+        undefined,
+        { source_uuid: uuid, dx: pasteOffsetMm, dy: pasteOffsetMm } satisfies DuplicateObjectParams,
+        optimisticDocVersion,
+      );
+      optimisticDocVersion++;
+      this.pendingDuplicateSeqs.add(seq);
+    }
+  }
+
   /** Delete tool / Delete-key entry point: sends one DELETE_OBJECT per
    * uuid in the current multi-selection, or the single non-footprint
    * selectedUuid when selectedUuids is empty (a segment/via/graphic/text,
@@ -2607,10 +2692,25 @@ export class PCBViewerEngine {
     // browser shortcuts" rule below -- checked first so e.g. Ctrl+A selects
     // every footprint instead of falling through to the guard and doing
     // nothing.
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") {
-      this.selectAllFootprints();
-      ev.preventDefault();
-      return;
+    if (ev.ctrlKey || ev.metaKey) {
+      switch (ev.key.toLowerCase()) {
+        case "a":
+          this.selectAllFootprints();
+          ev.preventDefault();
+          return;
+        case "c":
+          this.copySelection();
+          ev.preventDefault();
+          return;
+        case "v":
+          this.pasteClipboard();
+          ev.preventDefault();
+          return;
+        case "d":
+          this.duplicateSelection();
+          ev.preventDefault();
+          return;
+      }
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
@@ -2684,6 +2784,32 @@ export class PCBViewerEngine {
  * tie (SpatialGrid.hitTest already prefers the smallest bbox first, so this
  * mostly matters for exact overlaps), consistent with a via/trace usually
  * being the more precise, more likely-intended target. */
+
+/** Maps a resolved CREATE_* action (what DUPLICATE_OBJECT's own ACK
+ * reports, per backend's DuplicateObject doc comment) to the SelectedKind
+ * it represents -- used to select a freshly duplicated object without
+ * depending on kindOf's session-map lookups, which wouldn't be populated
+ * yet at the point in handleControlFrame's ACK case this runs (before
+ * applyPatchToLocalMeta has had a chance to add the new entry). null for
+ * anything DUPLICATE_OBJECT never resolves to (CREATE_ZONE -- zones are
+ * excluded from duplicatableKinds server-side). */
+function kindForCreateAction(action: string): SelectedKind | null {
+  switch (action) {
+    case "CREATE_TRACE":
+      return "segment";
+    case "CREATE_VIA":
+      return "via";
+    case "CREATE_GRAPHIC":
+      return "graphic";
+    case "CREATE_TEXT":
+      return "text";
+    case "CREATE_FOOTPRINT":
+      return "footprint";
+    default:
+      return null;
+  }
+}
+
 function buildHitGrid(
   footprints: FootprintMeta[],
   pads: Pad[],

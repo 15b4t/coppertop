@@ -30,7 +30,11 @@ export type Action =
   // mutation allowed regardless of the footprint's current lock state
   // (unlike EDIT_OBJECT/DELETE_OBJECT, which both refuse an already locked
   // footprint).
-  | "SET_LOCKED";
+  | "SET_LOCKED"
+  // DUPLICATE_OBJECT clones an existing object (by uuid) and offsets the
+  // copy -- carries no target_uuid on the request (like CREATE_*, the
+  // server assigns one and reports it back in ACK's target_uuid).
+  | "DUPLICATE_OBJECT";
 
 export interface MoveComponentParams {
   x: number;
@@ -148,6 +152,14 @@ export interface SetLockedParams {
   locked: boolean;
 }
 
+// DuplicateObjectParams is Envelope.parameters for DUPLICATE_OBJECT.
+// Mirrors backend/internal/ws/envelope.go's DuplicateObjectParams.
+export interface DuplicateObjectParams {
+  source_uuid: string;
+  dx: number;
+  dy: number;
+}
+
 export type EnvelopeParams =
   | MoveComponentParams
   | RotateComponentParams
@@ -159,6 +171,7 @@ export type EnvelopeParams =
   | CreateTextParams
   | EditObjectParams
   | SetLockedParams
+  | DuplicateObjectParams
   | Record<string, never>;
 
 export interface Envelope {
