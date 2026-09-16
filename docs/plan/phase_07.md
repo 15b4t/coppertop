@@ -11,7 +11,7 @@ renumbering-and-reference-correction pass: the routing engineering content itsel
 the original Phase 4 plan, since nothing about the routing work itself has changed, only its position
 in the sequence.)
 
-**Status:** Planned. Not started. The gating tier-2 latency spike has reported (2026-08-13,
+**Status:** In progress, not exit-gated. The gating tier-2 latency spike has reported (2026-08-13,
 `docs/spikes/phase02_tier2_latency_spike.md`) — Candidate A (client-side obstacle index) is confirmed
 feasible with large margin (client-side query p99 ≈0.001-0.002ms vs. a same-machine server
 round-trip floor of p99 ≈0.9-1.2ms, against the ≤8ms budget), resolving this phase's single
@@ -19,6 +19,20 @@ load-bearing open question before implementation starts, exactly as this documen
 required. This phase's scope (§4) has not been re-checked against the spike's actual numbers since it
 reported — do that before starting, not on the strength of this draft alone; the spike's own explicit
 limitations (no real browser/GPU measured, no real network hop measured) still apply.
+
+**Real progress so far** (not yet exit-gated — none of S7-1/S7-2/S7-3 below have been run):
+snap-to-pad/track-with-net-inheritance and per-layer trace/via rendering shipped 2026-09-16
+(`frontend/src/engine/routingSnap.ts`, commit `0823f00`); live clearance checking/highlighting while
+drawing a trace shipped the same day (`frontend/src/engine/clearanceCheck.ts`) — a real client-side
+obstacle index (R-PCB-11, `ClearanceIndex`, built once per trace-draw gesture and queried at
+pointer-move rate — a plain per-move linear scan against the `large` corpus board's real object count
+measured ~4ms/call same-machine, non-negligible against the ≤16ms visualization budget in §5, so the
+bucketed index isn't optional polish here), a real per-project clearance value threaded from the
+"Default" net class (a real subset of R-PCB-10, not the full rules-DSL OQ-6 still asks for), and the
+keep-out highlight itself (R-PCB-14). **Not done**: R-PCB-12 (hard-refuse + hull-offset walkaround)
+and R-PCB-13 (the escape hatch) — the live check is advisory only and never blocks a commit; OQ-6
+(which rules-DSL subset) is still open; per-net overrides and board-setup rules from R-PCB-10 aren't
+modeled at all, only the flat per-net-class fields already in `internal/kicadpro`.
 
 **Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
 (`docs/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5

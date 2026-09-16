@@ -51,12 +51,15 @@ export function RoutingPanel({ engine, projectId }: RoutingPanelProps) {
 
   // A trace/via that inherits a real net via snapping (engine.ts's
   // resolveSnap) uses this project's real Default net class's
-  // track-width/via-size instead of the manual fields above -- see
-  // engine.ts's DefaultNetClassValues doc comment for why only the
+  // track-width/via-size/clearance instead of the manual fields above --
+  // see engine.ts's DefaultNetClassValues doc comment for why only the
   // Default class, not full pattern-based per-net-class resolution.
-  // Fetched once per project, same call NetClassPanel already uses
-  // (getNetClasses) -- a failed fetch (e.g. no .kicad_pro yet) just
-  // leaves the engine's own null default in place.
+  // clearance additionally gates the live-clearance check (clearanceCheck.ts)
+  // entirely: while this fetch hasn't resolved yet (or the project has no
+  // Default class), that check simply never runs, rather than falling back
+  // to any hardcoded number. Fetched once per project, same call
+  // NetClassPanel already uses (getNetClasses) -- a failed fetch (e.g. no
+  // .kicad_pro yet) just leaves the engine's own null default in place.
   useEffect(() => {
     if (!engine) return;
     let cancelled = false;
@@ -65,7 +68,14 @@ export function RoutingPanel({ engine, projectId }: RoutingPanelProps) {
         if (cancelled) return;
         const def = res.classes.find((c) => c.name === "Default");
         engine.setDefaultNetClass(
-          def ? { trackWidth: def.track_width, viaDiameter: def.via_diameter, viaDrill: def.via_drill } : null,
+          def
+            ? {
+                trackWidth: def.track_width,
+                viaDiameter: def.via_diameter,
+                viaDrill: def.via_drill,
+                clearance: def.clearance,
+              }
+            : null,
         );
       })
       .catch(() => {

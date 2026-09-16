@@ -80,4 +80,14 @@ export const KICAD_THEME = {
   /** LAYER_GRID: rgb(132, 132, 132). The visible alignment grid
    * (grid.ts/engine.ts's gridDotTexture). */
   grid: 0x848484,
+
+  /** Not a real KiCad layer color -- this project's own invented affordance
+   * for the trace tool's live-clearance warning (clearanceCheck.ts,
+   * R-PCB-14): the rubber-band preview and the offending obstacle's own
+   * keep-out ring both switch to this while a candidate trace is too close
+   * to foreign-net copper. Deliberately a different hue from `locked`'s
+   * amber (a different kind of warning) and far from `copperFront`'s red
+   * (so "this candidate trace is in violation" reads as a distinct alarm
+   * against ordinary copper, not just a slightly different shade of it). */
+  routingViolation: 0xff2d55,
 } as const;

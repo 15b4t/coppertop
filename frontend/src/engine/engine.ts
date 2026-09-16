@@ -40,6 +40,7 @@ import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
 import { findSnapCandidate } from "./routingSnap";
+import { findClearanceViolations, ClearanceIndex, type ClearanceHit } from "./clearanceCheck";
 import { computeAlignedPositions, type AlignItem, type AlignMode } from "./align";
 import { KICAD_THEME } from "./theme";
 import { runPcbLiveChecks } from "./pcbLiveChecks";
@@ -124,11 +125,19 @@ const DEFAULT_ROUTING_SETTINGS: RoutingSettings = { width: 0.25, layer: "F.Cu", 
  * src/engine/ stays decoupled from src/ui/'s REST types -- RoutingPanel
  * maps the fetched NetClass onto this before calling setDefaultNetClass,
  * the same "UI fetches, engine just holds the resolved value" split
- * RoutingSettings itself already uses. */
+ * RoutingSettings itself already uses.
+ *
+ * `clearance` is the one real (never fabricated) value the live-clearance
+ * check (clearanceCheck.ts, R-PCB-10/R-PCB-11) is allowed to use -- same
+ * "Default class only, not full per-net-class resolution" simplification
+ * as trackWidth/viaDiameter/viaDrill (OQ-6, docs/plan/phase_07.md, is still
+ * open beyond that). The check simply doesn't run at all while this is
+ * null, rather than falling back to any hardcoded number. */
 interface DefaultNetClassValues {
   trackWidth: number;
   viaDiameter: number;
   viaDrill: number;
+  clearance: number;
 }
 
 /** Client-side defaults for CREATE_ZONE's parameters (ZonePanel). Net/
@@ -515,6 +524,21 @@ export class PCBViewerEngine {
    * baked/sent as a mutation -- purely a visual aid, redrawn on
    * pointermove, the creation-tool equivalent of lift.ts's HotContainer. */
   private tracePreviewLayer: Graphics | null = null;
+  /** Redrawn alongside tracePreviewLayer while traceDraw is active: one
+   * ring per current findClearanceViolations hit, R-PCB-14's "highlight
+   * keep-out regions around the trace head as it moves" -- purely visual,
+   * same never-baked/never-sent role as tracePreviewLayer itself. Empty
+   * (cleared, not destroyed) when there are no hits, so it doesn't need
+   * recreating every frame the way tracePreviewLayer's own clear()+redraw
+   * pattern already doesn't. */
+  private clearanceHighlightLayer: Graphics | null = null;
+  /** Built once in beginTraceDraw (not per pointermove -- see
+   * ClearanceIndex's own doc comment for the real, measured cost that
+   * makes this matter) over this bake's decoded board state, then reused
+   * by every pointermove of that same gesture. null whenever traceDraw
+   * itself is null, or if there's no real clearance value to check
+   * against yet -- see findLiveClearanceHits. */
+  private clearanceIndex: ClearanceIndex | null = null;
   /** Non-null between pointerdown and pointerup while the via tool is
    * active -- a via has no meaningful "drag", so this just carries the
    * already-snapped placement point (and its resolved net, same rule as
@@ -527,8 +551,8 @@ export class PCBViewerEngine {
   private readonly routingGridMm = 0.1;
   /** Every decoded trace/via this bake, buffer-decoded + session-created
    * merged exactly like rebake()'s own local `traces`/`vias` -- stored so
-   * resolveSnap (and, later, a real obstacle/clearance query, R-PCB-11)
-   * can consult live board geometry outside of rebake() itself. */
+   * resolveSnap and findLiveClearanceHits (R-PCB-11's obstacle query) can
+   * consult live board geometry outside of rebake() itself. */
   private decodedTraces: Segment[] = [];
   private decodedVias: Via[] = [];
   /** How close (in board mm) a trace/via placement point must land to an
@@ -1732,11 +1756,20 @@ export class PCBViewerEngine {
   private onPointerMove(ev: FederatedPointerEvent): void {
     if (this.traceDraw && this.tracePreviewLayer) {
       const end = this.snapPoint(this.world.toLocal(ev.global));
+      const hits = this.findLiveClearanceHits(this.traceDraw.start, end, this.traceDraw.netId);
+      const color = hits.length > 0 ? KICAD_THEME.routingViolation : KICAD_THEME.copperFront;
       this.tracePreviewLayer.clear();
       this.tracePreviewLayer
         .moveTo(this.traceDraw.start.x, this.traceDraw.start.y)
         .lineTo(end.x, end.y)
-        .stroke({ width: this.routingSettings.width, color: KICAD_THEME.copperFront, alpha: 0.6 });
+        .stroke({ width: this.routingSettings.width, color, alpha: 0.6 });
+      this.clearanceHighlightLayer?.clear();
+      for (const hit of hits) {
+        this.clearanceHighlightLayer
+          ?.circle(hit.x, hit.y, hit.radius)
+          .fill({ color: KICAD_THEME.routingViolation, alpha: 0.15 })
+          .stroke({ width: 0.1, color: KICAD_THEME.routingViolation, alpha: 0.8 });
+      }
       return;
     }
     if (this.graphicDraw && this.graphicPreviewLayer) {
@@ -1823,6 +1856,11 @@ export class PCBViewerEngine {
     this.traceDraw = { start: point, netId };
     this.tracePreviewLayer = new Graphics();
     this.world.addChild(this.tracePreviewLayer);
+    this.clearanceHighlightLayer = new Graphics();
+    this.world.addChild(this.clearanceHighlightLayer);
+    if (this.meta && this.defaultNetClass && this.defaultNetClass.clearance > 0) {
+      this.clearanceIndex = new ClearanceIndex(this.meta.footprints, this.decodedPads, this.decodedTraces, this.decodedVias);
+    }
   }
 
   /** Starts an outline (CREATE_GRAPHIC) draw -- same shape as
@@ -1971,6 +2009,29 @@ export class PCBViewerEngine {
     return { size: this.routingSettings.viaSize, drill: this.routingSettings.viaDrill };
   }
 
+  /** onPointerMove's trace-tool branch: runs findClearanceViolations
+   * against the in-progress candidate segment, or returns no hits at all
+   * when there's no real clearance value to check against yet (this.meta
+   * not loaded, or defaultNetClass/its clearance not resolved) -- never
+   * substitutes a guessed clearance, per clearanceCheck.ts's own soundness
+   * requirement. */
+  private findLiveClearanceHits(start: Point, end: Point, netId: number): ClearanceHit[] {
+    if (!this.clearanceIndex || !this.defaultNetClass || this.defaultNetClass.clearance <= 0) return [];
+    return findClearanceViolations(
+      {
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+        width: this.widthForNet(netId),
+        netId,
+        layerMask: segmentLayerMaskFor(this.routingSettings.layer),
+      },
+      this.defaultNetClass.clearance,
+      this.clearanceIndex,
+    );
+  }
+
   /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag,
    * then the hot geometry is dropped -- moveSelected's own rebake
    * (via the optimistic apply) redraws the real layers at the new
@@ -1990,9 +2051,12 @@ export class PCBViewerEngine {
       // band preview still uses at pointermove rate -- see resolveSnap's
       // own doc comment for why this is a click-time-only cost). If both
       // ends resolve to a real, *different* net, this does not detect or
-      // refuse the short -- that's a live-clearance-shaped check
-      // (docs/plan/phase_07.md's R-PCB-10/R-PCB-11), not this increment's
-      // scope; the start's net wins arbitrarily when both are non-zero.
+      // refuse the short: findLiveClearanceHits (onPointerMove) already
+      // flags foreign-net copper the candidate gets too close to while
+      // drawing, but nothing here hard-refuses the commit on that basis --
+      // R-PCB-12's hard-refuse and R-PCB-13's escape hatch are still a
+      // separate, not-yet-built piece of this phase. The start's net wins
+      // arbitrarily when both are non-zero.
       const { point: end, netId: endNetId } = this.resolveSnap(this.world.toLocal(ev.global));
       const netId = this.traceDraw.netId !== 0 ? this.traceDraw.netId : endNetId;
       this.traceDraw = null;
@@ -2001,6 +2065,12 @@ export class PCBViewerEngine {
         this.tracePreviewLayer.destroy();
         this.tracePreviewLayer = null;
       }
+      if (this.clearanceHighlightLayer) {
+        this.world.removeChild(this.clearanceHighlightLayer);
+        this.clearanceHighlightLayer.destroy();
+        this.clearanceHighlightLayer = null;
+      }
+      this.clearanceIndex = null;
       if ((start.x !== end.x || start.y !== end.y) && this.protocol && this.writeAccess) {
         this.protocol.send(
           "CREATE_TRACE",
@@ -2340,6 +2410,12 @@ export class PCBViewerEngine {
       this.tracePreviewLayer.destroy();
       this.tracePreviewLayer = null;
     }
+    if (this.clearanceHighlightLayer) {
+      this.world.removeChild(this.clearanceHighlightLayer);
+      this.clearanceHighlightLayer.destroy();
+      this.clearanceHighlightLayer = null;
+    }
+    this.clearanceIndex = null;
     this.viaPlacementPoint = null;
     this.graphicDraw = null;
     if (this.graphicPreviewLayer) {

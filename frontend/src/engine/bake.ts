@@ -448,6 +448,25 @@ function rotateLocal(p: Point, angleDeg: number): Point {
   return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
 }
 
+/** World-space polygon outline of one pad, applying the pad's own local
+ * rotation then the footprint's transform -- the exact corners
+ * bakeFootprintGeometry already renders for shape 1 (rect), extracted so a
+ * caller outside this file's own bake pass (clearanceCheck.ts's R-PCB-11
+ * pad-clearance geometry) can reuse them instead of re-deriving them.
+ * Circle pads (shape 2) have no polygon -- callers must handle that shape
+ * separately. For shapes 3/4/5/6, padLocalOutline's own doc comment
+ * explains this is only a bounding-rect/ellipse APPROXIMATION, not the
+ * real outline -- a caller that needs a shape guaranteed to never extend
+ * beyond the real pad (clearanceCheck.ts's soundness requirement) must not
+ * use this for those shapes. */
+export function padWorldOutline(fp: FootprintMeta, pad: Pad): Point[] {
+  const center = { x: pad.localX, y: pad.localY };
+  return padLocalOutline(pad).map((corner) => {
+    const rotated = rotateLocal(corner, pad.localAngle);
+    return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
+  });
+}
+
 /**
  * Computes a footprint's current world-space bounding box from its real
  * pad/silk geometry and CURRENT pos/angle/flip -- unlike
@@ -611,11 +630,7 @@ export function bakeFootprintGeometry(
           .stroke({ width: edgeWidth, color: padEdgeColor(padColor), alpha });
         continue;
       }
-      const worldPoints = padLocalOutline(pad).map((corner) => {
-        const rotated = rotateLocal(corner, pad.localAngle);
-        return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
-      });
-      g.poly(worldPoints)
+      g.poly(padWorldOutline(fp, pad))
         .fill({ color: padColor, alpha })
         .stroke({ width: edgeWidth, color: padEdgeColor(padColor), alpha });
     }
