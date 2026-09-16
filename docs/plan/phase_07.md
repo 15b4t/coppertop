@@ -34,6 +34,24 @@ and R-PCB-13 (the escape hatch) — the live check is advisory only and never bl
 (which rules-DSL subset) is still open; per-net overrides and board-setup rules from R-PCB-10 aren't
 modeled at all, only the flat per-net-class fields already in `internal/kicadpro`.
 
+Real per-KiCad-layer visibility + layer-gated selection shipped 2026-09-17 (commits `3c023d8`,
+`a5f9846`, `4d7f858`, `88cb27c`), resolving `docs/plan/phase_01.md`'s OQ-5 and closing the gap flagged
+in the manual UI walkthrough (`tmp/testing/issues.md`, item 7): the sidebar's "Layers" panel is no
+longer 8 rendering-category toggles but real per-layer rows — F.Cu, B.Cu, F.SilkS, B.SilkS, F.CrtYd,
+B.CrtYd, Edge.Cuts, plus an "Other Text" catch-all for board-level User/Dwgs/Cmts/Eco text — backed by
+real per-segment silk/courtyard side data (new `RoleCourtyard` buffer, `RoleSilk` stride 5→6,
+`backend/internal/view`) that didn't exist before. Hiding a layer also makes its objects
+unselectable (`frontend/src/engine/hittest.ts`'s `filterVisibleEntries`), a locked product decision,
+not a KiCad-style "active layer" concept. Two real design calls made along the way: a footprint stays
+one whole-bbox-clickable unit (unselectable only once *none* of its own layers are visible, not the
+moment any one is hidden) rather than true per-sub-element hit-testing; today's independent
+Traces/Vias/Copper-Arcs/Zones toggles are gone, folded entirely into the per-real-layer toggles
+(a real, disclosed capability loss — no more "hide vias only" — that's a KiCad "Objects" tab's job,
+out of scope here). **Explicitly and permanently out of scope for this pass, disclosed, not an
+oversight**: F.Mask/B.Mask/F.Paste/B.Paste/F.Fab/B.Fab and User/Dwgs/Cmts/Eco *shape* primitives —
+zero extraction pipeline exists for any of them, and this product's positioning (KiCad parity is not
+the goal) doesn't justify building one for a canvas that isn't the manufacturing output path.
+
 **Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
 (`docs/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5
 usability check never run) — see that document's status line. This phase's actual technical
