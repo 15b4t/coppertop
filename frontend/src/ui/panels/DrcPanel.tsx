@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PCBViewerEngine } from "../../engine/engine";
-import { runDRC, type DrcResponse, type DrcViolation } from "../api";
-import { Button } from "../kit";
+import { runDRC, type DrcResponse } from "../api";
+import { Button, ViolationList } from "../kit";
+import type { Violation } from "../../shared/violations";
 
 export interface DrcPanelProps {
   engine: PCBViewerEngine | null;
@@ -26,6 +27,14 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
   const [result, setResult] = useState<DrcResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [liveViolations, setLiveViolations] = useState<Violation[]>([]);
+
+  useEffect(() => {
+    if (!engine) return;
+    return engine.events.on("liveViolationsChanged", setLiveViolations);
+  }, [engine]);
+
+  const jump = (pos: { x: number; y: number }) => engine?.centerOn(pos.x, pos.y);
 
   async function run() {
     setRunning(true);
@@ -61,6 +70,15 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
       </div>
 
       <div className="p-2.5">
+        {liveViolations.length > 0 && (
+          <div className="mb-3">
+            <p className="mb-1.5 text-[10px] tracking-[.11em] text-app-faint uppercase">
+              Live findings (this browser, advisory)
+            </p>
+            <ViolationList items={liveViolations} onJump={jump} />
+          </div>
+        )}
+
         {running && (
           <p className="text-[11px] text-app-faint">Running DRC… (can take up to ~90s on a large board)</p>
         )}
@@ -71,8 +89,8 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
             <p className="mb-2 text-xs text-app-dim">
               checked with {result.build_used}, KiCad {result.kicad_version}
             </p>
-            <ViolationList title="Violations" items={result.violations} engine={engine} />
-            <ViolationList title="Unconnected items" items={result.unconnected_items} engine={engine} />
+            <ViolationList title="Violations" items={result.violations} onJump={jump} />
+            <ViolationList title="Unconnected items" items={result.unconnected_items} onJump={jump} />
             {allItems.length === 0 && <p className="text-xs text-ok">No violations found.</p>}
           </>
         )}
@@ -82,41 +100,6 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
           revision).
         </p>
       </div>
-    </div>
-  );
-}
-
-function ViolationList({ title, items, engine }: { title: string; items: DrcViolation[]; engine: PCBViewerEngine | null }) {
-  if (items.length === 0) return null;
-  return (
-    <div className="mb-3 flex flex-col gap-1.5">
-      <span className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">{title}</span>
-      {items.map((v, vi) => (
-        <div key={`${v.type}-${vi}`} className="border border-app-line-soft p-1.5">
-          <div className="flex items-center justify-between gap-2 text-[12.5px] text-app-text">
-            <span className="truncate">{v.description}</span>
-            <span
-              className={`shrink-0 font-mono text-[9.5px] tracking-wide uppercase ${
-                v.severity === "error" ? "text-err" : "text-warn"
-              }`}
-            >
-              {v.severity}
-            </span>
-          </div>
-          {v.items.map((item, ii) => (
-            <button
-              key={`${item.uuid}-${ii}`}
-              type="button"
-              disabled={!item.on_canvas}
-              onClick={() => engine?.centerOn(item.pos.x, item.pos.y)}
-              title={item.on_canvas ? "Click to jump to this location" : "Not resolvable to a live object on canvas"}
-              className="mt-0.5 block w-full cursor-pointer truncate pl-2 text-left font-mono text-[10.5px] text-app-dim hover:text-app-text disabled:cursor-default disabled:text-app-faint disabled:hover:text-app-faint"
-            >
-              {item.description}
-            </button>
-          ))}
-        </div>
-      ))}
     </div>
   );
 }

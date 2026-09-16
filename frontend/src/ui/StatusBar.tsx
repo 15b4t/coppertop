@@ -12,7 +12,7 @@ export interface StatusBarProps {
 // successful one from the user's side (the optimistic apply just quietly
 // rolled back). "locked" is by far the most common in practice: real
 // boards routinely have locked footprints (small.kicad_pcb has 4 of 44).
-const REJECTION_MESSAGES: Record<NackReason, string> = {
+export const REJECTION_MESSAGES: Record<NackReason, string> = {
   locked: "This footprint is locked and can't be moved, rotated, or flipped.",
   no_write_lease: "This session is read-only -- another session holds the write lease.",
   stale_version: "Board state was out of sync; reloading the current state.",
@@ -27,12 +27,14 @@ export function StatusBar({ engine }: StatusBarProps) {
   const [state, setState] = useState<ConnectionState>("connecting");
   const [docVersion, setDocVersion] = useState(0);
   const [rejection, setRejection] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ xMm: number; yMm: number } | null>(null);
 
   useEffect(() => {
     const unsubs = [
       engine.events.on("connectionStateChanged", setState),
       engine.events.on("docVersionChanged", setDocVersion),
       engine.events.on("mutationRejected", ({ reason }) => setRejection(REJECTION_MESSAGES[reason])),
+      engine.events.on("cursorMoved", setCursor),
     ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [engine]);
@@ -46,6 +48,9 @@ export function StatusBar({ engine }: StatusBarProps) {
   return (
     <div className="absolute right-0 bottom-0 left-0 flex h-6 items-center justify-between border-t border-app-line bg-app-toolbar px-2.5 font-mono text-[10.5px] text-app-dim">
       <span>{rejection ? <span className="text-warn">{rejection}</span> : state}</span>
+      <span className="text-app-faint tabular-nums">
+        {cursor ? `${cursor.xMm.toFixed(2)}, ${cursor.yMm.toFixed(2)} mm` : ""}
+      </span>
       <span className="text-app-faint">doc_version: {docVersion}</span>
     </div>
   );

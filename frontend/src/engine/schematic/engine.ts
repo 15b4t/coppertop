@@ -1,4 +1,4 @@
-import { Application, Container, FederatedPointerEvent, Graphics } from "pixi.js";
+import { Application, Container, FederatedPointerEvent, Graphics, TilingSprite, Texture } from "pixi.js";
 import type { Schematic, SchSymbolInstance } from "../../ui/api";
 import {
   bakeJunctions,
@@ -12,6 +12,10 @@ import {
 import { symbolWorldBBox, pointBBox, wireBBox } from "./hitbbox";
 import { SpatialGrid, type HitTestEntry } from "../hittest";
 import { SCH_THEME } from "./theme";
+import { KICAD_THEME } from "../theme";
+import { pickGridSpacingMm, positiveMod } from "../grid";
+import { runSchematicLiveChecks } from "./liveChecks";
+import type { Violation } from "../../shared/violations";
 import { SchProtocolClient, type SchematicLoadPayload } from "./protocol";
 import type {
   CreateJunctionParams,
@@ -49,6 +53,14 @@ export interface SchEngineEvents {
   leaseChanged: boolean;
   mutationRejected: { reason: NackReason; detail?: string };
   toolModeChanged: SchToolMode;
+  /** Cursor world position in mm, throttled to <=10Hz like every other
+   * event here (mirrors ../engine.ts's own cursorMoved). `null` when the
+   * pointer leaves the canvas. */
+  cursorMoved: { xMm: number; yMm: number } | null;
+  /** Fired at the end of every rebakeInternal() with the current live
+   * (client-side) ERC findings (./liveChecks.ts) -- advisory only, mirrors
+   * ../engine.ts's own liveViolationsChanged. */
+  liveViolationsChanged: Violation[];
 }
 
 type Listener<T> = (payload: T) => void;
@@ -126,6 +138,15 @@ export class SchematicViewerEngine {
   private dragSymbolStart: Point | null = null;
   private dragMoved = false;
 
+  /** Screen-space alignment grid, mirroring ../engine.ts's own gridSprite
+   * (see its doc comment for why it's an app.stage child, not a world
+   * child). null until the first updateGrid() call. */
+  private gridSprite: TilingSprite | null = null;
+  private gridTexture: Texture | null = null;
+  /** Last time cursorMoved was emitted (performance.now(), ms) -- caps the
+   * event to <=10Hz per the event-bus contract above. */
+  private lastCursorEmit = 0;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.app = new Application();
@@ -143,6 +164,13 @@ export class SchematicViewerEngine {
       )
       .then(() => {
         if (this.destroyed) return true;
+        this.gridSprite = new TilingSprite({
+          texture: this.gridDotTexture(),
+          width: this.app.screen.width,
+          height: this.app.screen.height,
+        });
+        this.gridSprite.eventMode = "none";
+        this.app.stage.addChildAt(this.gridSprite, 0);
         this.app.stage.addChild(this.world);
         this.app.stage.eventMode = "static";
         this.app.stage.hitArea = this.app.screen;
@@ -150,8 +178,10 @@ export class SchematicViewerEngine {
         this.app.stage.on("pointermove", (ev: FederatedPointerEvent) => this.onPointerMove(ev));
         this.app.stage.on("pointerup", () => this.onPointerUp());
         this.app.stage.on("pointerupoutside", () => this.onPointerUp());
+        this.app.stage.on("pointerleave", () => this.events.emit("cursorMoved", null));
         canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
         window.addEventListener("keydown", this.keyHandler);
+        this.updateGrid();
         return true;
       })
       .catch((err: unknown) => {
@@ -334,6 +364,11 @@ export class SchematicViewerEngine {
 
     this.hitGrid = new SpatialGrid(hitEntries, 5);
 
+    this.events.emit(
+      "liveViolationsChanged",
+      runSchematicLiveChecks(sch.symbols ?? [], sch.labels ?? [], sch.wires ?? []),
+    );
+
     if (!this.cameraInitialized) {
       this.fitToView();
       this.cameraInitialized = true;
@@ -355,6 +390,7 @@ export class SchematicViewerEngine {
       screen.width / 2 - (bounds.x + bounds.width / 2) * scale,
       screen.height / 2 - (bounds.y + bounds.height / 2) * scale,
     );
+    this.updateGrid();
   }
 
   /** Pans (without rescaling) so world point (x, y) is centered on screen
@@ -365,6 +401,7 @@ export class SchematicViewerEngine {
     const screen = this.app.screen;
     const scale = this.world.scale.x;
     this.world.position.set(screen.width / 2 - x * scale, screen.height / 2 - y * scale);
+    this.updateGrid();
   }
 
   // --- Tool mode -------------------------------------------------------
@@ -459,12 +496,65 @@ export class SchematicViewerEngine {
       return;
     }
 
-    if (!this.isPanning || !this.lastPointer) return;
-    const dx = ev.global.x - this.lastPointer.x;
-    const dy = ev.global.y - this.lastPointer.y;
-    this.world.position.x += dx;
-    this.world.position.y += dy;
-    this.lastPointer = { x: ev.global.x, y: ev.global.y };
+    if (this.isPanning && this.lastPointer) {
+      const dx = ev.global.x - this.lastPointer.x;
+      const dy = ev.global.y - this.lastPointer.y;
+      this.world.position.x += dx;
+      this.world.position.y += dy;
+      this.lastPointer = { x: ev.global.x, y: ev.global.y };
+      this.updateGrid();
+      return;
+    }
+
+    this.emitCursorMoved(this.screenToWorld(ev));
+  }
+
+  private emitCursorMoved(world: Point | null): void {
+    const now = performance.now();
+    if (now - this.lastCursorEmit < 100) return;
+    this.lastCursorEmit = now;
+    this.events.emit("cursorMoved", world ? { xMm: world.x, yMm: world.y } : null);
+  }
+
+  /** A single dot rendered once via generateTexture and tiled by
+   * gridSprite -- see ../engine.ts's own gridDotTexture doc comment for why
+   * a static canvas bitmap is used instead of renderer.generateTexture(). */
+  private gridDotTexture(): Texture {
+    if (!this.gridTexture) {
+      const TILE_PX = 32;
+      const canvas = document.createElement("canvas");
+      canvas.width = TILE_PX;
+      canvas.height = TILE_PX;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = `#${KICAD_THEME.grid.toString(16).padStart(6, "0")}`;
+      ctx.beginPath();
+      ctx.arc(TILE_PX / 2, TILE_PX / 2, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      this.gridTexture = Texture.from(canvas);
+      this.gridTexture.source.addressMode = "repeat";
+    }
+    return this.gridTexture;
+  }
+
+  /** Recomputes the grid's tile scale/offset from the current camera --
+   * called after every pan/zoom, mirroring ../engine.ts's own updateGrid.
+   * Base spacing is KiCad's real default schematic grid, 1.27mm/50mil (see
+   * bake.ts's own label-font-size comment for the same cited value). */
+  private updateGrid(): void {
+    if (!this.gridSprite) return;
+    const screen = this.app.screen;
+    this.gridSprite.width = screen.width;
+    this.gridSprite.height = screen.height;
+    if (this.world.scale.x <= 0) return;
+
+    const TILE_PX = 32;
+    const spacingMm = pickGridSpacingMm(this.world.scale.x, 1.27);
+    const spacingPx = spacingMm * this.world.scale.x;
+    this.gridSprite.tileScale.set(spacingPx / TILE_PX);
+    this.gridSprite.tilePosition.set(
+      positiveMod(this.world.position.x, spacingPx),
+      positiveMod(this.world.position.y, spacingPx),
+    );
   }
 
   private onPointerUp(): void {
@@ -498,6 +588,7 @@ export class SchematicViewerEngine {
       this.world.position.x + (screenPoint.x - screenAfter.x),
       this.world.position.y + (screenPoint.y - screenAfter.y),
     );
+    this.updateGrid();
   }
 
   private onKeyDown(ev: KeyboardEvent): void {

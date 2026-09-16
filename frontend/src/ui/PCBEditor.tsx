@@ -95,7 +95,7 @@ export function PCBEditor({
     if (!container) return undefined;
 
     const canvas = document.createElement("canvas");
-    canvas.className = "h-full w-full";
+    canvas.className = "h-full w-full cursor-crosshair";
     container.appendChild(canvas);
 
     const e = new PCBViewerEngine(canvas);

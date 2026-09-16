@@ -7,6 +7,9 @@
 // verification, login/logout session tokens, password reset --
 // docs/plan/phase_02.md) -- this module now speaks that
 // protocol instead.
+import type { Violation, ViolationItem } from "../shared/violations";
+export type { Violation, ViolationItem } from "../shared/violations";
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 
 // --- Session token storage -------------------------------------------
@@ -912,19 +915,8 @@ export async function searchSymbols(query: string): Promise<SymbolSearchResult[]
 
 // --- DRC (backend/cmd/server/drc.go) ----------------------------------
 
-export interface DrcViolationItem {
-  description: string;
-  uuid: string;
-  on_canvas: boolean;
-  pos: { x: number; y: number };
-}
-
-export interface DrcViolation {
-  description: string;
-  severity: string;
-  type: string;
-  items: DrcViolationItem[];
-}
+export type DrcViolationItem = ViolationItem;
+export type DrcViolation = Violation;
 
 export interface DrcResponse {
   build_used: string;
@@ -982,19 +974,8 @@ export async function runNetlist(projectId: string): Promise<NetlistResponse> {
   return (await resp.json()) as NetlistResponse;
 }
 
-export interface ErcViolationItem {
-  description: string;
-  uuid: string;
-  on_canvas: boolean;
-  pos: { x: number; y: number };
-}
-
-export interface ErcViolation {
-  description: string;
-  severity: string;
-  type: string;
-  items: ErcViolationItem[];
-}
+export type ErcViolationItem = ViolationItem;
+export type ErcViolation = Violation;
 
 export interface ErcSheet {
   path: string;

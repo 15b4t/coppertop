@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { Button } from "./kit";
 import { showToast } from "./toast";
+import { SchStatusBar } from "./SchStatusBar";
 
 export interface SchematicViewerProps {
   /** The PCB project this schematic belongs to -- a schematic is a second,
@@ -112,7 +113,7 @@ export function SchematicViewer({
         setHasSchematic(resp.has_schematic);
         if (resp.has_schematic && container) {
           const canvas = document.createElement("canvas");
-          canvas.className = "h-full w-full";
+          canvas.className = "h-full w-full cursor-crosshair";
           container.appendChild(canvas);
           canvasEl = canvas;
           const e = new SchematicViewerEngine(canvas);
@@ -287,6 +288,7 @@ export function SchematicViewer({
           )}
 
           {hasSchematic === null && !loadError && <p className="p-4 text-sm text-app-dim">Loading...</p>}
+          {engine && hasSchematic && <SchStatusBar engine={engine} />}
         </main>
         {hasSchematic && <SchematicRightSidebar engine={engine} />}
       </div>

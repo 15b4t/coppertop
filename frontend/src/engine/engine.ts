@@ -40,6 +40,8 @@ import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
 import { KICAD_THEME } from "./theme";
+import { runPcbLiveChecks } from "./pcbLiveChecks";
+import type { Violation } from "../shared/violations";
 import type {
   Action,
   BoardLoadMeta,
@@ -205,6 +207,15 @@ export interface EngineEvents {
    * docVersionChanged alone would leave the panel showing a stale count
    * right after switching modes or nets. */
   ratsnestChanged: number;
+  /** Fired at the end of every rebake() with the current live (client-side)
+   * DRC findings (pcbLiveChecks.ts) -- advisory only, never gates anything;
+   * the real kicad-cli-backed DRC panel stays authoritative. */
+  liveViolationsChanged: Violation[];
+  /** Cursor world position in mm, throttled to <=10Hz like every other
+   * event here -- per-frame position never crosses this boundary, only a
+   * coarse "where roughly is the cursor now" sample for a status-bar
+   * readout. `null` when the pointer leaves the canvas. */
+  cursorMoved: { xMm: number; yMm: number } | null;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -346,6 +357,10 @@ export class PCBViewerEngine {
   private gridSprite: TilingSprite | null = null;
   private gridTexture: Texture | null = null;
   private gridVisible = true;
+  /** Last time cursorMoved was emitted (performance.now(), ms) -- caps the
+   * event to <=10Hz per the event-bus contract above; pointermove fires far
+   * faster than that. */
+  private lastCursorEmit = 0;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
   /** The dragged footprint's real pad/silk geometry, re-baked once at
@@ -556,6 +571,7 @@ export class PCBViewerEngine {
         this.app.stage.on("pointermove", (ev: FederatedPointerEvent) => this.onPointerMove(ev));
         this.app.stage.on("pointerup", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
         this.app.stage.on("pointerupoutside", (ev: FederatedPointerEvent) => this.onPointerUp(ev));
+        this.app.stage.on("pointerleave", () => this.events.emit("cursorMoved", null));
         // Native DOM listener, not a Pixi FederatedWheelEvent: simpler and
         // the only way to reliably preventDefault() page scroll.
         canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
@@ -976,6 +992,9 @@ export class PCBViewerEngine {
       this.sessionGraphics,
       this.sessionTexts,
     );
+
+    this.events.emit("liveViolationsChanged", runPcbLiveChecks(this.meta.footprints, this.decodedPads));
+
     // Only the first bake of a given board gets auto-fit; a mutation's
     // rebake (moveSelected, PATCH, NACK rollback) must never reset the
     // user's own pan/zoom. fitToView() itself sets cameraInitialized once
@@ -1480,7 +1499,16 @@ export class PCBViewerEngine {
         this.pan.startPos.y + (ev.global.y - this.pan.startScreen.y),
       );
       this.updateGrid();
+      return;
     }
+    this.emitCursorMoved(this.world.toLocal(ev.global));
+  }
+
+  private emitCursorMoved(world: Point | null): void {
+    const now = performance.now();
+    if (now - this.lastCursorEmit < 100) return;
+    this.lastCursorEmit = now;
+    this.events.emit("cursorMoved", world ? { xMm: world.x, yMm: world.y } : null);
   }
 
   /** Zooms toward/away from the cursor, clamped to a sane scale range.

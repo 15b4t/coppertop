@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SchematicViewerEngine } from "../../engine/schematic/engine";
-import { runERC, runNetlist, type ErcResponse, type ErcViolation, type NetlistResponse } from "../api";
-import { Button } from "../kit";
+import { runERC, runNetlist, type ErcResponse, type NetlistResponse } from "../api";
+import { Button, ViolationList } from "../kit";
+import type { Violation } from "../../shared/violations";
 
 export interface SchNetlistErcPanelProps {
   engine: SchematicViewerEngine | null;
@@ -24,6 +25,14 @@ export function SchNetlistErcPanel({ engine, projectId }: SchNetlistErcPanelProp
   const [erc, setErc] = useState<ErcResponse | null>(null);
   const [running, setRunning] = useState<"netlist" | "erc" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [liveViolations, setLiveViolations] = useState<Violation[]>([]);
+
+  useEffect(() => {
+    if (!engine) return;
+    return engine.events.on("liveViolationsChanged", setLiveViolations);
+  }, [engine]);
+
+  const jump = (pos: { x: number; y: number }) => engine?.centerOn(pos.x, pos.y);
 
   async function runNetlistClick() {
     setRunning("netlist");
@@ -57,6 +66,15 @@ export function SchNetlistErcPanel({ engine, projectId }: SchNetlistErcPanelProp
         Netlist / ERC
       </div>
       <div className="flex flex-col gap-2">
+        {liveViolations.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-[10px] tracking-[.11em] text-app-faint uppercase">
+              Live findings (this browser, advisory)
+            </p>
+            <ViolationList items={liveViolations} onJump={jump} />
+          </div>
+        )}
+
         <div className="flex gap-1.5">
           <Button size="sm" disabled={running !== null} onClick={() => void runNetlistClick()} className="flex-1">
             {running === "netlist" ? "Generating…" : "Generate Netlist"}
@@ -81,7 +99,7 @@ export function SchNetlistErcPanel({ engine, projectId }: SchNetlistErcPanelProp
               (KiCad {erc.kicad_version})
             </p>
             {erc.sheets.map((sheet) => (
-              <ErcViolationList key={sheet.uuid_path} items={sheet.violations} engine={engine} />
+              <ViolationList key={sheet.uuid_path} items={sheet.violations} onJump={jump} />
             ))}
           </>
         )}
@@ -91,40 +109,6 @@ export function SchNetlistErcPanel({ engine, projectId }: SchNetlistErcPanelProp
           saved revision).
         </p>
       </div>
-    </div>
-  );
-}
-
-function ErcViolationList({ items, engine }: { items: ErcViolation[]; engine: SchematicViewerEngine | null }) {
-  if (items.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-1.5">
-      {items.map((v, vi) => (
-        <div key={`${v.type}-${vi}`} className="border border-app-line-soft p-1.5">
-          <div className="flex items-center justify-between gap-2 text-[12.5px] text-app-text">
-            <span className="truncate">{v.description}</span>
-            <span
-              className={`shrink-0 font-mono text-[9.5px] tracking-wide uppercase ${
-                v.severity === "error" ? "text-err" : "text-warn"
-              }`}
-            >
-              {v.severity}
-            </span>
-          </div>
-          {v.items.map((item, ii) => (
-            <button
-              key={`${item.uuid}-${ii}`}
-              type="button"
-              disabled={!item.on_canvas}
-              onClick={() => engine?.centerOn(item.pos.x, item.pos.y)}
-              title={item.on_canvas ? "Click to jump to this location" : "Not resolvable to a live object on canvas"}
-              className="mt-0.5 block w-full cursor-pointer truncate pl-2 text-left font-mono text-[10.5px] text-app-dim hover:text-app-text disabled:cursor-default disabled:text-app-faint disabled:hover:text-app-faint"
-            >
-              {item.description}
-            </button>
-          ))}
-        </div>
-      ))}
     </div>
   );
 }
