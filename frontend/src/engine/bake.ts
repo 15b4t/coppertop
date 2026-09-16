@@ -543,6 +543,21 @@ function padColorFor(layerMask: number): number {
   }
 }
 
+/** Darkens a pad's own fill color for its edge stroke (below) -- not a new
+ * KiCad color, just a shade of the real one theme.ts already cites. Exists
+ * because `viaCopper` (THT pad copper) and `silkFront` are both yellow at
+ * full alpha and read as "the same yellow" at a glance, especially on THT
+ * pads; a filled disc with a darker rim vs. silk's plain open stroke is a
+ * real, common PCB-render convention for telling "solid copper" from
+ * "printed ink" apart, without touching the cited hue values themselves. */
+function padEdgeColor(padColor: number): number {
+  const r = (padColor >> 16) & 0xff;
+  const g = (padColor >> 8) & 0xff;
+  const b = padColor & 0xff;
+  const shade = 0.55;
+  return ((r * shade) << 16) | ((g * shade) << 8) | (b * shade);
+}
+
 /**
  * Bakes every footprint's pads and silk lines into one Graphics, in world
  * coordinates, transformed through transform.ts (mirror-if-flipped,
@@ -569,20 +584,25 @@ export function bakeFootprintGeometry(
       const pad = pads[i];
       const padColor = padColorFor(pad.layerMask);
       const alpha = netAlpha(pad.netId, highlightedNetId);
+      const edgeWidth = Math.max(pad.sizeW * 0.04, 0.02);
       const center = { x: pad.localX, y: pad.localY };
       if (pad.shape === 2) {
         const worldCenter = localToWorld(fp, center);
         // A mirror doesn't change a circle's radius; approximate world
         // radius from the local size, ignoring any (currently absent)
         // non-uniform world scale.
-        g.circle(worldCenter.x, worldCenter.y, pad.sizeW / 2).fill({ color: padColor, alpha });
+        g.circle(worldCenter.x, worldCenter.y, pad.sizeW / 2)
+          .fill({ color: padColor, alpha })
+          .stroke({ width: edgeWidth, color: padEdgeColor(padColor), alpha });
         continue;
       }
       const worldPoints = padLocalOutline(pad).map((corner) => {
         const rotated = rotateLocal(corner, pad.localAngle);
         return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
       });
-      g.poly(worldPoints).fill({ color: padColor, alpha });
+      g.poly(worldPoints)
+        .fill({ color: padColor, alpha })
+        .stroke({ width: edgeWidth, color: padEdgeColor(padColor), alpha });
     }
 
     const [silkStart, silkEnd] = fp.silk_range;
