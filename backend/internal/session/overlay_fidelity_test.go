@@ -294,6 +294,22 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 		}
 		tested++
 		t.Run(e.Name(), func(t *testing.T) {
+			// The corpus has grown to ~300MB total (several boards now
+			// 50-85MB, e.g. jetson-agx-thor-baseboard.kicad_pcb,
+			// vme-wren.kicad_pcb) since this test's 500-iterations-per-board
+			// budget was set. assertOverlayFidelity's cost is dominated by
+			// two full-tree serializations per iteration, so total work is
+			// O(iterations * corpus size) regardless of overlay bookkeeping.
+			// Each board's subtest is fully independent (its own
+			// Session/rng/doc), so running them in parallel is sound -- but
+			// measured alone it's NOT enough: several 50-85MB documents live
+			// (and repeatedly re-serialized into fresh multi-ten-MB strings)
+			// at once erodes most of the parallel speedup to GC/memory-
+			// bandwidth pressure (measured: still running past 540s of a 9-
+			// minute budget with t.Parallel() alone, on this sandbox's 12
+			// cores). Combined with iterationsFor's per-board scaling below,
+			// both together bring the real total under a couple of minutes.
+			t.Parallel()
 			src, err := os.ReadFile(filepath.Join(boardsDir, e.Name()))
 			if err != nil {
 				t.Fatal(err)
@@ -306,7 +322,7 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 			rng := rand.New(rand.NewSource(1))
 			nextID := deterministicIDGen()
 
-			for i := 0; i < 500; i++ {
+			for i := 0; i < iterationsFor(len(src)); i++ {
 				applyRandomMutation(t, s, rng, nextID)
 				assertOverlayFidelity(t, s, fmt.Sprintf("iteration %d", i))
 			}
@@ -315,6 +331,32 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 	if tested == 0 {
 		t.Skip("no *.kicad_pcb files in the benchmark corpus yet")
 	}
+}
+
+// iterationsFor scales this test's per-board mutation count inversely with
+// source size, floored at 40: the property under test (overlay bookkeeping
+// stays byte-exact after N random mutations) is about mutation-handling
+// *logic*, not board size, so a 5MB board already exercises the same
+// choice/target space 500 iterations does -- a much bigger board doesn't
+// need proportionally more draws to get equivalent real coverage, only
+// proportionally more CPU per draw (a full double-serialize, see
+// assertOverlayFidelity). Scaling iterations by 1/size keeps each board's
+// own cost roughly constant instead of growing with the corpus's largest
+// files. Reference size and floor picked from real measurement against this
+// corpus (see this test's own t.Run doc comment): unscaled, the three
+// largest boards alone cost several minutes each.
+func iterationsFor(srcBytes int) int {
+	const refSize = 5 * 1024 * 1024
+	const maxIterations = 500
+	const minIterations = 40
+	if srcBytes <= refSize {
+		return maxIterations
+	}
+	n := maxIterations * refSize / srcBytes
+	if n < minIterations {
+		return minIterations
+	}
+	return n
 }
 
 // deterministicIDGen returns a generator of unique, but fully deterministic
