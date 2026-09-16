@@ -17,6 +17,7 @@ import {
   bakeVias,
   bakeViaHighlight,
   computeFootprintBBox,
+  footprintRelevantLayers,
   graphicBBox,
   mirrorFootprintGeometry,
   parseArcs,
@@ -40,8 +41,8 @@ import {
 import { pickGridSpacingMm, positiveMod } from "./grid";
 import { bakeRatsnest, computeRatsnest, type RatsnestMode } from "./ratsnest";
 import { bakeZoneFillsChunked } from "./zones";
-import { SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
-import { copperBucketForMask, REAL_LAYER_ROWS, type RealLayerId } from "./realLayers";
+import { filterVisibleEntries, SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
+import { classifyLayerName, copperBucketForMask, copperGroupsForMask, REAL_LAYER_ROWS, type RealLayerId } from "./realLayers";
 import { DragSession, snap, type Point } from "./lift";
 import { findSnapCandidate } from "./routingSnap";
 import { findClearanceViolations, ClearanceIndex, type ClearanceHit } from "./clearanceCheck";
@@ -1304,18 +1305,7 @@ export class PCBViewerEngine {
     // Topmost: the selection highlight should read clearly over everything.
     this.rebakeSelectionHighlight();
     this.applyRealLayerVisibility();
-
-    const hitGridResult = buildHitGrid(
-      this.meta.footprints,
-      this.decodedPads,
-      this.decodedSilk,
-      this.sessionSegments,
-      this.sessionVias,
-      this.sessionGraphics,
-      this.sessionTexts,
-    );
-    this.hitGrid = hitGridResult.grid;
-    this.hitGridEntries = hitGridResult.entries;
+    this.rebuildHitGrid();
 
     this.events.emit("liveViolationsChanged", runPcbLiveChecks(this.meta.footprints, this.decodedPads));
 
@@ -1386,19 +1376,66 @@ export class PCBViewerEngine {
   /** Sidebar layers-panel entry point: toggles one real KiCad layer
    * (realLayers.ts's RealLayerId) on or off. Applied immediately, without a
    * full rebake -- just a `.visible` flip on the already-baked Graphics/
-   * Containers. Hiding a layer also makes its objects unselectable (locked
-   * product decision) -- see hittest.ts's real-layer gating. */
+   * Containers, plus a hit-grid-only rebuild (rebuildHitGrid) so
+   * selectability updates in lockstep with what's actually drawn. Hiding a
+   * layer also makes its objects unselectable (locked product decision) --
+   * see hittest.ts's real-layer gating. */
   setRealLayerVisible(id: RealLayerId, visible: boolean): void {
     this.realLayerVisibility[id] = visible;
     this.applyRealLayerVisibility();
+    this.rebuildHitGrid();
   }
 
   /** Anchor Markers' own always-independent toggle -- confirmed engine-only
    * debug aid, not a real KiCad layer, so it's deliberately not part of
-   * realLayerVisibility/RealLayerId. */
+   * realLayerVisibility/RealLayerId, and (unlike setRealLayerVisible) never
+   * gates selection -- a marker is a debug aid over an already-selectable
+   * footprint, not a layer real-layer visibility governs. */
   setMarkersVisible(visible: boolean): void {
     this.markersVisible = visible;
     this.applyRealLayerVisibility();
+  }
+
+  /** Every RealLayerId currently toggled off -- rebuildHitGrid's own input,
+   * and the only thing setRealLayerVisible needs to recompute (a plain
+   * Record->Set projection of realLayerVisibility, not stored as a set
+   * directly since the panel/engine API is naturally keyed by RealLayerId
+   * for individual toggles). */
+  private hiddenRealLayers(): Set<RealLayerId> {
+    const hidden = new Set<RealLayerId>();
+    for (const row of REAL_LAYER_ROWS) {
+      if (!this.realLayerVisibility[row.id]) hidden.add(row.id);
+    }
+    return hidden;
+  }
+
+  /**
+   * Rebuilds just the hit-test grid from the currently-decoded board state
+   * and realLayerVisibility, without a full rebake() -- called from
+   * rebake() itself (unchanged cadence) AND from setRealLayerVisible
+   * (replacing what would otherwise need a full rebake just to update
+   * selectability). buildHitGrid is a cheap linear walk with no
+   * triangulation/draw calls -- the same cost class already paid on every
+   * single drag/rotate/flip's post-mutation hit-grid rebuild via rebake(),
+   * not a new per-frame cost (visibility toggles are a one-off user action,
+   * not a per-frame gesture, matching this project's own performance
+   * philosophy).
+   */
+  private rebuildHitGrid(): void {
+    if (!this.meta) return;
+    const hitGridResult = buildHitGrid(
+      this.meta.footprints,
+      this.decodedPads,
+      this.decodedSilk,
+      this.decodedCourtyard,
+      this.sessionSegments,
+      this.sessionVias,
+      this.sessionGraphics,
+      this.sessionTexts,
+      this.hiddenRealLayers(),
+    );
+    this.hitGrid = hitGridResult.grid;
+    this.hitGridEntries = hitGridResult.entries;
   }
 
   private applyRealLayerVisibility(): void {
@@ -3123,36 +3160,65 @@ function kindForCreateAction(action: string): SelectedKind | null {
   }
 }
 
+/**
+ * Builds every hit-test entry (footprints, then session-created segments/
+ * vias/graphics/text), tags each with its own real layer(s)
+ * (HitTestEntry.layers -- realLayers.ts), and drops any entry real-layer
+ * visibility currently hides (hittest.ts's filterVisibleEntries) BEFORE
+ * constructing the SpatialGrid -- the simpler equivalent of threading a
+ * hiddenLayers set into SpatialGrid.hitTest itself: this way SpatialGrid
+ * needs zero changes, and resolveMarquee (which already reads from this
+ * same returned `entries` array) gets the gating for free with no separate
+ * change of its own.
+ *
+ * A footprint's own `layers` (footprintRelevantLayers) unions its pads'
+ * copper side(s), its own silk side(s), and its own courtyard side(s) --
+ * the locked "footprints stay one whole-bbox-clickable unit" design: it
+ * becomes fully unselectable only once NONE of those are visible, not the
+ * moment any single one is hidden. Segments/vias get copperGroupsForMask's
+ * one-or-two-element group (OQ-5's "either F.Cu or B.Cu" rule for
+ * inner/through-hole objects). Session-created graphics are always
+ * Edge.Cuts (CREATE_GRAPHIC's own scope, see beginGraphicDraw). Text uses
+ * classifyLayerName directly -- session-created text (the only kind with a
+ * hit-test entry at all; pre-existing board_texts have never had one) is
+ * always created with an explicit F.SilkS/B.SilkS layer (TextPlaceSettings),
+ * so there's no footprint-flip fallback to apply here the way
+ * computeTextPlacement needs for ref/value text.
+ */
 function buildHitGrid(
   footprints: FootprintMeta[],
   pads: Pad[],
   silk: SilkSegment[],
+  courtyard: CourtyardSegment[],
   segments: Map<string, Segment>,
   vias: Map<string, Via>,
   graphics: Map<string, GraphicsSegment>,
   texts: Map<string, TextItem>,
+  hiddenLayers: ReadonlySet<RealLayerId>,
 ): { grid: SpatialGrid; entries: HitTestEntry[] } {
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
     bbox: computeFootprintBBox(fp, pads, silk),
     layerOrder: fp.flipped ? 0 : i,
+    layers: footprintRelevantLayers(fp, pads, silk, courtyard),
   }));
   let i = 0;
   for (const [uuid, seg] of segments) {
-    entries.push({ uuid, bbox: segmentBBox(seg), layerOrder: 100_000 + i++ });
+    entries.push({ uuid, bbox: segmentBBox(seg), layerOrder: 100_000 + i++, layers: copperGroupsForMask(seg.layerMask) });
   }
   i = 0;
   for (const [uuid, via] of vias) {
-    entries.push({ uuid, bbox: viaBBox(via), layerOrder: 200_000 + i++ });
+    entries.push({ uuid, bbox: viaBBox(via), layerOrder: 200_000 + i++, layers: copperGroupsForMask(via.layerMask) });
   }
   i = 0;
   for (const [uuid, g] of graphics) {
-    entries.push({ uuid, bbox: graphicBBox(g), layerOrder: 300_000 + i++ });
+    entries.push({ uuid, bbox: graphicBBox(g), layerOrder: 300_000 + i++, layers: ["Edge.Cuts"] });
   }
   i = 0;
   for (const [uuid, t] of texts) {
-    entries.push({ uuid, bbox: textBBox(t), layerOrder: 400_000 + i++ });
+    entries.push({ uuid, bbox: textBBox(t), layerOrder: 400_000 + i++, layers: [classifyLayerName(t.layer)] });
   }
-  return { grid: new SpatialGrid(entries), entries };
+  const visible = filterVisibleEntries(entries, hiddenLayers);
+  return { grid: new SpatialGrid(visible), entries: visible };
 }
 

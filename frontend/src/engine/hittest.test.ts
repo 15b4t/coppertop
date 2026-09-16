@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { intersects, SpatialGrid, type HitTestEntry } from "./hittest";
+import { filterVisibleEntries, intersects, SpatialGrid, type HitTestEntry } from "./hittest";
+import type { RealLayerId } from "./realLayers";
 
-function entry(uuid: string, bbox: HitTestEntry["bbox"], layerOrder = 0): HitTestEntry {
-  return { uuid, bbox, layerOrder };
+function entry(uuid: string, bbox: HitTestEntry["bbox"], layerOrder = 0, layers: RealLayerId[] = []): HitTestEntry {
+  return { uuid, bbox, layerOrder, layers };
 }
 
 describe("SpatialGrid", () => {
@@ -65,5 +66,46 @@ describe("intersects", () => {
 
   it("is false for disjoint boxes", () => {
     expect(intersects({ minX: 0, minY: 0, maxX: 2, maxY: 2 }, { minX: 10, minY: 10, maxX: 12, maxY: 12 })).toBe(false);
+  });
+});
+
+// filterVisibleEntries backs real-layer visibility's locked "hiding a
+// layer also makes its objects unselectable" decision (engine.ts's
+// rebuildHitGrid, called before constructing SpatialGrid).
+describe("filterVisibleEntries", () => {
+  const box = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+
+  it("drops a single-layer entry (segment/via/text) once its one layer is hidden", () => {
+    const e = entry("seg", box, 0, ["F.Cu"]);
+    expect(filterVisibleEntries([e], new Set())).toEqual([e]);
+    expect(filterVisibleEntries([e], new Set(["F.Cu"]))).toEqual([]);
+  });
+
+  it("keeps a footprint visible while ANY of its relevant layers is still visible", () => {
+    // A footprint with an F.Cu pad and visible courtyard on F.CrtYd --
+    // hiding F.Cu alone must not hide it (locked "whole-bbox-clickable
+    // unit" rule: fully unselectable only once EVERY relevant layer is
+    // hidden).
+    const fp = entry("fp", box, 0, ["F.Cu", "F.CrtYd"]);
+    expect(filterVisibleEntries([fp], new Set(["F.Cu"]))).toEqual([fp]);
+  });
+
+  it("drops a footprint once every one of its relevant layers is hidden", () => {
+    const fp = entry("fp", box, 0, ["F.Cu", "F.CrtYd"]);
+    expect(filterVisibleEntries([fp], new Set(["F.Cu", "F.CrtYd"]))).toEqual([]);
+  });
+
+  it("treats an inner/through-hole object as hidden only once BOTH F.Cu and B.Cu are hidden (OQ-5's 'either' rule)", () => {
+    const via = entry("via", box, 0, ["F.Cu", "B.Cu"]);
+    expect(filterVisibleEntries([via], new Set(["F.Cu"]))).toEqual([via]);
+    expect(filterVisibleEntries([via], new Set(["F.Cu", "B.Cu"]))).toEqual([]);
+  });
+
+  it("never hides an entry with no relevant layers at all, regardless of what's hidden", () => {
+    // The rare pad-less/silk-less/courtyard-less footprint fallback case
+    // (computeFootprintBBox) -- an empty `layers` array must not be treated
+    // as "every layer in an empty set is hidden" (vacuous truth).
+    const noLayers = entry("mounting-hole", box, 0, []);
+    expect(filterVisibleEntries([noLayers], new Set(["F.Cu", "B.Cu", "F.SilkS"]))).toEqual([noLayers]);
   });
 });

@@ -12,6 +12,7 @@
  * entirely once it's been moved (see bake.ts's computeFootprintBBox, which
  * engine.ts's buildHitGrid calls for exactly this reason).
  */
+import type { RealLayerId } from "./realLayers";
 
 export interface BBox {
   minX: number;
@@ -25,6 +26,52 @@ export interface HitTestEntry {
   bbox: BBox;
   /** Higher layers win hit-test ties ("top-most layer"). */
   layerOrder: number;
+  /**
+   * Every real KiCad layer (realLayers.ts) this entry's own geometry lives
+   * on -- real-layer visibility's locked "hiding a layer also makes its
+   * objects unselectable" decision. A segment/via/graphic/text always has
+   * exactly one (or, for an inner/through-hole copper object, two under
+   * OQ-5's "either" rule -- realLayers.ts's copperGroupsForMask); a
+   * footprint gets the union of its own pads'/silk's/courtyard's current
+   * sides (bake.ts's footprintRelevantLayers) -- the locked "footprints
+   * stay one whole-bbox-clickable unit" design: a footprint becomes fully
+   * unselectable only when NONE of its relevant layers are visible, not
+   * when just one of several is hidden.
+   *
+   * Optional (not just possibly empty) because this module is shared with
+   * the schematic engine (src/engine/schematic/engine.ts), whose own
+   * entries have no PCB real layer at all and never go through
+   * filterVisibleEntries below -- undefined there is simply never gated,
+   * the same as an explicit empty array. A PCB entry with an empty array
+   * (e.g. a footprint with no pads/silk/courtyard at all,
+   * computeFootprintBBox's own rare fallback case) means the same thing:
+   * "not gated by any real layer" -- see filterVisibleEntries's own doc
+   * comment for why this must never be treated as "every layer in an empty
+   * set is hidden."
+   */
+  layers?: RealLayerId[];
+}
+
+/**
+ * Drops every entry whose relevant layers (HitTestEntry.layers) are ALL
+ * currently hidden -- called once per rebuildHitGrid, BEFORE constructing
+ * SpatialGrid, rather than threading a hiddenLayers set into SpatialGrid
+ * itself: this keeps SpatialGrid's own API (and resolveMarquee, which reads
+ * the same filtered hitGridEntries array this produces) untouched, since
+ * both already just consume whatever entries list they're handed.
+ *
+ * An entry with an undefined or empty `layers` is NEVER hidden by this,
+ * regardless of hiddenLayers' contents -- `layers.every(...)` on an empty
+ * array is vacuously true, which would otherwise silently hide every "not
+ * gated by any real layer" entry (e.g. a pad-less/silk-less/courtyard-less
+ * footprint, or any schematic-engine entry) the moment ANY layer was
+ * toggled off. The explicit checks below are what avoid that.
+ */
+export function filterVisibleEntries(
+  entries: HitTestEntry[],
+  hiddenLayers: ReadonlySet<RealLayerId>,
+): HitTestEntry[] {
+  return entries.filter((e) => !e.layers || e.layers.length === 0 || e.layers.some((l) => !hiddenLayers.has(l)));
 }
 
 function bboxArea(b: BBox): number {
