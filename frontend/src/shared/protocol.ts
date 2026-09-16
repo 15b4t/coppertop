@@ -25,7 +25,12 @@ export type Action =
   | "CREATE_GRAPHIC"
   | "CREATE_TEXT"
   | "DELETE_OBJECT"
-  | "EDIT_OBJECT";
+  | "EDIT_OBJECT"
+  // SET_LOCKED toggles a footprint's own (locked ...) attribute -- the one
+  // mutation allowed regardless of the footprint's current lock state
+  // (unlike EDIT_OBJECT/DELETE_OBJECT, which both refuse an already locked
+  // footprint).
+  | "SET_LOCKED";
 
 export interface MoveComponentParams {
   x: number;
@@ -137,6 +142,12 @@ export interface EditObjectParams {
   clearance?: number;
 }
 
+// SetLockedParams is Envelope.parameters for SET_LOCKED. Mirrors
+// backend/internal/ws/envelope.go's SetLockedParams.
+export interface SetLockedParams {
+  locked: boolean;
+}
+
 export type EnvelopeParams =
   | MoveComponentParams
   | RotateComponentParams
@@ -147,6 +158,7 @@ export type EnvelopeParams =
   | CreateGraphicParams
   | CreateTextParams
   | EditObjectParams
+  | SetLockedParams
   | Record<string, never>;
 
 export interface Envelope {

@@ -40,6 +40,7 @@ import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
 import { findSnapCandidate } from "./routingSnap";
+import { computeAlignedPositions, type AlignItem, type AlignMode } from "./align";
 import { KICAD_THEME } from "./theme";
 import { runPcbLiveChecks } from "./pcbLiveChecks";
 import type { Violation } from "../shared/violations";
@@ -54,6 +55,7 @@ import type {
   EditObjectParams,
   FootprintMeta,
   NackReason,
+  SetLockedParams,
   TextItem,
   Zone,
 } from "../shared/protocol";
@@ -1003,6 +1005,12 @@ export class PCBViewerEngine {
           if (p.height !== undefined) text.height = p.height;
           if (p.thickness !== undefined) text.thickness = p.thickness;
         }
+        break;
+      }
+      case "SET_LOCKED": {
+        const p = parameters as SetLockedParams;
+        const fp = this.meta?.footprints.find((f) => f.uuid === targetUuid);
+        if (fp) fp.locked = p.locked;
         break;
       }
     }
@@ -2137,18 +2145,73 @@ export class PCBViewerEngine {
     let optimisticDocVersion = this.docVersion;
     for (const targetUuid of targetUuids) {
       const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
-      if (!fp || fp.locked || this.isPendingFor(targetUuid)) continue;
-      const prevPos = [...fp.pos] as [number, number, number];
+      if (!fp) continue;
       const { x, y } = this.dragSession.computePosition(
         { x: fp.pos[0], y: fp.pos[1] },
         { x: dx, y: dy },
         snapEnabled,
       );
-      fp.pos = [x, y, fp.pos[2]];
-      const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, optimisticDocVersion);
-      optimisticDocVersion++;
-      this.pendingRollbacks.set(seq, { uuid: targetUuid, pos: prevPos, layer: fp.layer, flipped: fp.flipped });
-      movedAny = true;
+      if (this.sendMoveTo(targetUuid, x, y, optimisticDocVersion)) {
+        optimisticDocVersion++;
+        movedAny = true;
+      }
+    }
+    if (movedAny) this.rebake();
+  }
+
+  /** Sends one MOVE_COMPONENT for targetUuid to the given ABSOLUTE (x, y),
+   * applying it optimistically first -- the per-object body both
+   * moveSelectedMany (a shared delta applied to every lifted footprint)
+   * and alignSelected (align.ts's own, different computed target per
+   * footprint) send through, so the "skip if locked/already pending,
+   * apply, send, track rollback" logic exists exactly once. Returns
+   * whether it actually sent (false if the footprint is missing, locked,
+   * or already has a move/rotate/flip in flight) -- callers use this to
+   * decide whether to advance their own optimisticDocVersion counter (see
+   * moveSelectedMany's own doc comment for why that counter exists at
+   * all) and whether anything needs a rebake(). */
+  private sendMoveTo(targetUuid: string, x: number, y: number, optimisticDocVersion: number): boolean {
+    if (!this.meta || !this.protocol) return false;
+    const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
+    if (!fp || fp.locked || this.isPendingFor(targetUuid)) return false;
+    const prevPos = [...fp.pos] as [number, number, number];
+    fp.pos = [x, y, fp.pos[2]];
+    const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, optimisticDocVersion);
+    this.pendingRollbacks.set(seq, { uuid: targetUuid, pos: prevPos, layer: fp.layer, flipped: fp.flipped });
+    return true;
+  }
+
+  /** Align/distribute tool entry point (align.ts): computes each selected
+   * footprint's new absolute position for `mode` and sends one
+   * MOVE_COMPONENT per one that actually moves, via the same sendMoveTo
+   * body moveSelectedMany uses (same optimistic-apply/rollback/
+   * doc_version-tracking discipline -- see moveSelectedMany's own doc
+   * comment). Operates on the footprint subset of the current
+   * multi-selection (selectedUuids is already footprint-only, see its own
+   * doc comment); a locked member is excluded by sendMoveTo the same way
+   * a drag excludes one. No-ops below the minimum item count each mode
+   * needs (computeAlignedPositions' own doc comment). */
+  alignSelected(mode: AlignMode): void {
+    if (!this.meta || !this.protocol || !this.writeAccess) return;
+    const candidates = [...this.selectedUuids.keys()]
+      .map((uuid) => this.meta!.footprints.find((f) => f.uuid === uuid))
+      .filter((fp): fp is FootprintMeta => !!fp && !fp.locked);
+    if (candidates.length < 2) return;
+    const items: AlignItem[] = candidates.map((fp) => ({
+      uuid: fp.uuid,
+      x: fp.pos[0],
+      y: fp.pos[1],
+      bbox: computeFootprintBBox(fp, this.decodedPads, this.decodedSilk),
+    }));
+    const results = computeAlignedPositions(items, mode);
+    if (results.length === 0) return;
+    let optimisticDocVersion = this.docVersion;
+    let movedAny = false;
+    for (const r of results) {
+      if (this.sendMoveTo(r.uuid, r.x, r.y, optimisticDocVersion)) {
+        optimisticDocVersion++;
+        movedAny = true;
+      }
     }
     if (movedAny) this.rebake();
   }
@@ -2375,6 +2438,33 @@ export class PCBViewerEngine {
       return;
     }
     this.protocol.send("EDIT_OBJECT", this.selectedUuid, params, this.docVersion);
+  }
+
+  /** InspectorPanel / batch-lock entry point: sends SET_LOCKED for a single
+   * footprint uuid. Non-optimistic (same reasoning as editSelectedObject):
+   * locking isn't a drag-shaped gesture needing instant visual feedback, so
+   * there's no real cost to waiting for the real ACK/PATCH (applyPatchToLocalMeta's
+   * own "SET_LOCKED" case) before the checkbox/marker actually flips,
+   * unlike moveSelectedMany's optimistic-apply-then-rollback shape. */
+  setLocked(uuid: string, locked: boolean): void {
+    if (!this.protocol || !this.writeAccess) return;
+    this.protocol.send("SET_LOCKED", uuid, { locked } satisfies SetLockedParams, this.docVersion);
+  }
+
+  /** Batch-lock entry point: sends one SET_LOCKED per uuid in the current
+   * multi-selection (or the single selectedUuid if nothing is
+   * multi-selected), same doc_version-tracking discipline as
+   * moveSelectedMany/deleteSelected (see moveSelectedMany's own doc
+   * comment for why a synchronous burst can't all share today's
+   * this.docVersion). */
+  setLockedForSelection(locked: boolean): void {
+    if (!this.protocol || !this.writeAccess) return;
+    const uuids = this.selectedUuids.size > 0 ? [...this.selectedUuids.keys()] : this.selectedUuid ? [this.selectedUuid] : [];
+    let optimisticDocVersion = this.docVersion;
+    for (const uuid of uuids) {
+      this.protocol.send("SET_LOCKED", uuid, { locked } satisfies SetLockedParams, optimisticDocVersion);
+      optimisticDocVersion++;
+    }
   }
 
   /** Delete tool / Delete-key entry point: sends one DELETE_OBJECT per

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { AlignMode } from "../../engine/align";
 import type { PCBViewerEngine } from "../../engine/engine";
 import type { FootprintMeta } from "../../shared/protocol";
 import { Button } from "../kit";
@@ -6,6 +7,20 @@ import { Button } from "../kit";
 export interface InspectorPanelProps {
   engine: PCBViewerEngine | null;
 }
+
+// (mode, label, minimum selection count that makes it meaningful --
+// align.ts's own computeAlignedPositions doc comment: edge/center modes
+// need >=2, distribute modes need >=3).
+const ALIGN_BUTTONS: { mode: AlignMode; label: string; min: number }[] = [
+  { mode: "left", label: "Left", min: 2 },
+  { mode: "right", label: "Right", min: 2 },
+  { mode: "top", label: "Top", min: 2 },
+  { mode: "bottom", label: "Bottom", min: 2 },
+  { mode: "centerX", label: "Center X", min: 2 },
+  { mode: "centerY", label: "Center Y", min: 2 },
+  { mode: "distributeX", label: "Distribute X", min: 3 },
+  { mode: "distributeY", label: "Distribute Y", min: 3 },
+];
 
 type Selected = NonNullable<ReturnType<PCBViewerEngine["getSelectedObject"]>>;
 
@@ -72,7 +87,27 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
             {selectionCount} objects selected
           </span>
         </div>
-        <Button variant="danger" size="sm" disabled={!writeAccess} onClick={() => engine?.deleteSelected()}>
+        <div className="mb-3 grid grid-cols-2 gap-1.5">
+          {ALIGN_BUTTONS.map((b) => (
+            <Button
+              key={b.mode}
+              size="sm"
+              disabled={!writeAccess || selectionCount < b.min}
+              onClick={() => engine?.alignSelected(b.mode)}
+            >
+              {b.label}
+            </Button>
+          ))}
+        </div>
+        <div className="flex gap-1.5">
+          <Button size="sm" disabled={!writeAccess} onClick={() => engine?.setLockedForSelection(true)}>
+            Lock all
+          </Button>
+          <Button size="sm" disabled={!writeAccess} onClick={() => engine?.setLockedForSelection(false)}>
+            Unlock all
+          </Button>
+        </div>
+        <Button variant="danger" size="sm" disabled={!writeAccess} onClick={() => engine?.deleteSelected()} className="mt-1.5">
           Delete all (Del)
         </Button>
       </div>
@@ -99,7 +134,13 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
       </div>
       <div className="p-2.5">
         <div className="flex flex-col gap-1">
-          {selected.kind === "footprint" && <FootprintFields fp={selected.footprint} />}
+          {selected.kind === "footprint" && (
+            <FootprintFields
+              fp={selected.footprint}
+              writeAccess={writeAccess}
+              onToggleLocked={(locked) => engine?.setLocked(selected.uuid, locked)}
+            />
+          )}
           {selected.kind === "segment" && (
             <SegmentFields
               key={selected.uuid}
@@ -160,7 +201,15 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function FootprintFields({ fp }: { fp: FootprintMeta }) {
+function FootprintFields({
+  fp,
+  writeAccess,
+  onToggleLocked,
+}: {
+  fp: FootprintMeta;
+  writeAccess: boolean;
+  onToggleLocked: (locked: boolean) => void;
+}) {
   return (
     <>
       <Row label="Ref" value={fp.ref} />
@@ -169,6 +218,15 @@ function FootprintFields({ fp }: { fp: FootprintMeta }) {
       <Row label="Side" value={fp.flipped ? "Back" : "Front"} />
       <Row label="Position" value={`${fp.pos[0].toFixed(3)}, ${fp.pos[1].toFixed(3)} mm`} />
       <Row label="Rotation" value={`${fp.pos[2].toFixed(1)}°`} />
+      <label className="flex h-6 items-center justify-between gap-2 border-b border-app-line-soft text-[11.5px]">
+        <span className="text-app-dim">Locked</span>
+        <input
+          type="checkbox"
+          checked={fp.locked}
+          disabled={!writeAccess}
+          onChange={(e) => onToggleLocked(e.target.checked)}
+        />
+      </label>
     </>
   );
 }
