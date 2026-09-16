@@ -34,9 +34,9 @@ Three claims, inherited from the earliest planning and extended, in priority ord
 
 The three things this product is actually being sold on, per the 2026-08-27 MVP scoping: **AI
 assistance** and **cross-platform interoperability** (import from other tools, no lock-in) outrank
-raw editor feature breadth. That ordering is why Phase 6 (AI-Assisted Design) is sequenced where it
-is below, ahead of routing polish and sourcing — it is one of the two main pitches, not a late
-add-on.
+raw editor feature breadth. That priority ordering is unchanged, but **2026-09-16: Product decided
+Phase 7 (Live DRC & Tier-2 Routing) will now be built before Phase 6 (AI-Assisted Design)** — a
+sequencing call, not a re-ranking of the pitches themselves; see Sequencing rationale below.
 
 ## Document structure
 
@@ -65,8 +65,8 @@ add-on.
 | 3 | Schematic Editor | **Done** — own usability exit gate (S3-5) never formally run; see plan doc | [plan](plan/phase_03.md) |
 | 4 | UI/UX Redesign ("coppertop") | **Done** | [plan](plan/phase_04.md) |
 | 5 | Manufacturing Output | **Done** | [plan](plan/phase_05.md) |
-| 6 | AI-Assisted Design | **Planned, not started** — one of the product's two main pitches; no technical dependency on Phases 7-8 | [plan](plan/phase_06.md) |
-| 7 | Live DRC & Tier-2 Routing | **Planned, not started** — the tier-2 latency spike (2026-08-13) already reports favorably | [plan](plan/phase_07.md) |
+| 6 | AI-Assisted Design | **Planned, not started** — one of the product's two main pitches; no technical dependency on Phase 7, but reordered 2026-09-16 to build **after** it | [plan](plan/phase_06.md) |
+| 7 | Live DRC & Tier-2 Routing | **Planned, not started** — the tier-2 latency spike (2026-08-13) already reports favorably; reordered 2026-09-16 to build **before** Phase 6 (Product decision) | [plan](plan/phase_07.md) |
 | 8 | Sourcing & Distributor Integration | **Planned, not started** — blocked on an open legal/ToS question (which distributor API), not engineering | [plan](plan/phase_08.md) |
 
 Phases 1-5 are recorded in the order they actually shipped, not a re-derived "ideal" order — several
@@ -97,15 +97,18 @@ Not specific to one phase — cross-cutting, easy to lose track of inside a per-
   claiming them**, once Phases 1-3 gave the product something worth making presentable and worth
   finishing a board with. Recorded here in actual shipped order, not reordered to look more planned
   than it was.
-- **Phase 6 (AI-Assisted Design) is next, not last**, because it's one of the two claims (alongside
-  cross-platform import, already substantially shipped in Phase 2) the product is actually being sold
-  on — see Positioning above. Its own prerequisite chain (corpus expansion, a formatting-determinism
-  spike, an overlay refactor, then AI as a branch writer) has no dependency on Phases 7 or 8, so
-  nothing technical forces it to wait behind them.
-- **Phase 7 (Live DRC & Tier-2 Routing) before Phase 8 (Sourcing)**: routing is real, both a
-  differentiator and this arc's load-bearing latency risk (its own plan doc's RK-3); sourcing is
-  comparatively low-risk API integration blocked on a legal decision, not a technical one, so there's
-  no cost to it landing last.
+- **2026-09-16 reorder: Phase 7 (Live DRC & Tier-2 Routing) now builds before Phase 6 (AI-Assisted
+  Design)**, superseding the original "Phase 6 is next, not last" call below. This is a Product
+  sequencing decision, not a discovery of a technical dependency — Phase 6's own prerequisite chain
+  (corpus expansion, a formatting-determinism spike, an overlay refactor, then AI as a branch writer)
+  still has no technical dependency on Phase 7. Original rationale, kept for the record: Phase 6 is
+  one of the two claims (alongside cross-platform import, already substantially shipped in Phase 2)
+  the product is actually being sold on — see Positioning above — which is why it had been sequenced
+  ahead of routing polish in the first place.
+- **Phase 7 (Live DRC & Tier-2 Routing) before Phase 8 (Sourcing)**: unchanged by the reorder above.
+  Routing is real, both a differentiator and this arc's load-bearing latency risk (its own plan doc's
+  RK-3); sourcing is comparatively low-risk API integration blocked on a legal decision, not a
+  technical one, so there's no cost to it landing last.
 - **Real multi-user collaboration (CRDTs, concurrent editing) has no phase number at all**, on
   purpose — `docs/architecture.md`'s Part V treats it as gated on evidence that single-writer is
   actually blocking adoption, not a date. Assigning it a phase now would misrepresent it as scheduled

@@ -26,7 +26,11 @@ including cross-platform/EasyEDA import; Schematic Editor, own usability exit ga
 UI/UX Redesign "coppertop"; Manufacturing Output) **— Phases 6-8 planned, not started** (AI-Assisted
 Design; Live DRC & Tier-2 Routing; Sourcing & Distributor Integration). Phase 6 is one of the
 product's two main pitches (alongside cross-platform import, already substantially shipped in Phase
-2) and is sequenced ahead of Phases 7-8 for that reason, not because of any technical dependency.
+2); it was originally sequenced ahead of Phases 7-8 for that reason, but **as of 2026-09-16, Product
+has reordered this: Phase 7 (Live DRC & Tier-2 Routing) is now built before Phase 6.** This is a
+sequencing decision, not a discovery of a technical dependency — verify against `docs/ROADMAP.md`'s
+phase table and Sequencing rationale section for the current order rather than trusting this
+paragraph blindly.
 
 **Phase 2**, backend: real accounts/sessions/password reset (`internal/auth`, dev-stub email via
 `internal/mail`), per-account storage quotas and two-tier rate limiting
