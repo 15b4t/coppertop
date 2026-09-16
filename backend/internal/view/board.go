@@ -9,7 +9,7 @@ type BufferRole string
 
 // The closed set of buffer roles; see each comment for its stride layout.
 const (
-	RoleTraces   BufferRole = "traces"    // stride 6: x1,y1,x2,y2,width,net_id
+	RoleTraces   BufferRole = "traces"    // stride 7: x1,y1,x2,y2,width,net_id,layer_mask
 	RoleArcs     BufferRole = "arcs"      // stride 8: x1,y1,mx,my,x2,y2,width,net_id
 	RoleVias     BufferRole = "vias"      // stride 6: x,y,diameter,drill,net_id,layer_mask
 	RoleGraphics BufferRole = "graphics"  // stride 6: x1,y1,x2,y2,width,kind
@@ -130,7 +130,16 @@ type BoardLoadMeta struct {
 	Footprints      []FootprintMeta       `json:"footprints"`
 	BoardTexts      []TextItem            `json:"board_texts"`
 	Zones           []Zone                `json:"zones"`
-	Warnings        []Warning             `json:"warnings"`
+	// TraceUUIDs/ViaUUIDs are index-aligned with the "traces"/"vias"
+	// buffers' records (view.Traces/view.Vias) -- the same "flat metadata
+	// array indexed in file-walk order" idea as FootprintMeta.PadRange
+	// indexing into the "pads" buffer, just without a range since each
+	// segment/via is its own record. Lets the client address a
+	// pre-existing (already-in-the-file) trace/via the same way it already
+	// addresses footprints and session-created objects.
+	TraceUUIDs []string  `json:"trace_uuids"`
+	ViaUUIDs   []string  `json:"via_uuids"`
+	Warnings   []Warning `json:"warnings"`
 	// LastCommandID is the highest session_commands command_id logged for
 	// this project so far (store.CommandLog.MaxCommandID, migration
 	// 0009_command_id.sql, ISS-01) -- 0 if nothing has been logged yet.

@@ -15,6 +15,15 @@ import { localAngleToWorld, localToWorld, type Point } from "./transform";
 import type { BBox } from "./hittest";
 import { KICAD_THEME } from "./theme";
 
+// layerMask uses the real bit convention the backend now computes
+// (view.segmentLayerMask/view.viaLayerMask/view.padLayerMask, all in
+// backend/internal/view/buffers.go and project.go): F.Cu=1, B.Cu=2,
+// inner=4, all-copper/through=8 (vias only -- a segment has exactly one
+// layer, never "all"). uuid is this object's wire identity when it's
+// addressable (a pre-existing object, from BoardLoadMeta.trace_uuids/
+// via_uuids, or a session-created one with a real server-assigned id) --
+// "" only if the server had nothing to resolve it to, which should not
+// happen for any object this client can see.
 export interface Segment {
   x1: number;
   y1: number;
@@ -22,6 +31,8 @@ export interface Segment {
   y2: number;
   width: number;
   netId: number;
+  layerMask: number;
+  uuid: string;
 }
 
 export interface Via {
@@ -31,17 +42,21 @@ export interface Via {
   drill: number;
   netId: number;
   layerMask: number;
+  uuid: string;
 }
 
-/** Converts a decoded "traces" buffer (stride 6) into segments. Pure
- * and independent of PixiJS, so it's directly testable. */
-export function parseTraces(buf: DecodedBuffer): Segment[] {
-  if (buf.stride !== 6) {
-    throw new Error(`parseTraces: unexpected stride ${buf.stride}, want 6`);
+/** Converts a decoded "traces" buffer (stride 7) into segments. Pure
+ * and independent of PixiJS, so it's directly testable. uuids is
+ * BoardLoadMeta.trace_uuids, index-aligned with the buffer's records --
+ * pass an empty array for a buffer with no identity metadata available
+ * (falls back to "" per record). */
+export function parseTraces(buf: DecodedBuffer, uuids: string[] = []): Segment[] {
+  if (buf.stride !== 7) {
+    throw new Error(`parseTraces: unexpected stride ${buf.stride}, want 7`);
   }
   const segments: Segment[] = [];
   for (let i = 0; i < buf.elementCount; i++) {
-    const o = i * 6;
+    const o = i * 7;
     segments.push({
       x1: buf.values[o],
       y1: buf.values[o + 1],
@@ -49,13 +64,16 @@ export function parseTraces(buf: DecodedBuffer): Segment[] {
       y2: buf.values[o + 3],
       width: buf.values[o + 4],
       netId: buf.values[o + 5],
+      layerMask: buf.values[o + 6],
+      uuid: uuids[i] ?? "",
     });
   }
   return segments;
 }
 
-/** Converts a decoded "vias" buffer (stride 6) into vias. */
-export function parseVias(buf: DecodedBuffer): Via[] {
+/** Converts a decoded "vias" buffer (stride 6) into vias. uuids is
+ * BoardLoadMeta.via_uuids, index-aligned with the buffer's records. */
+export function parseVias(buf: DecodedBuffer, uuids: string[] = []): Via[] {
   if (buf.stride !== 6) {
     throw new Error(`parseVias: unexpected stride ${buf.stride}, want 6`);
   }
@@ -69,6 +87,7 @@ export function parseVias(buf: DecodedBuffer): Via[] {
       drill: buf.values[o + 3],
       netId: buf.values[o + 4],
       layerMask: buf.values[o + 5],
+      uuid: uuids[i] ?? "",
     });
   }
   return vias;
@@ -82,20 +101,16 @@ function netAlpha(netId: number, highlightedNetId: number | null | undefined): n
 }
 
 /** Bakes every trace segment into one Graphics, world coordinates, one
- * draw call's worth of geometry per layer. Colored with KiCad's real
- * F_Cu red (theme.ts) as the single best approximation available: the
- * traces buffer carries no per-segment layer, so Phase 1 can't yet
- * tell a front-copper trace from a back- or inner-copper one. */
-export function bakeTraces(
-  segments: Segment[],
-  color: number = KICAD_THEME.copperFront,
-  highlightedNetId?: number | null,
-): Graphics {
+ * draw call's worth of geometry per layer. Colored per-segment from its
+ * real layerMask (padColorFor, below) -- front/back/inner copper each get
+ * their own real KiCad color instead of every trace rendering as front
+ * copper regardless of its actual layer. */
+export function bakeTraces(segments: Segment[], highlightedNetId?: number | null): Graphics {
   const g = new Graphics();
   for (const seg of segments) {
     g.moveTo(seg.x1, seg.y1)
       .lineTo(seg.x2, seg.y2)
-      .stroke({ width: seg.width, color, alpha: netAlpha(seg.netId, highlightedNetId) });
+      .stroke({ width: seg.width, color: padColorFor(seg.layerMask), alpha: netAlpha(seg.netId, highlightedNetId) });
   }
   return g;
 }

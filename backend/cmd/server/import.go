@@ -56,13 +56,15 @@ type fidelityReport struct {
 // the same functions ws/router.go itself calls to build BOARD_LOAD's
 // binary frames.
 func buildFidelityReport(convertingKicadVersion string, root kicad.Node, nt *kicad.NetTable, meta view.BoardLoadMeta) fidelityReport {
+	traces, _ := view.Traces(root, nt)
+	vias, _ := view.Vias(root, nt)
 	report := fidelityReport{
 		ConvertingKicadVersion: convertingKicadVersion,
 		Footprints:             len(meta.Footprints),
 		Nets:                   len(meta.Nets),
-		Traces:                 len(view.Traces(root, nt)) / 6, // stride 6, view.RoleTraces
-		Arcs:                   len(view.Arcs(root, nt)) / 8,   // stride 8, view.RoleArcs
-		Vias:                   len(view.Vias(root, nt)) / 6,   // stride 6, view.RoleVias
+		Traces:                 len(traces) / 7,              // stride 7, view.RoleTraces
+		Arcs:                   len(view.Arcs(root, nt)) / 8, // stride 8, view.RoleArcs
+		Vias:                   len(vias) / 6,                // stride 6, view.RoleVias
 		Zones:                  len(view.ZoneFills(root, nt)),
 		Warnings:               meta.Warnings,
 		Notes: []string{

@@ -25,7 +25,9 @@ export interface SidebarProps {
  * RightSidebar's Properties tab instead. NetClassPanel/SyncPcbPanel keep
  * taking projectId, not engine, same as before (see their own doc
  * comments) -- this file only changes how a panel is reached, not what it
- * talks to.
+ * talks to. RoutingPanel now takes both: engine for the tool state itself,
+ * projectId so it can fetch the real Default net class
+ * (engine.setDefaultNetClass's own doc comment).
  */
 export function Sidebar({ engine, projectId, defaultTab }: SidebarProps) {
   return (
@@ -40,7 +42,7 @@ export function Sidebar({ engine, projectId, defaultTab }: SidebarProps) {
           label: "Tools",
           content: (
             <>
-              <RoutingPanel engine={engine} />
+              <RoutingPanel engine={engine} projectId={projectId} />
               <ZonePanel engine={engine} />
               <FootprintPanel engine={engine} />
               <GraphicTextPanel engine={engine} />

@@ -146,13 +146,16 @@ func TestTracesAndViasAgainstCorpus(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			doc := loadCorpusBoard(t, name)
 			nt := kicad.BuildNetTable(doc.Root())
-			traces := Traces(doc.Root(), nt)
-			vias := Vias(doc.Root(), nt)
+			traces, traceUUIDs := Traces(doc.Root(), nt)
+			vias, viaUUIDs := Vias(doc.Root(), nt)
 			if len(traces) == 0 {
 				t.Error("expected at least one trace")
 			}
-			if len(traces)%6 != 0 {
-				t.Errorf("len(traces) = %d, not a multiple of stride 6", len(traces))
+			if len(traces)%7 != 0 {
+				t.Errorf("len(traces) = %d, not a multiple of stride 7", len(traces))
+			}
+			if got := len(traces) / 7; got != len(traceUUIDs) {
+				t.Errorf("trace record count = %d, len(traceUUIDs) = %d, want equal", got, len(traceUUIDs))
 			}
 			if len(vias) == 0 {
 				t.Error("expected at least one via")
@@ -160,15 +163,76 @@ func TestTracesAndViasAgainstCorpus(t *testing.T) {
 			if len(vias)%6 != 0 {
 				t.Errorf("len(vias) = %d, not a multiple of stride 6", len(vias))
 			}
+			if got := len(vias) / 6; got != len(viaUUIDs) {
+				t.Errorf("via record count = %d, len(viaUUIDs) = %d, want equal", got, len(viaUUIDs))
+			}
+			for i, id := range traceUUIDs {
+				if id == "" {
+					t.Errorf("trace %d: empty identity", i)
+				}
+			}
+			for i, id := range viaUUIDs {
+				if id == "" {
+					t.Errorf("via %d: empty identity", i)
+				}
+			}
 
 			// Every trace/via must land on a real copper layer's net,
 			// i.e. round-trips through EncodeBuffer without error.
-			buf := EncodeBuffer(1, 6, traces)
+			buf := EncodeBuffer(1, 7, traces)
 			count := binary.LittleEndian.Uint32(buf[4:8])
-			if int(count) != len(traces)/6 {
-				t.Errorf("encoded count = %d, want %d", count, len(traces)/6)
+			if int(count) != len(traces)/7 {
+				t.Errorf("encoded count = %d, want %d", count, len(traces)/7)
 			}
 		})
+	}
+}
+
+// TestSegmentLayerMaskAgainstRealMultiLayerBoard verifies segmentLayerMask
+// against large.kicad_pcb, a real 12-copper-layer board confirmed (by
+// direct grep) to contain F.Cu, B.Cu, and multiple In*.Cu segments --
+// this is the exact gap being fixed: every trace previously rendered as
+// front-copper regardless of its real layer (bake.ts's own prior comment).
+func TestSegmentLayerMaskAgainstRealMultiLayerBoard(t *testing.T) {
+	doc := loadCorpusBoard(t, "large.kicad_pcb")
+	nt := kicad.BuildNetTable(doc.Root())
+	traces, _ := Traces(doc.Root(), nt)
+
+	seen := map[float32]bool{}
+	for i := 0; i < len(traces); i += 7 {
+		seen[traces[i+6]] = true
+	}
+	for _, want := range []float32{1, 2, 4} {
+		if !seen[want] {
+			t.Errorf("expected at least one segment with layer_mask %v on large.kicad_pcb, saw none", want)
+		}
+	}
+}
+
+// TestViaLayerMaskAgainstRealMultiLayerBoard verifies viaLayerMask against
+// boatcontrol.kicad_pcb, confirmed (by direct grep) to contain both a
+// front-to-back through via ((layers "F.Cu" "B.Cu")) and real
+// (via blind ...) entries with (layers In1.Cu In2.Cu) -- inner-only,
+// buried. (large.kicad_pcb's own vias are all-through; its only
+// multi-inner-layer (layers ...) hit is a zone's unrelated
+// zone_layer_connections field, confirmed by direct inspection, not a via
+// at all -- this test uses the board that actually has a real example
+// instead.) Before this fix, Vias() hardcoded every via to the all-copper
+// mask (8) regardless of its real (layers ...) pair.
+func TestViaLayerMaskAgainstRealMultiLayerBoard(t *testing.T) {
+	doc := loadCorpusBoard(t, "boatcontrol.kicad_pcb")
+	nt := kicad.BuildNetTable(doc.Root())
+	vias, _ := Vias(doc.Root(), nt)
+
+	seen := map[float32]bool{}
+	for i := 0; i < len(vias); i += 6 {
+		seen[vias[i+5]] = true
+	}
+	if !seen[8] {
+		t.Error("expected at least one through via (layer_mask 8) on boatcontrol.kicad_pcb, saw none")
+	}
+	if !seen[4] {
+		t.Error("expected at least one buried via (layer_mask 4, inner-only) on boatcontrol.kicad_pcb, saw none")
 	}
 }
 

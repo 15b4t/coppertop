@@ -39,6 +39,7 @@ import { bakeRatsnest, computeRatsnest, type RatsnestMode } from "./ratsnest";
 import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
+import { findSnapCandidate } from "./routingSnap";
 import { KICAD_THEME } from "./theme";
 import { runPcbLiveChecks } from "./pcbLiveChecks";
 import type { Violation } from "../shared/violations";
@@ -76,36 +77,34 @@ export type ToolMode = "select" | "trace" | "via" | "zone" | "footprint" | "grap
 export type SelectedKind = "footprint" | "segment" | "via" | "graphic" | "text";
 
 /** A trace segment created (or restored by undo/redo) THIS session, keyed
- * by its server-assigned UUID. Real, load-bearing limitation, not an
- * oversight: BOARD_LOAD_META's "traces" binary buffer (stride 6:
- * [x1,y1,x2,y2,width,net_id]) carries no UUID at all -- there is nowhere in
- * a float32 buffer for one, and the field was never added since Phase 1 had
- * no notion of selecting an individual trace. So a segment that already
- * existed in the uploaded file can be rendered but never individually
- * selected/edited/deleted from this client -- only ones created in this
- * session, whose UUID this client learned directly from CREATE_TRACE's own
- * ACK, which carries the server-assigned UUID in target_uuid
- * (docs/architecture/session-and-protocol.md's object lifecycle protocol
- * section). `layer` is kept for the inspector
- * display only; bakeTraces/bakeVias render every trace with the same
- * single color regardless (theme.ts's own documented limitation). */
+ * by its server-assigned UUID. A pre-existing segment (already in the
+ * uploaded file) now also carries a real identity and layer
+ * (BoardLoadMeta.trace_uuids, Segment.layerMask -- backend/internal/view's
+ * Traces/segmentLayerMask, 2026-09-16) and the backend already supports
+ * EDIT_OBJECT/DELETE_OBJECT against it (kicad.fullyIndexedTopLevelKinds
+ * already lists "segment"/"via") -- but this client doesn't yet wire
+ * click-to-select/move/delete for one, only session-created ones (that's
+ * separate, not-yet-scoped follow-up work; pre-existing segments/vias are
+ * currently only consulted read-only, by the routing tools' snap lookup,
+ * findSnapCandidate). `layer` is kept for the inspector display only. */
 interface SessionSegment extends Segment {
   layer: string;
 }
 
-/** Via counterpart to SessionSegment -- same limitation, same reason. */
+/** Via counterpart to SessionSegment -- same note applies. */
 interface SessionVia extends Via {
   layer1: string;
   layer2: string;
 }
 
-/** Client-side defaults for CREATE_TRACE/CREATE_VIA parameters the routing
- * tools don't otherwise have a source for (net-class-derived width, R-PCB-2,
- * isn't built -- there is no net-class model yet, the object lifecycle
- * protocol's own
- * note that design-rules editing is blocked on the project-directory model).
- * `net` is always sent as 0 (unconnected) for anything drawn by hand here;
- * assigning a hand-drawn trace to a real net is out of this task's scope. */
+/** Client-side defaults for CREATE_TRACE/CREATE_VIA parameters, used as a
+ * fallback: `net` is sent as 0 (unconnected) only when resolveSnap doesn't
+ * land the placement point on an existing pad/track/via (see
+ * resolveSnap/findSnapCandidate) -- otherwise the new object inherits
+ * whatever net it snapped onto, and width/viaSize come from
+ * defaultNetClass instead of these fields when a net was actually
+ * resolved (see defaultNetClass's own doc comment for why only the
+ * Default net class, not a fully general one). */
 interface RoutingSettings {
   width: number;
   layer: "F.Cu" | "B.Cu";
@@ -114,6 +113,20 @@ interface RoutingSettings {
 }
 
 const DEFAULT_ROUTING_SETTINGS: RoutingSettings = { width: 0.25, layer: "F.Cu", viaSize: 0.6, viaDrill: 0.3 };
+
+/** The routing-relevant subset of a real net class's fields
+ * (backend/internal/kicadpro's net-class model; frontend/src/ui/api.ts's
+ * NetClass has the full set already exposed via getNetClasses). Kept as
+ * its own small local shape (not an import of ui/api.ts's NetClass) so
+ * src/engine/ stays decoupled from src/ui/'s REST types -- RoutingPanel
+ * maps the fetched NetClass onto this before calling setDefaultNetClass,
+ * the same "UI fetches, engine just holds the resolved value" split
+ * RoutingSettings itself already uses. */
+interface DefaultNetClassValues {
+  trackWidth: number;
+  viaDiameter: number;
+  viaDrill: number;
+}
 
 /** Client-side defaults for CREATE_ZONE's parameters (ZonePanel). Net/
  * net_name default to unconnected (0/""), matching RoutingSettings' own
@@ -165,10 +178,30 @@ const DEFAULT_TEXT_SETTINGS: TextPlaceSettings = { text: "TEXT", layer: "F.SilkS
  * create is F.Cu<->B.Cu (no blind/buried via UI exists), so this always
  * resolves to 3; kept as a real function rather than a hardcoded constant
  * so it stays correct if that ever changes. */
+/** layerMask uses the same bit convention the backend now computes
+ * (view.viaLayerMask/segmentLayerMask/padLayerMask, backend/internal/view):
+ * F.Cu=1, B.Cu=2, inner=4, all-copper/through=8. A hand-drawn via is
+ * always F.Cu/B.Cu today (CREATE_VIA's own layer1/layer2 params --
+ * RoutingPanel's tool has no inner-layer option), so this always resolves
+ * to 8 in practice; written to match the general rule anyway so it stays
+ * correct if that ever changes. */
 function viaLayerMaskFor(layer1: string, layer2: string): number {
   const layers = new Set([layer1, layer2]);
-  if (layers.has("F.Cu") && layers.has("B.Cu")) return 3;
-  return 2;
+  const hasF = layers.has("F.Cu");
+  const hasB = layers.has("B.Cu");
+  if (hasF && hasB) return 8;
+  if (hasF) return 1;
+  if (hasB) return 2;
+  return 4;
+}
+
+/** Single-layer counterpart to viaLayerMaskFor, same convention, for a
+ * hand-drawn trace's own single (layer ...) value (RoutingSettings.layer,
+ * "F.Cu" | "B.Cu" only -- the trace tool has no inner-layer option). */
+function segmentLayerMaskFor(layer: string): number {
+  if (layer === "F.Cu") return 1;
+  if (layer === "B.Cu") return 2;
+  return 4;
 }
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
@@ -425,21 +458,46 @@ export class PCBViewerEngine {
   private sessionVias = new Map<string, SessionVia>();
   /** Non-null while the trace tool has a start point placed and is
    * tracking the pointer toward an end point (pointerdown -> pointerup is
-   * one CREATE_TRACE gesture, matching "one mutation per gesture"). */
-  private traceDraw: { start: Point } | null = null;
+   * one CREATE_TRACE gesture, matching "one mutation per gesture"). netId
+   * is whatever resolveSnap resolved the start point to (0 if it didn't
+   * land on an existing pad/track/via). */
+  private traceDraw: { start: Point; netId: number } | null = null;
   /** The rubber-band preview line shown while traceDraw is active. Never
    * baked/sent as a mutation -- purely a visual aid, redrawn on
    * pointermove, the creation-tool equivalent of lift.ts's HotContainer. */
   private tracePreviewLayer: Graphics | null = null;
   /** Non-null between pointerdown and pointerup while the via tool is
    * active -- a via has no meaningful "drag", so this just carries the
-   * already-snapped placement point through to pointerup, which is where
-   * CLAUDE.md's frontend conventions say the mutation must be sent from. */
-  private viaPlacementPoint: Point | null = null;
+   * already-snapped placement point (and its resolved net, same rule as
+   * traceDraw.netId) through to pointerup, which is where CLAUDE.md's
+   * frontend conventions say the mutation must be sent from. */
+  private viaPlacementPoint: { x: number; y: number; netId: number } | null = null;
   /** Client-side grid snap for routing tools, matching DragSession's own
    * default (grid snap) -- applied before every CREATE_TRACE/CREATE_VIA is
    * sent, never after. */
   private readonly routingGridMm = 0.1;
+  /** Every decoded trace/via this bake, buffer-decoded + session-created
+   * merged exactly like rebake()'s own local `traces`/`vias` -- stored so
+   * resolveSnap (and, later, a real obstacle/clearance query, R-PCB-11)
+   * can consult live board geometry outside of rebake() itself. */
+  private decodedTraces: Segment[] = [];
+  private decodedVias: Via[] = [];
+  /** How close (in board mm) a trace/via placement point must land to an
+   * existing pad/track-endpoint/via for resolveSnap to snap onto it and
+   * inherit its net, instead of falling back to plain grid-snap at net 0.
+   * Deliberately smaller than routingGridMm's 0.1mm-grid unit multiples a
+   * typical footprint uses (0.5mm/0.65mm/1.27mm pin pitch, per the real
+   * corpus boards this project already cites elsewhere) so two adjacent
+   * pads never both fall within radius of the same click. */
+  private readonly snapRadiusMm = 0.3;
+  /** The project's "Default" net class's track-width/via-size values
+   * (pushed in from RoutingPanel via setDefaultNetClass -- see that
+   * method's own doc comment for why only the Default class, not full
+   * pattern-based per-net-class resolution). null until RoutingPanel's
+   * fetch resolves, or if the project has no .kicad_pro net-class data at
+   * all -- either way, every new trace/via just falls back to
+   * routingSettings' hardcoded defaults, exactly like before this existed. */
+  private defaultNetClass: DefaultNetClassValues | null = null;
 
   // --- Object lifecycle protocol: zone/footprint/graphic/text tools ---
 
@@ -797,6 +855,8 @@ export class PCBViewerEngine {
           y2: p.end_y,
           width: p.width,
           netId: p.net,
+          layerMask: segmentLayerMaskFor(p.layer),
+          uuid: targetUuid,
           layer: p.layer,
         });
         break;
@@ -810,6 +870,7 @@ export class PCBViewerEngine {
           drill: p.drill,
           netId: p.net,
           layerMask: viaLayerMaskFor(p.layer1, p.layer2),
+          uuid: targetUuid,
           layer1: p.layer1,
           layer2: p.layer2,
         });
@@ -933,10 +994,15 @@ export class PCBViewerEngine {
     // never part of the server-sent buffer -- CREATE_TRACE/CREATE_VIA's ACK
     // doesn't trigger a fresh BOARD_LOAD -- so they're merged in here on
     // every bake, on top of whatever the buffer decodes to.
-    const traces = [...(tracesBuf ? parseTraces(tracesBuf) : []), ...this.sessionSegments.values()];
-    const vias = [...(viasBuf ? parseVias(viasBuf) : []), ...this.sessionVias.values()];
+    const traces = [
+      ...(tracesBuf ? parseTraces(tracesBuf, this.meta.trace_uuids) : []),
+      ...this.sessionSegments.values(),
+    ];
+    const vias = [...(viasBuf ? parseVias(viasBuf, this.meta.via_uuids) : []), ...this.sessionVias.values()];
+    this.decodedTraces = traces;
+    this.decodedVias = vias;
     if (traces.length > 0) {
-      this.tracesLayer = bakeTraces(traces, undefined, this.highlightedNetId);
+      this.tracesLayer = bakeTraces(traces, this.highlightedNetId);
       this.world.addChild(this.tracesLayer);
     }
     if (vias.length > 0) {
@@ -1374,7 +1440,10 @@ export class PCBViewerEngine {
       return;
     }
     if (this.toolMode === "via") {
-      if (this.writeAccess) this.viaPlacementPoint = this.snapPoint(local);
+      if (this.writeAccess) {
+        const { point, netId } = this.resolveSnap(local);
+        this.viaPlacementPoint = { x: point.x, y: point.y, netId };
+      }
       return;
     }
     if (this.toolMode === "zone") {
@@ -1533,11 +1602,13 @@ export class PCBViewerEngine {
     this.updateGrid();
   }
 
-  /** Starts a trace draw: snaps and records the start point, and opens the
+  /** Starts a trace draw: resolves (snaps, and inherits a net if it lands
+   * on a real pad/track/via) and records the start point, and opens the
    * rubber-band preview layer onPointerMove will update. Called from
    * onPointerDown when the trace tool is active. */
   private beginTraceDraw(local: Point): void {
-    this.traceDraw = { start: this.snapPoint(local) };
+    const { point, netId } = this.resolveSnap(local);
+    this.traceDraw = { start: point, netId };
     this.tracePreviewLayer = new Graphics();
     this.world.addChild(this.tracePreviewLayer);
   }
@@ -1647,6 +1718,47 @@ export class PCBViewerEngine {
     return { x: snap(p.x, this.routingGridMm), y: snap(p.y, this.routingGridMm) };
   }
 
+  /** Resolves where a trace/via placement point should actually land, and
+   * what net (if any) it should inherit: snaps exactly onto the nearest
+   * pad/existing-track-endpoint/via within snapRadiusMm and inherits its
+   * net, falling back to plain grid-snap at net 0 (unconnected) when
+   * nothing is close enough -- see findSnapCandidate. Consults live board
+   * geometry (this.meta/decodedPads/decodedTraces/decodedVias), so it can
+   * only resolve a real snap once a board is actually loaded. */
+  private resolveSnap(local: Point): { point: Point; netId: number } {
+    if (this.meta) {
+      const candidate = findSnapCandidate(
+        local.x,
+        local.y,
+        this.snapRadiusMm,
+        this.meta.footprints,
+        this.decodedPads,
+        this.decodedTraces,
+        this.decodedVias,
+      );
+      if (candidate) return { point: { x: candidate.x, y: candidate.y }, netId: candidate.netId };
+    }
+    return { point: this.snapPoint(local), netId: 0 };
+  }
+
+  /** The width/via-size the NEXT CREATE_TRACE/CREATE_VIA should use for a
+   * placement that resolved netId via resolveSnap: the project's real
+   * Default-net-class value once a real net was found and that data has
+   * been pushed in (setDefaultNetClass), routingSettings' own manual
+   * fallback otherwise -- either because nothing was found to snap onto
+   * (netId 0) or because no net-class data is available yet. */
+  private widthForNet(netId: number): number {
+    if (netId !== 0 && this.defaultNetClass) return this.defaultNetClass.trackWidth;
+    return this.routingSettings.width;
+  }
+
+  private viaSizeForNet(netId: number): { size: number; drill: number } {
+    if (netId !== 0 && this.defaultNetClass) {
+      return { size: this.defaultNetClass.viaDiameter, drill: this.defaultNetClass.viaDrill };
+    }
+    return { size: this.routingSettings.viaSize, drill: this.routingSettings.viaDrill };
+  }
+
   /** pointerup ends the gesture: one MOVE_COMPONENT for the whole drag,
    * then the hot geometry is dropped -- moveSelected's own rebake
    * (via the optimistic apply) redraws the real layers at the new
@@ -1661,7 +1773,16 @@ export class PCBViewerEngine {
   private onPointerUp(ev: FederatedPointerEvent): void {
     if (this.traceDraw) {
       const start = this.traceDraw.start;
-      const end = this.snapPoint(this.world.toLocal(ev.global));
+      // The end point gets the same snap-and-inherit treatment as the
+      // start (resolveSnap, not the plain grid-only snapPoint the rubber-
+      // band preview still uses at pointermove rate -- see resolveSnap's
+      // own doc comment for why this is a click-time-only cost). If both
+      // ends resolve to a real, *different* net, this does not detect or
+      // refuse the short -- that's a live-clearance-shaped check
+      // (docs/plan/phase_07.md's R-PCB-10/R-PCB-11), not this increment's
+      // scope; the start's net wins arbitrarily when both are non-zero.
+      const { point: end, netId: endNetId } = this.resolveSnap(this.world.toLocal(ev.global));
+      const netId = this.traceDraw.netId !== 0 ? this.traceDraw.netId : endNetId;
       this.traceDraw = null;
       if (this.tracePreviewLayer) {
         this.world.removeChild(this.tracePreviewLayer);
@@ -1677,9 +1798,9 @@ export class PCBViewerEngine {
             start_y: start.y,
             end_x: end.x,
             end_y: end.y,
-            width: this.routingSettings.width,
+            width: this.widthForNet(netId),
             layer: this.routingSettings.layer,
-            net: 0,
+            net: netId,
           },
           this.docVersion,
         );
@@ -1690,17 +1811,18 @@ export class PCBViewerEngine {
       const p = this.viaPlacementPoint;
       this.viaPlacementPoint = null;
       if (this.protocol && this.writeAccess) {
+        const { size, drill } = this.viaSizeForNet(p.netId);
         this.protocol.send(
           "CREATE_VIA",
           undefined,
           {
             x: p.x,
             y: p.y,
-            size: this.routingSettings.viaSize,
-            drill: this.routingSettings.viaDrill,
+            size,
+            drill,
             layer1: "F.Cu",
             layer2: "B.Cu",
-            net: 0,
+            net: p.netId,
           },
           this.docVersion,
         );
@@ -1933,6 +2055,17 @@ export class PCBViewerEngine {
 
   getRoutingSettings(): RoutingSettings {
     return this.routingSettings;
+  }
+
+  /** RoutingPanel entry point: pushes the project's real "Default" net
+   * class track-width/via-size in, so the next trace/via that resolves a
+   * real net via snapping uses it instead of routingSettings' hardcoded
+   * fallback. null clears it (e.g. the project has no .kicad_pro net-class
+   * data, or RoutingPanel's fetch failed) -- src/engine/ never fetches
+   * this itself, matching setRoutingSettings' own "UI fetches, engine just
+   * holds the resolved value" split. */
+  setDefaultNetClass(values: DefaultNetClassValues | null): void {
+    this.defaultNetClass = values;
   }
 
   /** ZonePanel entry point: updates the settings the NEXT CREATE_ZONE
@@ -2240,3 +2373,4 @@ function buildHitGrid(
   }
   return new SpatialGrid(entries);
 }
+

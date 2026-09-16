@@ -53,11 +53,16 @@ function footprint(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
 }
 
 describe("parseTraces", () => {
-  it("splits a stride-6 buffer into segments", () => {
-    const segments = parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 3, 2, 2, 3, 3, 0.5, 4]));
+  it("splits a stride-7 buffer into segments", () => {
+    const segments = parseTraces(buffer(7, [0, 0, 1, 1, 0.25, 3, 1, 2, 2, 3, 3, 0.5, 4, 2]), ["u1", "u2"]);
     expect(segments).toHaveLength(2);
-    expect(segments[0]).toEqual({ x1: 0, y1: 0, x2: 1, y2: 1, width: 0.25, netId: 3 });
-    expect(segments[1]).toEqual({ x1: 2, y1: 2, x2: 3, y2: 3, width: 0.5, netId: 4 });
+    expect(segments[0]).toEqual({ x1: 0, y1: 0, x2: 1, y2: 1, width: 0.25, netId: 3, layerMask: 1, uuid: "u1" });
+    expect(segments[1]).toEqual({ x1: 2, y1: 2, x2: 3, y2: 3, width: 0.5, netId: 4, layerMask: 2, uuid: "u2" });
+  });
+
+  it("defaults uuid to empty string when no identity metadata is given", () => {
+    const [seg] = parseTraces(buffer(7, [0, 0, 1, 1, 0.25, 0, 1]));
+    expect(seg.uuid).toBe("");
   });
 
   it("rejects an unexpected stride", () => {
@@ -65,7 +70,7 @@ describe("parseTraces", () => {
   });
 
   it("handles an empty buffer", () => {
-    expect(parseTraces(buffer(6, []))).toEqual([]);
+    expect(parseTraces(buffer(7, []))).toEqual([]);
   });
 });
 
@@ -73,25 +78,31 @@ describe("parseVias", () => {
   it("splits a stride-6 buffer into vias", () => {
     // float32 round-trip: values are only approximately equal, matching
     // the geometry buffers' own display-precision-only contract.
-    const [via] = parseVias(buffer(6, [10, 20, 0.8, 0.4, 3, 8]));
+    const [via] = parseVias(buffer(6, [10, 20, 0.8, 0.4, 3, 8]), ["u1"]);
     expect(via.x).toBeCloseTo(10);
     expect(via.y).toBeCloseTo(20);
     expect(via.diameter).toBeCloseTo(0.8);
     expect(via.drill).toBeCloseTo(0.4);
     expect(via.netId).toBe(3);
     expect(via.layerMask).toBe(8);
+    expect(via.uuid).toBe("u1");
+  });
+
+  it("defaults uuid to empty string when no identity metadata is given", () => {
+    const [via] = parseVias(buffer(6, [10, 20, 0.8, 0.4, 3, 8]));
+    expect(via.uuid).toBe("");
   });
 });
 
 describe("bake* smoke tests", () => {
   it("bakeTraces builds a Graphics without throwing", () => {
-    const g = bakeTraces(parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 0])));
+    const g = bakeTraces(parseTraces(buffer(7, [0, 0, 1, 1, 0.25, 0, 1])));
     expect(g).toBeDefined();
   });
 
   it("bakeTraces builds a Graphics without throwing when a net is highlighted", () => {
-    const segments = parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 1, 0, 0, 1, 1, 0.25, 2]));
-    expect(bakeTraces(segments, undefined, 1)).toBeDefined();
+    const segments = parseTraces(buffer(7, [0, 0, 1, 1, 0.25, 1, 1, 0, 0, 1, 1, 0.25, 2, 2]));
+    expect(bakeTraces(segments, 1)).toBeDefined();
   });
 
   it("bakeVias builds a Graphics without throwing", () => {
@@ -249,12 +260,12 @@ function expectBBoxCloseTo(
 
 describe("segmentBBox", () => {
   it("covers the segment's path padded by half its width", () => {
-    const [seg] = parseTraces(buffer(6, [0, 0, 4, 3, 0.2, 0]));
+    const [seg] = parseTraces(buffer(7, [0, 0, 4, 3, 0.2, 0, 1]));
     expectBBoxCloseTo(segmentBBox(seg), { minX: -0.1, minY: -0.1, maxX: 4.1, maxY: 3.1 });
   });
 
   it("normalizes a segment drawn end-to-start the same as start-to-end", () => {
-    const [seg] = parseTraces(buffer(6, [4, 3, 0, 0, 0.2, 0]));
+    const [seg] = parseTraces(buffer(7, [4, 3, 0, 0, 0.2, 0, 1]));
     expectBBoxCloseTo(segmentBBox(seg), { minX: -0.1, minY: -0.1, maxX: 4.1, maxY: 3.1 });
   });
 });
@@ -268,7 +279,7 @@ describe("viaBBox", () => {
 
 describe("bakeSegmentHighlight / bakeViaHighlight", () => {
   it("build a Graphics without throwing", () => {
-    const [seg] = parseTraces(buffer(6, [0, 0, 1, 1, 0.25, 0]));
+    const [seg] = parseTraces(buffer(7, [0, 0, 1, 1, 0.25, 0, 1]));
     const [via] = parseVias(buffer(6, [1, 1, 0.5, 0.2, 0, 3]));
     expect(bakeSegmentHighlight(seg)).toBeDefined();
     expect(bakeViaHighlight(via)).toBeDefined();

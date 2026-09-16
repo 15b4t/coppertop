@@ -22,18 +22,16 @@ export const KICAD_THEME = {
   /** LAYER_PCB_BACKGROUND: rgb(0, 16, 35) */
   background: 0x001023,
 
-  /** F_Cu: rgb(200, 52, 52). Used for front-side copper (pads whose
-   * layerMask is F.Cu). Traces/arcs also use this as their single color,
-   * since the current wire protocol (traces/arcs buffers) carries no
-   * per-segment layer -- Phase 1 cannot yet tell a front-copper trace from
-   * a back- or inner-copper one, so this is the best available
-   * approximation, not full per-layer trace fidelity. */
+  /** F_Cu: rgb(200, 52, 52). Front-side copper (pads/traces whose
+   * layerMask is F.Cu). */
   copperFront: 0xc83434,
   /** B_Cu: rgb(77, 127, 196). Back-side copper. */
   copperBack: 0x4d7fc4,
-  /** In1_Cu (representative inner-copper sample -- Phase 1 has no
-   * per-inner-layer identity, only the generic ".Cu suffix" fallback bit,
-   * docs/plan/phase_01.md §9's "flat aggregate In.Cu toggle" non-goal):
+  /** In1_Cu (representative inner-copper sample -- the wire protocol's
+   * layerMask still only carries a generic ".Cu suffix" fallback bit, not
+   * per-inner-layer identity, docs/plan/phase_01.md §9's "flat aggregate
+   * In.Cu toggle" non-goal, so every inner-layer trace/pad renders this
+   * one color regardless of which inner layer it's actually on):
    * rgb(127, 200, 127). */
   copperInner: 0x7fc87f,
   /** LAYER_VIA_HOLES: rgb(227, 183, 46). Used for both via bodies and

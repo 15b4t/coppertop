@@ -350,6 +350,14 @@ export interface BoardLoadMeta {
   footprints: FootprintMeta[];
   board_texts: TextItem[];
   zones: Zone[];
+  // trace_uuids/via_uuids are index-aligned with the "traces"/"vias"
+  // buffers' records, the same "flat metadata array indexed in file-walk
+  // order" idea as FootprintMeta.pad_range indexing into the "pads"
+  // buffer -- lets a pre-existing (already-in-the-file) trace/via be
+  // addressed the same way footprints and session-created objects already
+  // are.
+  trace_uuids: string[];
+  via_uuids: string[];
   warnings: Warning[];
   // last_command_id is the highest session_commands command_id logged for
   // this project so far (migration 0009_command_id.sql, ISS-01) -- 0 if

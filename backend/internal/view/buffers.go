@@ -26,13 +26,52 @@ func EncodeBuffer(bufferID, stride uint32, values []float32) []byte {
 	return buf
 }
 
+// topLevelIdentities resolves every top-level node whose Head() is head to
+// its wire identity -- a real (uuid ...)/(tstamp ...) value where present
+// and unique, a derived-path fallback otherwise -- the same rule
+// Project already applies to footprints (kicad.ResolveTopLevelIdentities's
+// own doc comment). Reused here so pre-existing segments/vias become
+// addressable client-side (hit-testable, selectable, snap-targetable) the
+// same way footprints already are, instead of only objects created this
+// session (which get a real server-assigned identity from the object
+// lifecycle protocol, session.CreateSegment/CreateVia).
+func topLevelIdentities(root kicad.Node, head string) map[kicad.Node]string {
+	_, byNode := kicad.ResolveTopLevelIdentities(root, func(n kicad.Node) bool {
+		return n.Kind() == kicad.KindList && n.Head() == head
+	})
+	return byNode
+}
+
+// segmentLayerMask maps a (segment ...) node's single (layer ...) value to
+// the same layer_mask bit convention padLayerMask/viaLayerMask already use
+// (F.Cu=1, B.Cu=2, inner=4) -- verified against real corpus segments
+// (backend/testdata/boards/large.kicad_pcb, a real 12-copper-layer board):
+// both F.Cu/B.Cu and In1.Cu..In9.Cu segments are present. A segment has
+// exactly one layer (not a list like a pad's/via's (layers ...)), so there
+// is no all-copper case here.
+func segmentLayerMask(c kicad.Node) int {
+	layer := c.Child("layer")
+	if layer.IsNil() || layer.NumChildren() < 2 {
+		return 0
+	}
+	switch kicad.AtomValue(layer.ChildAt(1)) {
+	case "F.Cu":
+		return 1
+	case "B.Cu":
+		return 2
+	default:
+		return 4
+	}
+}
+
 // Traces extracts top-level (segment ...) nodes into the "traces" buffer
-// layout: [x1,y1,x2,y2,width,net_id] per record. nt resolves each
-// segment's (net ...) field to a stable id regardless of whether the
-// document uses KiCad's pre-v10 numeric convention or v10's name-only one
-// (see kicad.NetTable).
-func Traces(root kicad.Node, nt *kicad.NetTable) []float32 {
-	var out []float32
+// layout: [x1,y1,x2,y2,width,net_id,layer_mask] per record, plus a
+// parallel, index-aligned identity slice (see topLevelIdentities). nt
+// resolves each segment's (net ...) field to a stable id regardless of
+// whether the document uses KiCad's pre-v10 numeric convention or v10's
+// name-only one (see kicad.NetTable).
+func Traces(root kicad.Node, nt *kicad.NetTable) (values []float32, uuids []string) {
+	ids := topLevelIdentities(root, "segment")
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "segment" {
 			continue
@@ -42,26 +81,64 @@ func Traces(root kicad.Node, nt *kicad.NetTable) []float32 {
 			start.NumChildren() < 3 || end.NumChildren() < 3 || width.NumChildren() < 2 {
 			continue
 		}
-		out = append(out,
+		values = append(values,
 			float32(parseFloat(start.ChildAt(1))), float32(parseFloat(start.ChildAt(2))),
 			float32(parseFloat(end.ChildAt(1))), float32(parseFloat(end.ChildAt(2))),
 			float32(parseFloat(width.ChildAt(1))),
 			float32(nt.Code(c.Child("net"))),
+			float32(segmentLayerMask(c)),
 		)
+		uuids = append(uuids, ids[c])
 	}
-	return out
+	return values, uuids
+}
+
+// viaLayerMask maps a (via ...) node's (layers L1 L2) pair to the same
+// layer_mask convention as padLayerMask/segmentLayerMask. Verified against
+// real corpus vias (large.kicad_pcb): a through via lists ("F.Cu" "B.Cu")
+// (sometimes with every inner layer named in between, for older-KiCad-
+// version compatibility -- still front-to-back, still a through via), a
+// buried via lists only inner layers (e.g. "In1.Cu" "In2.Cu"). A
+// front-only or back-only blind via (neither present in either corpus
+// board) falls back to that single bit -- unverified against a real
+// example, flagged rather than silently assumed correct.
+func viaLayerMask(c kicad.Node) int {
+	const (
+		layerFCu   = 1
+		layerBCu   = 2
+		layerInner = 4
+		layerAllCu = 8 // through via: spans front to back
+	)
+	layers := c.Child("layers")
+	if layers.IsNil() {
+		return 0
+	}
+	hasF, hasB := false, false
+	for lc := range layers.ChildrenFrom(1) {
+		switch kicad.AtomValue(lc) {
+		case "F.Cu":
+			hasF = true
+		case "B.Cu":
+			hasB = true
+		}
+	}
+	switch {
+	case hasF && hasB:
+		return layerAllCu
+	case hasF:
+		return layerFCu
+	case hasB:
+		return layerBCu
+	default:
+		return layerInner // buried via: only inner layers named
+	}
 }
 
 // Vias extracts top-level (via ...) nodes into the "vias" buffer layout:
-// [x,y,diameter,drill,net_id,layer_mask] per record.
-//
-// Simplification: layer_mask is always the all-copper bit (8). Phase 1's
-// non-goals cap inner-layer fidelity at "one aggregate In.Cu toggle",
-// so distinguishing a through via from a blind/buried one isn't needed yet
-// -- but this means every via renders as if it spans all copper layers.
-func Vias(root kicad.Node, nt *kicad.NetTable) []float32 {
-	const allCopperMask = 8
-	var out []float32
+// [x,y,diameter,drill,net_id,layer_mask] per record, plus a parallel,
+// index-aligned identity slice (see topLevelIdentities and Traces).
+func Vias(root kicad.Node, nt *kicad.NetTable) (values []float32, uuids []string) {
+	ids := topLevelIdentities(root, "via")
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "via" {
 			continue
@@ -71,15 +148,16 @@ func Vias(root kicad.Node, nt *kicad.NetTable) []float32 {
 			at.NumChildren() < 3 || size.NumChildren() < 2 || drill.NumChildren() < 2 {
 			continue
 		}
-		out = append(out,
+		values = append(values,
 			float32(parseFloat(at.ChildAt(1))), float32(parseFloat(at.ChildAt(2))),
 			float32(parseFloat(size.ChildAt(1))),
 			float32(parseFloat(drill.ChildAt(1))),
 			float32(nt.Code(c.Child("net"))),
-			allCopperMask,
+			float32(viaLayerMask(c)),
 		)
+		uuids = append(uuids, ids[c])
 	}
-	return out
+	return values, uuids
 }
 
 // Arcs extracts top-level (arc ...) nodes -- copper trace arcs, distinct

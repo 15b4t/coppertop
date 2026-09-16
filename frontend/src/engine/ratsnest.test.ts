@@ -58,7 +58,7 @@ describe("computeRatsnest", () => {
   it("shows nothing once a trace already joins the two pads", () => {
     const footprints = [footprint("f1", [0, 0, 0], [0, 1]), footprint("f2", [10, 0, 0], [1, 2])];
     const pads = [pad(0, 0, 5), pad(0, 0, 5)];
-    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5 }];
+    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5, layerMask: 1, uuid: "seg-1" }];
 
     const result = computeRatsnest(footprints, pads, segments, NO_ARCS, NO_VIAS, NETS, "all");
 
@@ -74,7 +74,7 @@ describe("computeRatsnest", () => {
     ];
     const pads = [pad(0, 0, 5), pad(0, 0, 5), pad(0, 0, 5)];
     // f1 <-> f2 already connected by a trace; f3 is not connected to either.
-    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5 }];
+    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5, layerMask: 1, uuid: "seg-1" }];
 
     const result = computeRatsnest(footprints, pads, segments, NO_ARCS, NO_VIAS, NETS, "all");
 
@@ -92,10 +92,10 @@ describe("computeRatsnest", () => {
       footprint("f3", [20, 0, 0], [2, 3]),
     ];
     const pads = [pad(0, 0, 5), pad(0, 0, 5), pad(0, 0, 5)];
-    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5 }];
+    const segments: Segment[] = [{ x1: 0, y1: 0, x2: 10, y2: 0, width: 0.25, netId: 5, layerMask: 1, uuid: "seg-1" }];
     // A via exactly at f3's pad position, on the same net -- coincidence
     // should union it with f3's pad point even with no direct edge.
-    const vias: Via[] = [{ x: 20, y: 0, diameter: 0.6, drill: 0.3, netId: 5, layerMask: 8 }];
+    const vias: Via[] = [{ x: 20, y: 0, diameter: 0.6, drill: 0.3, netId: 5, layerMask: 8, uuid: "via-1" }];
 
     const result = computeRatsnest(footprints, pads, segments, NO_ARCS, vias, NETS, "all");
 

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import type { PCBViewerEngine, ToolMode } from "../../engine/engine";
+import { getNetClasses } from "../api";
 import { PanelSection } from "./PanelSection";
 
 export interface RoutingPanelProps {
   engine: PCBViewerEngine | null;
+  projectId: string;
 }
 
 const TOOLS: { mode: ToolMode; label: string }[] = [
@@ -22,7 +24,7 @@ const TOOLS: { mode: ToolMode; label: string }[] = [
  * lives in the engine (React calls imperative methods, never owns
  * per-gesture state) -- this panel just reflects it and drives it.
  */
-export function RoutingPanel({ engine }: RoutingPanelProps) {
+export function RoutingPanel({ engine, projectId }: RoutingPanelProps) {
   const [mode, setMode] = useState<ToolMode>("select");
   const [width, setWidth] = useState(0.25);
   const [layer, setLayer] = useState<"F.Cu" | "B.Cu">("F.Cu");
@@ -46,6 +48,33 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
   useEffect(() => {
     engine?.setRoutingSettings({ width, layer, viaSize, viaDrill });
   }, [engine, width, layer, viaSize, viaDrill]);
+
+  // A trace/via that inherits a real net via snapping (engine.ts's
+  // resolveSnap) uses this project's real Default net class's
+  // track-width/via-size instead of the manual fields above -- see
+  // engine.ts's DefaultNetClassValues doc comment for why only the
+  // Default class, not full pattern-based per-net-class resolution.
+  // Fetched once per project, same call NetClassPanel already uses
+  // (getNetClasses) -- a failed fetch (e.g. no .kicad_pro yet) just
+  // leaves the engine's own null default in place.
+  useEffect(() => {
+    if (!engine) return;
+    let cancelled = false;
+    getNetClasses(projectId)
+      .then((res) => {
+        if (cancelled) return;
+        const def = res.classes.find((c) => c.name === "Default");
+        engine.setDefaultNetClass(
+          def ? { trackWidth: def.track_width, viaDiameter: def.via_diameter, viaDrill: def.via_drill } : null,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) engine.setDefaultNetClass(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, projectId]);
 
   const disabled = !engine || !writeAccess;
 
@@ -120,8 +149,9 @@ export function RoutingPanel({ engine }: RoutingPanelProps) {
         </label>
 
         <p className="text-[11px] text-app-faint">
-          Esc cancels drawing and returns to Select. Delete/Backspace deletes the selected object.
-          Hand-drawn traces/vias are created unconnected (net 0) -- net assignment isn&rsquo;t built yet.
+          Esc cancels drawing and returns to Select. Delete/Backspace deletes the selected object. A
+          trace/via started or ended on an existing pad or track snaps onto it and inherits its net;
+          otherwise it&rsquo;s created unconnected (net 0), using the width/via-size above.
         </p>
       </div>
     </PanelSection>

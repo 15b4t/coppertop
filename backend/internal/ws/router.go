@@ -323,8 +323,8 @@ func (r *SessionRouter) renewLeaseUntilClosed(c *Conn) {
 func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	r.mu.Lock()
 	meta, geo := view.Project(r.sess.Doc, r.sess.NetTable)
-	traces := view.Traces(r.sess.Doc.Root(), r.sess.NetTable)
-	vias := view.Vias(r.sess.Doc.Root(), r.sess.NetTable)
+	traces, traceUUIDs := view.Traces(r.sess.Doc.Root(), r.sess.NetTable)
+	vias, viaUUIDs := view.Vias(r.sess.Doc.Root(), r.sess.NetTable)
 	arcs := view.Arcs(r.sess.Doc.Root(), r.sess.NetTable)
 	graphics := view.Graphics(r.sess.Doc.Root())
 	zonePolys := view.ZoneFills(r.sess.Doc.Root(), r.sess.NetTable)
@@ -345,8 +345,16 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	meta.WriteAccess = writable
 	meta.DocVersion = docVersion
 	meta.LastCommandID = lastCommandID
+	if traceUUIDs == nil {
+		traceUUIDs = []string{} // nil marshals to JSON null; keep the frontend's `for (const u of meta.trace_uuids)` simple
+	}
+	if viaUUIDs == nil {
+		viaUUIDs = []string{}
+	}
+	meta.TraceUUIDs = traceUUIDs
+	meta.ViaUUIDs = viaUUIDs
 	meta.Buffers = []view.BufferManifestEntry{
-		{ID: 1, Role: view.RoleTraces, Stride: 6, Count: len(traces) / 6},
+		{ID: 1, Role: view.RoleTraces, Stride: 7, Count: len(traces) / 7},
 		{ID: 2, Role: view.RoleVias, Stride: 6, Count: len(vias) / 6},
 		{ID: 3, Role: view.RolePads, Layer: nil, Stride: 12, Count: len(geo.Pads) / 12},
 		{ID: 4, Role: view.RoleSilk, Layer: nil, Stride: 5, Count: len(geo.Silk) / 5},
@@ -389,7 +397,7 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	if !r.sendBlocking(c, meta) {
 		return
 	}
-	if !c.SendBinaryBlocking(view.EncodeBuffer(1, 6, traces)) {
+	if !c.SendBinaryBlocking(view.EncodeBuffer(1, 7, traces)) {
 		return
 	}
 	if !c.SendBinaryBlocking(view.EncodeBuffer(2, 6, vias)) {
