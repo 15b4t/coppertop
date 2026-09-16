@@ -7,15 +7,55 @@ export interface LayersPanelProps {
   engine: PCBViewerEngine | null;
 }
 
-// NOTE: this flat row list is transitional plumbing only, kept compiling
-// against the new real-layer engine API (setRealLayerVisible/
-// setMarkersVisible, replacing the old RenderLayerName-keyed
-// setLayerVisible) -- the real UI redesign (grouped Copper/Silkscreen/
-// Courtyard/Board Outline/Other sections, per realLayers.ts's
-// REAL_LAYER_ROWS `group` field) is a separate, later pass. Anchor Markers
-// stays its own always-independent toggle, wired to setMarkersVisible --
-// see realLayers.ts's own module doc comment for why it isn't a
-// RealLayerId.
+/**
+ * Real per-KiCad-layer visibility toggles (realLayers.ts's RealLayerId/
+ * REAL_LAYER_ROWS), grouped the way real KiCad's own Layers tab groups
+ * them -- one row per real layer, not a layer×type matrix. What's real
+ * here: F.Cu/B.Cu, F.SilkS/B.SilkS, F.CrtYd/B.CrtYd, Edge.Cuts, and an
+ * "Other Text" catch-all for board-level User/Dwgs/Cmts/Eco text. Hiding a
+ * row also makes its objects unselectable (engine.ts's real-layer hit-test
+ * gating) -- visibility gates selection, a locked product decision, not a
+ * KiCad-style "active layer" concept.
+ *
+ * Deliberately excluded, disclosed, not an oversight: F.Mask/B.Mask/
+ * F.Paste/B.Paste/F.Fab/B.Fab, and User/Dwgs/Cmts/Eco *shape* primitives
+ * (gr_line/rect/circle, as opposed to text) -- there is no extraction
+ * pipeline for either anywhere in this codebase (see realLayers.ts's own
+ * module doc comment). No per-inner-copper-layer split either (OQ-5: any
+ * inner/through-hole object is gated by the F.Cu/B.Cu toggles together,
+ * under an "either" rule, not a dedicated third toggle). No real per-board
+ * layer-stack read -- this row list is fixed, matching this pass's fixed
+ * extraction scope, not derived from the board's own actual layer stack
+ * (an existing, disclosed Phase 2 gap, unaffected by this pass).
+ *
+ * Today's independent Traces/Vias/Copper-Arcs/Zones toggles (this panel's
+ * pre-2026-09-17 shape) are gone -- folded entirely into the per-real-layer
+ * toggles above, a real, disclosed capability loss: hiding F.Cu now hides
+ * its traces+vias+pads+zones together, with no way to hide just one of
+ * those while keeping the others on any more (that's the job of a real
+ * KiCad "Objects" tab, out of scope here). Anchor Markers stays its own
+ * separate, always-independent toggle regardless -- confirmed engine-only
+ * debug aid, not a real KiCad layer.
+ */
+function groupedLayerRows(): { group: string; rows: typeof REAL_LAYER_ROWS }[] {
+  const order: string[] = [];
+  const byGroup = new Map<string, typeof REAL_LAYER_ROWS>();
+  for (const row of REAL_LAYER_ROWS) {
+    let rows = byGroup.get(row.group);
+    if (!rows) {
+      rows = [];
+      byGroup.set(row.group, rows);
+      order.push(row.group);
+    }
+    rows.push(row);
+  }
+  return order.map((group) => ({ group, rows: byGroup.get(group)! }));
+}
+
+// Computed once at module load -- REAL_LAYER_ROWS is a fixed constant, not
+// per-board data, so this never needs to be recomputed per render.
+const GROUPED_LAYER_ROWS = groupedLayerRows();
+
 const RATSNEST_MODES: { mode: RatsnestMode; label: string }[] = [
   { mode: "all", label: "All" },
   { mode: "selected", label: "Selected net" },
@@ -66,21 +106,28 @@ export function LayersPanel({ engine }: LayersPanelProps) {
       <div className="px-2.5 pt-2.5 pb-1.5 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
         Layer stack
       </div>
-      <ul>
-        {REAL_LAYER_ROWS.map((layer) => (
-          <li key={layer.id}>
-            <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
-              <input
-                type="checkbox"
-                checked={visibility[layer.id]}
-                onChange={() => toggle(layer.id)}
-                disabled={!engine}
-                className="h-3.5 w-3.5 accent-app-accent"
-              />
-              {layer.label}
-            </label>
+      {GROUPED_LAYER_ROWS.map(({ group, rows }) => (
+        <ul key={group}>
+          <li className="px-2.5 pt-2 pb-0.5 font-heading text-[9.5px] font-semibold tracking-[.09em] text-app-faint uppercase">
+            {group}
           </li>
-        ))}
+          {rows.map((layer) => (
+            <li key={layer.id}>
+              <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
+                <input
+                  type="checkbox"
+                  checked={visibility[layer.id]}
+                  onChange={() => toggle(layer.id)}
+                  disabled={!engine}
+                  className="h-3.5 w-3.5 accent-app-accent"
+                />
+                {layer.label}
+              </label>
+            </li>
+          ))}
+        </ul>
+      ))}
+      <ul>
         <li>
           <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
             <input
