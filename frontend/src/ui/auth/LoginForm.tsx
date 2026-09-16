@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { login } from "../api";
 import { Button } from "../kit";
+import { showToast } from "../toast";
 
 export interface LoginFormProps {
   onLoggedIn: () => void;
@@ -14,18 +15,16 @@ export interface LoginFormProps {
 export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPassword, notice }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     setSubmitting(true);
     try {
       await login(email, password);
       onLoggedIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -57,7 +56,6 @@ export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPasswo
           className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-err">{error}</p>}
       <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Logging in..." : "Log in"}
       </Button>
