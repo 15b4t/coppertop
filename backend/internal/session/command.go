@@ -23,6 +23,11 @@ const (
 	ActionCreateText      = "CREATE_TEXT"
 	ActionDeleteObject    = "DELETE_OBJECT"
 	ActionEditObject      = "EDIT_OBJECT"
+
+	// ActionSetLocked toggles a footprint's own (locked ...) attribute (see
+	// lock.go) -- the one mutation allowed regardless of the footprint's
+	// current lock state.
+	ActionSetLocked = "SET_LOCKED"
 )
 
 // Command is an applied mutation with a well-defined inverse (see

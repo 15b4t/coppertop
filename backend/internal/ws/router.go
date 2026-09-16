@@ -752,6 +752,14 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		}); err != nil {
 			return Envelope{}, 0, err
 		}
+	case ActionSetLocked:
+		var p SetLockedParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, 0, errInvalidParams
+		}
+		if err := r.sess.SetLocked(env.TargetUUID, p.Locked); err != nil {
+			return Envelope{}, 0, err
+		}
 	default:
 		return Envelope{}, 0, errInvalidParams
 	}

@@ -30,6 +30,12 @@ const (
 	ActionCreateText      Action = "CREATE_TEXT"
 	ActionDeleteObject    Action = "DELETE_OBJECT"
 	ActionEditObject      Action = "EDIT_OBJECT"
+
+	// ActionSetLocked toggles a footprint's own (locked ...) attribute --
+	// the one mutation allowed regardless of the footprint's current lock
+	// state (unlike EDIT_OBJECT/DELETE_OBJECT, which both refuse an already
+	// locked footprint).
+	ActionSetLocked Action = "SET_LOCKED"
 )
 
 // Envelope is every client -> server command frame (see
@@ -162,6 +168,13 @@ type EditObjectParams struct {
 	Height    *float64 `json:"height,omitempty"`
 	Thickness *float64 `json:"thickness,omitempty"`
 	Clearance *float64 `json:"clearance,omitempty"`
+}
+
+// SetLockedParams is Envelope.Parameters for ActionSetLocked. Mirrors
+// session.SetLockedParams's field shape/JSON tags exactly (see
+// CreateTraceParams's doc comment for why this package keeps its own copy).
+type SetLockedParams struct {
+	Locked bool `json:"locked"`
 }
 
 // NackReason is the closed set of NACK reasons (see

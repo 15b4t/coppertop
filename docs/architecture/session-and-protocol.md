@@ -38,7 +38,10 @@ PCB side (`backend/internal/session/command.go`):
 `MOVE_COMPONENT`, `ROTATE_COMPONENT`, `FLIP_COMPONENT`, `UNDO`, `REDO` (Phase 1's original closed
 scope) plus `CREATE_TRACE`, `CREATE_VIA`, `CREATE_FOOTPRINT`, `CREATE_ZONE`, `CREATE_GRAPHIC`,
 `CREATE_TEXT`, `DELETE_OBJECT`, `EDIT_OBJECT` (Phase 2's object-creation protocol — these change the
-tree's shape, not just an existing node's fields, and get server-assigned UUID identity).
+tree's shape, not just an existing node's fields, and get server-assigned UUID identity), plus
+`SET_LOCKED` (editor table-stakes pass, 2026-09-16 — toggles a footprint's own `(locked ...)`
+attribute; deliberately its own action rather than an `EDIT_OBJECT` field, since it's the one
+mutation allowed on an already-locked footprint, where `EDIT_OBJECT`/`DELETE_OBJECT` both refuse).
 
 Schematic side (`backend/internal/schsession/command.go`) — **a different, smaller set; do not
 assume parity with the PCB side**: `MOVE_SYMBOL`, `ROTATE_SYMBOL`, `MIRROR_SYMBOL`, `UNDO`, `REDO`,

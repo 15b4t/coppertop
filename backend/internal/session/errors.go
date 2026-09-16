@@ -29,5 +29,11 @@ var (
 	// outline needs at least 3 points to be a real polygon.
 	ErrInvalidZoneOutline = errors.New("session: zone outline needs at least 3 points")
 
+	// ErrNotAFootprint maps to NACK{reason: "invalid_params"}: SET_LOCKED
+	// only targets a footprint -- unlike EDIT_OBJECT/DELETE_OBJECT, which
+	// are generic over several node kinds, there is no such thing as a
+	// locked segment/via/zone/graphic/text in this project's own model.
+	ErrNotAFootprint = errors.New("session: target is not a footprint")
+
 	errFootprintMissingAt = errors.New("session: footprint has no (at ...) node with x/y")
 )
