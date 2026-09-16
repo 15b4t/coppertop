@@ -50,7 +50,13 @@ export function SidebarTabs({ tabs, side, className = "", defaultTab }: SidebarT
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{active?.content}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tabs.map((t) => (
+          <div key={t.id} hidden={t.id !== active?.id} className="h-full">
+            {t.content}
+          </div>
+        ))}
+      </div>
     </aside>
   );
 }
