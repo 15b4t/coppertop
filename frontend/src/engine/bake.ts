@@ -587,12 +587,12 @@ export function bakeFootprintGeometry(
   footprints: FootprintMeta[],
   pads: Pad[],
   silk: SilkSegment[],
-  excludeUuid?: string,
+  excludeUuids?: ReadonlySet<string>,
   highlightedNetId?: number | null,
 ): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
-    if (fp.uuid === excludeUuid) continue;
+    if (excludeUuids?.has(fp.uuid)) continue;
     const silkColor = fp.flipped ? KICAD_THEME.silkBack : KICAD_THEME.silkFront;
     const [start, end] = fp.pad_range;
     for (let i = start; i < end && i < pads.length; i++) {
@@ -647,11 +647,11 @@ export function bakeFootprintCourtyard(
   footprints: FootprintMeta[],
   pads: Pad[],
   silk: SilkSegment[],
-  excludeUuid?: string,
+  excludeUuids?: ReadonlySet<string>,
 ): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
-    if (fp.uuid === excludeUuid) continue;
+    if (excludeUuids?.has(fp.uuid)) continue;
     const box = computeFootprintBBox(fp, pads, silk);
     const color = fp.flipped ? KICAD_THEME.courtyardBack : KICAD_THEME.courtyardFront;
     g.rect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY).stroke({ width: 0.05, color });

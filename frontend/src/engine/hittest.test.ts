@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SpatialGrid, type HitTestEntry } from "./hittest";
+import { intersects, SpatialGrid, type HitTestEntry } from "./hittest";
 
 function entry(uuid: string, bbox: HitTestEntry["bbox"], layerOrder = 0): HitTestEntry {
   return { uuid, bbox, layerOrder };
@@ -44,5 +44,26 @@ describe("SpatialGrid", () => {
   it("handles an empty grid", () => {
     const grid = new SpatialGrid([]);
     expect(grid.hitTest(0, 0)).toBeNull();
+  });
+});
+
+// intersects is the marquee (box) select building block (engine.ts's
+// resolveMarquee): every hit-test entry whose bbox intersects the drag
+// rectangle gets selected.
+describe("intersects", () => {
+  it("is true for overlapping boxes", () => {
+    expect(intersects({ minX: 0, minY: 0, maxX: 4, maxY: 4 }, { minX: 2, minY: 2, maxX: 6, maxY: 6 })).toBe(true);
+  });
+
+  it("is true when one box fully contains the other", () => {
+    expect(intersects({ minX: 0, minY: 0, maxX: 10, maxY: 10 }, { minX: 2, minY: 2, maxX: 3, maxY: 3 })).toBe(true);
+  });
+
+  it("is true for boxes that only touch at an edge", () => {
+    expect(intersects({ minX: 0, minY: 0, maxX: 2, maxY: 2 }, { minX: 2, minY: 0, maxX: 4, maxY: 2 })).toBe(true);
+  });
+
+  it("is false for disjoint boxes", () => {
+    expect(intersects({ minX: 0, minY: 0, maxX: 2, maxY: 2 }, { minX: 10, minY: 10, maxX: 12, maxY: 12 })).toBe(false);
   });
 });

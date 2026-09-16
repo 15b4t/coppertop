@@ -31,7 +31,10 @@ function bboxArea(b: BBox): number {
   return Math.max(0, b.maxX - b.minX) * Math.max(0, b.maxY - b.minY);
 }
 
-function intersects(a: BBox, b: BBox): boolean {
+/** Exported for marquee (box) select, engine.ts's resolveMarquee: a plain
+ * bbox-vs-bbox overlap test (a point query is just a zero-area bbox, which
+ * is why SpatialGrid.hitTest below doesn't need its own separate check). */
+export function intersects(a: BBox, b: BBox): boolean {
   return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 }
 

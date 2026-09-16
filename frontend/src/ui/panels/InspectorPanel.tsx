@@ -33,6 +33,7 @@ const SELECTION_LABELS: Record<Selected["kind"], string> = {
  */
 export function InspectorPanel({ engine }: InspectorPanelProps) {
   const [selected, setSelected] = useState<Selected | null>(null);
+  const [selectionCount, setSelectionCount] = useState(0);
   const [writeAccess, setWriteAccess] = useState(false);
   // A ref, not state: docVersionChanged's handler must always read the
   // CURRENTLY selected object, not whatever was selected when the effect
@@ -48,6 +49,7 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
     const unsubs = [
       engine.events.on("selectionChanged", (uuids) => {
         selectedUuidRef.current = uuids[0] ?? null;
+        setSelectionCount(uuids.length);
         refresh();
       }),
       // A move/rotate/flip/edit/undo/redo can change the selected object's
@@ -58,6 +60,24 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
     ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [engine]);
+
+  // A multi-selection (always footprints, engine.ts's selectedUuids doc
+  // comment) has no per-field editing here -- just a summary and a way to
+  // delete/lock the whole group. Single-selection (below) is unaffected.
+  if (selectionCount > 1) {
+    return (
+      <div className="p-3 text-[12.5px] leading-relaxed text-app-dim">
+        <div className="mb-3">
+          <span className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-app-accent uppercase">
+            {selectionCount} objects selected
+          </span>
+        </div>
+        <Button variant="danger" size="sm" disabled={!writeAccess} onClick={() => engine?.deleteSelected()}>
+          Delete all (Del)
+        </Button>
+      </div>
+    );
+  }
 
   if (!selected) {
     return (

@@ -233,7 +233,7 @@ describe("bakeFootprintCourtyard", () => {
     // Nothing to assert on the drawn geometry directly (Graphics doesn't
     // expose its draw calls), but this must not throw when the only
     // footprint is excluded, leaving nothing to draw.
-    expect(bakeFootprintCourtyard([fp], pads, [], "dragged")).toBeDefined();
+    expect(bakeFootprintCourtyard([fp], pads, [], new Set(["dragged"]))).toBeDefined();
   });
 });
 

@@ -37,7 +37,7 @@ import {
 import { pickGridSpacingMm, positiveMod } from "./grid";
 import { bakeRatsnest, computeRatsnest, type RatsnestMode } from "./ratsnest";
 import { bakeZoneFillsChunked } from "./zones";
-import { SpatialGrid, type HitTestEntry } from "./hittest";
+import { SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
 import { DragSession, snap, type Point } from "./lift";
 import { findSnapCandidate } from "./routingSnap";
 import { KICAD_THEME } from "./theme";
@@ -330,11 +330,16 @@ export class PCBViewerEngine {
   private meta: BoardLoadMeta | null = null;
   private pendingBuffers = new Map<number, DecodedBuffer>();
   private hitGrid: SpatialGrid | null = null;
+  /** Every entry buildHitGrid fed into this.hitGrid, kept alongside it
+   * (SpatialGrid itself only exposes point hitTest) so a marquee-select
+   * drag can test every candidate's bbox against the drag rectangle --
+   * see resolveMarquee. */
+  private hitGridEntries: HitTestEntry[] = [];
   private readonly dragSession = new DragSession();
   private markersLayer: Graphics | null = null;
   private geometryLayer: Graphics | null = null;
   private courtyardLayer: Graphics | null = null;
-  private selectionLayer: Graphics | null = null;
+  private selectionLayer: Container | null = null;
   private outlineLayer: Graphics | null = null;
   private zoneLayer: Container | null = null;
   /** The meta.zones array this.zoneLayer was built from (identity, not
@@ -396,16 +401,30 @@ export class PCBViewerEngine {
   private lastCursorEmit = 0;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
-  /** The dragged footprint's real pad/silk geometry, re-baked once at
-   * local-origin (its own pos zeroed out, angle/flip preserved) so it's
-   * already correctly rotated/mirrored -- pointermove then only ever sets
-   * .position, never rebuilds the geometry (transform only). */
-  private hotGeometry: Graphics | null = null;
+  /** Every currently-lifted footprint's real pad/silk geometry, re-baked
+   * once each at local-origin (its own pos zeroed out, angle/flip
+   * preserved) so each is already correctly rotated/mirrored, then placed
+   * as a child of this shared Container at its own absolute start
+   * position. pointermove then only ever sets the CONTAINER's own
+   * position to the pointer's raw (dx, dy) since drag start -- PixiJS
+   * composes that with each child's own position automatically, so a
+   * multi-footprint drag needs exactly one shared delta, not N independent
+   * ones (see DragState's own doc comment). Never rebuilds geometry
+   * mid-drag (transform only). */
+  private hotGeometry: Container | null = null;
 
+  /** Non-null while one or more footprints are being dragged together.
+   * uuids is every LIFTED footprint (the unlocked subset of whatever was
+   * selected when the drag began -- a locked member of the selection is
+   * excluded from the lift entirely, same rule as a lone locked
+   * footprint's today). startPositions is each one's own authoritative
+   * (x, y) at drag start, keyed by uuid -- pointerup computes each one's
+   * own final position as startPositions.get(uuid) + the one shared
+   * (dx, dy), then sends one MOVE_COMPONENT per uuid. */
   private drag: {
-    uuid: string;
+    uuids: string[];
     startWorld: { x: number; y: number };
-    startPos: { x: number; y: number };
+    startPositions: Map<string, { x: number; y: number }>;
   } | null = null;
 
   /** An empty-space pointerdown pans the camera instead of lifting a
@@ -413,30 +432,44 @@ export class PCBViewerEngine {
    * lives in the (unscaled) stage's coordinate space. */
   private pan: { startScreen: { x: number; y: number }; startPos: { x: number; y: number } } | null =
     null;
+  /** Non-null while a Shift+drag from empty canvas is building a marquee
+   * (box) selection -- see onPointerDown's own comment for why this is
+   * shift-gated rather than replacing plain-drag's existing pan gesture. */
+  private marqueeStart: { x: number; y: number } | null = null;
+  private marqueeLayer: Graphics | null = null;
   private cameraInitialized = false;
   /** Bounds fitToView()'s zero-screen retry (see its own doc comment) so a
    * canvas that never gets a real size (e.g. a detached/hidden tab) can't
    * schedule requestAnimationFrame callbacks forever. */
   private fitToViewRetries = 0;
 
-  /** The one in-flight mutation whose optimistic local apply NACK would
+  /** Every in-flight mutation whose optimistic local apply a NACK would
    * need to roll back ("NACK ... client rolls back to pre-drag
-   * transform"). Cleared on ACK (the optimistic value was correct) or
-   * NACK (rolled back). Phase 1 sends one mutation per gesture and this
-   * engine only ever has one selection, so at most one is ever pending --
-   * moveSelected/rotateSelected/flipSelected each refuse to start a new
-   * gesture while this is still set, which is what actually keeps that
-   * true rather than merely assuming it (a rapid second drag/rotate/flip
-   * before the first's ACK/NACK returns would otherwise silently drop the
-   * first mutation's rollback data, or roll back to the wrong baseline). */
-  private pendingRollback: {
-    seq: number;
-    uuid: string;
-    pos: [number, number, number];
-    layer: string;
-    flipped: boolean;
-  } | null = null;
+   * transform"), keyed by the protocol seq ACK/NACK answers. A
+   * multi-footprint move sends one MOVE_COMPONENT per footprint, so N of
+   * these can legitimately be pending at once; moveSelectedMany/
+   * rotateSelected/flipSelected each refuse to start a new gesture against
+   * a uuid that already has one pending (isPendingFor), which is what
+   * actually keeps a single uuid's rollback data from being silently
+   * overwritten by a second gesture on the SAME object before the first's
+   * ACK/NACK returns -- a pending move on a DIFFERENT uuid no longer blocks
+   * this one, unlike the single-slot version this replaces. */
+  private pendingRollbacks = new Map<
+    number,
+    { uuid: string; pos: [number, number, number]; layer: string; flipped: boolean }
+  >();
 
+  /** Every currently multi-selected footprint (uuid -> "footprint";
+   * multi-select is deliberately footprint-only -- segments/vias/graphics/
+   * text have no MOVE mutation to drag with and no meaningful multi-object
+   * batch operation here, so a click on one of them always falls back to
+   * the single-object selectedUuid/selectedKind path below, clearing this
+   * map). Insertion-ordered: selectedUuid/selectedKind always mirror
+   * whichever entry was most recently added (or the sole remaining one
+   * after a toggle-off), so rotate/flip/inspector single-object editing --
+   * which have no multi-object form -- still have one well-defined target
+   * even when several footprints are selected. */
+  private selectedUuids = new Map<string, SelectedKind>();
   private selectedUuid: string | null = null;
   private selectedKind: SelectedKind | null = null;
   private writeAccess = false;
@@ -733,8 +766,7 @@ export class PCBViewerEngine {
       case "ACK": {
         this.docVersion = frame.doc_version;
         this.events.emit("docVersionChanged", frame.doc_version);
-        const hadPendingRollback = this.pendingRollback?.seq === frame.seq;
-        if (hadPendingRollback) this.pendingRollback = null;
+        const hadPendingRollback = this.pendingRollbacks.delete(frame.seq);
         // CREATE_ZONE/CREATE_FOOTPRINT need a fresh BOARD_LOAD to render
         // correctly -- see requestFreshBoardLoad's doc comment. Checked
         // before the generic apply-and-rebake path below since there is
@@ -744,11 +776,11 @@ export class PCBViewerEngine {
           break;
         }
         // MOVE/ROTATE/FLIP already applied their own result optimistically
-        // (moveSelected/rotateSelected set pendingRollback for exactly the
-        // seq this ACK answers); re-applying it here would just be a
-        // harmless no-op, but doing it unconditionally would double the
-        // rebake on every drag. UNDO/REDO never applied anything -- this
-        // is their only chance to actually update the rendered board.
+        // (moveSelectedMany/rotateSelected/flipSelected set a pendingRollbacks
+        // entry for exactly the seq this ACK answers); re-applying it here
+        // would just be a harmless no-op, but doing it unconditionally would
+        // double the rebake on every drag. UNDO/REDO never applied anything
+        // -- this is their only chance to actually update the rendered board.
         if (!hadPendingRollback && frame.target_uuid && frame.action) {
           this.applyPatchToLocalMeta(frame.target_uuid, frame.action, frame.parameters ?? {});
           this.rebake();
@@ -783,25 +815,40 @@ export class PCBViewerEngine {
     }
   }
 
-  /** Undoes moveSelected/rotateSelected's optimistic local apply ("NACK
-   * rolls back to pre-drag transform") if this NACK is for that
-   * still-pending mutation. */
+  /** Undoes moveSelectedMany/rotateSelected/flipSelected's optimistic local
+   * apply ("NACK rolls back to pre-drag transform") for whichever ONE
+   * footprint this NACK's seq answers -- other footprints from the same
+   * multi-drag gesture with their own still-pending seq are untouched. */
   private rollbackIfPending(nackSeq: number): void {
-    if (!this.pendingRollback || this.pendingRollback.seq !== nackSeq || !this.meta) return;
-    const fp = this.meta.footprints.find((f) => f.uuid === this.pendingRollback?.uuid);
+    const rollback = this.pendingRollbacks.get(nackSeq);
+    if (!rollback || !this.meta) return;
+    this.pendingRollbacks.delete(nackSeq);
+    const fp = this.meta.footprints.find((f) => f.uuid === rollback.uuid);
     if (fp) {
       // Only a flip's optimistic apply touches decodedPads/decodedSilk (via
       // applyFlipTransform's mirrorFootprintGeometry call) -- move/rotate
       // never change `flipped`, so this only re-mirrors when undoing a
       // flip specifically, restoring the pre-flip local geometry.
-      const undoingAFlip = fp.flipped !== this.pendingRollback.flipped;
-      fp.pos = this.pendingRollback.pos;
-      fp.layer = this.pendingRollback.layer;
-      fp.flipped = this.pendingRollback.flipped;
+      const undoingAFlip = fp.flipped !== rollback.flipped;
+      fp.pos = rollback.pos;
+      fp.layer = rollback.layer;
+      fp.flipped = rollback.flipped;
       if (undoingAFlip) mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk);
     }
-    this.pendingRollback = null;
     this.rebake();
+  }
+
+  /** Whether uuid already has a move/rotate/flip in flight -- moveSelectedMany/
+   * rotateSelected/flipSelected each refuse to start a new gesture against a
+   * uuid that's already pending, which is what actually keeps a single
+   * uuid's rollback data from being silently overwritten by a second
+   * gesture on the SAME object before the first's ACK/NACK returns (a
+   * pending mutation on a DIFFERENT uuid doesn't block this one). */
+  private isPendingFor(uuid: string): boolean {
+    for (const r of this.pendingRollbacks.values()) {
+      if (r.uuid === uuid) return true;
+    }
+    return false;
   }
 
   /** Applies KiCad's FLIP_COMPONENT transform to local footprint metadata
@@ -924,10 +971,18 @@ export class PCBViewerEngine {
           this.requestFreshBoardLoad();
           return;
         }
-        if (this.selectedUuid === targetUuid) {
-          this.selectedUuid = null;
-          this.selectedKind = null;
-          this.events.emit("selectionChanged", []);
+        {
+          const wasInMultiSelection = this.selectedUuids.delete(targetUuid);
+          const wasPrimary = this.selectedUuid === targetUuid;
+          if (wasPrimary) {
+            const remaining = [...this.selectedUuids.keys()];
+            const last = remaining.at(-1) ?? null;
+            this.selectedUuid = last;
+            this.selectedKind = last ? "footprint" : null;
+          }
+          if (wasInMultiSelection || wasPrimary) {
+            this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+          }
         }
         break;
       }
@@ -1049,7 +1104,7 @@ export class PCBViewerEngine {
     this.rebakeSelectionHighlight();
     this.applyLayerVisibility();
 
-    this.hitGrid = buildHitGrid(
+    const hitGridResult = buildHitGrid(
       this.meta.footprints,
       this.decodedPads,
       this.decodedSilk,
@@ -1058,6 +1113,8 @@ export class PCBViewerEngine {
       this.sessionGraphics,
       this.sessionTexts,
     );
+    this.hitGrid = hitGridResult.grid;
+    this.hitGridEntries = hitGridResult.entries;
 
     this.events.emit("liveViolationsChanged", runPcbLiveChecks(this.meta.footprints, this.decodedPads));
 
@@ -1238,93 +1295,108 @@ export class PCBViewerEngine {
    * below. Uses the pads/silk already decoded by the last rebake() rather
    * than re-decoding the raw buffer on every drag frame.
    */
-  private rebakeGeometry(excludeUuid?: string): void {
+  private rebakeGeometry(excludeUuids?: ReadonlySet<string>): void {
     if (!this.meta) return;
     if (this.geometryLayer) this.world.removeChild(this.geometryLayer);
     this.geometryLayer = bakeFootprintGeometry(
       this.meta.footprints,
       this.decodedPads,
       this.decodedSilk,
-      excludeUuid,
+      excludeUuids,
       this.highlightedNetId,
     );
     this.world.addChild(this.geometryLayer);
   }
 
   /**
-   * (Re)draws the footprint-marker layer, optionally excluding one
-   * footprint -- the "remove from the baked layer" half of a drag lift.
+   * (Re)draws the footprint-marker layer, optionally excluding some
+   * footprints -- the "remove from the baked layer" half of a drag lift.
    * Never touches the camera (fitToView), unlike rebake(), so it's
    * safe to call mid-drag without the view jumping.
    */
-  private rebakeMarkers(excludeUuid?: string): void {
+  private rebakeMarkers(excludeUuids?: ReadonlySet<string>): void {
     if (!this.meta) return;
     if (this.markersLayer) this.world.removeChild(this.markersLayer);
-    const footprints = excludeUuid
-      ? this.meta.footprints.filter((f) => f.uuid !== excludeUuid)
+    const footprints = excludeUuids
+      ? this.meta.footprints.filter((f) => !excludeUuids.has(f.uuid))
       : this.meta.footprints;
     this.markersLayer = bakeFootprintMarkers(footprints);
     this.world.addChild(this.markersLayer);
   }
 
   /** (Re)draws every footprint's courtyard-colored bbox outline, optionally
-   * excluding one -- same drag-lift exclusion pattern as rebakeGeometry/
-   * rebakeMarkers, so the actively-dragged footprint's outline doesn't lag
+   * excluding some -- same drag-lift exclusion pattern as rebakeGeometry/
+   * rebakeMarkers, so an actively-dragged footprint's outline doesn't lag
    * behind its moving geometry mid-drag (it simply isn't drawn until the
    * drag ends and the next rebake() picks it back up at its new position,
    * same as the origin marker already behaves during a drag). */
-  private rebakeCourtyard(excludeUuid?: string): void {
+  private rebakeCourtyard(excludeUuids?: ReadonlySet<string>): void {
     if (!this.meta) return;
     if (this.courtyardLayer) this.world.removeChild(this.courtyardLayer);
-    this.courtyardLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuid);
+    this.courtyardLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuids);
     this.world.addChild(this.courtyardLayer);
   }
 
-  /** (Re)draws the selected object's highlight outline, or clears it if
-   * nothing is selected (or the selection is the one being excluded, e.g.
-   * mid-drag -- see rebakeCourtyard's doc comment for why that lag is
-   * acceptable rather than updated every pointermove). Dispatches on
-   * selectedKind: a footprint keeps Phase 1's own bbox-outline highlight;
-   * a segment/via (the object lifecycle protocol) gets the bake.ts
-   * counterparts added alongside this task. */
-  private rebakeSelectionHighlight(excludeUuid?: string): void {
+  /** (Re)draws every selected object's highlight outline into one shared
+   * Container, or clears it if nothing is selected (or every selected
+   * object is being excluded, e.g. mid-drag -- see rebakeCourtyard's doc
+   * comment for why that lag is acceptable rather than updated every
+   * pointermove). Footprints come from selectedUuids (multi-select is
+   * footprint-only, see its own doc comment); a non-footprint single
+   * selection (segment/via/graphic/text) is still driven by
+   * selectedUuid/selectedKind, since it's never in selectedUuids at all. */
+  private rebakeSelectionHighlight(excludeUuids?: ReadonlySet<string>): void {
     if (this.selectionLayer) {
       this.world.removeChild(this.selectionLayer);
       this.selectionLayer = null;
     }
-    if (!this.selectedUuid || this.selectedUuid === excludeUuid) return;
-    if (this.selectedKind === "segment") {
-      const seg = this.sessionSegments.get(this.selectedUuid);
-      if (!seg) return;
-      this.selectionLayer = bakeSegmentHighlight(seg);
-      this.world.addChild(this.selectionLayer);
-      return;
+    const container = new Container();
+    let any = false;
+
+    if (this.meta) {
+      for (const uuid of this.selectedUuids.keys()) {
+        if (excludeUuids?.has(uuid)) continue;
+        const fp = this.meta.footprints.find((f) => f.uuid === uuid);
+        if (!fp) continue;
+        container.addChild(bakeSelectionHighlight(fp, this.decodedPads, this.decodedSilk));
+        any = true;
+      }
     }
-    if (this.selectedKind === "via") {
-      const via = this.sessionVias.get(this.selectedUuid);
-      if (!via) return;
-      this.selectionLayer = bakeViaHighlight(via);
-      this.world.addChild(this.selectionLayer);
-      return;
+
+    if (this.selectedUuid && !excludeUuids?.has(this.selectedUuid)) {
+      if (this.selectedKind === "segment") {
+        const seg = this.sessionSegments.get(this.selectedUuid);
+        if (seg) {
+          container.addChild(bakeSegmentHighlight(seg));
+          any = true;
+        }
+      } else if (this.selectedKind === "via") {
+        const via = this.sessionVias.get(this.selectedUuid);
+        if (via) {
+          container.addChild(bakeViaHighlight(via));
+          any = true;
+        }
+      } else if (this.selectedKind === "graphic") {
+        const g = this.sessionGraphics.get(this.selectedUuid);
+        if (g) {
+          container.addChild(bakeGraphicHighlight(g));
+          any = true;
+        }
+      } else if (this.selectedKind === "text") {
+        const t = this.sessionTexts.get(this.selectedUuid);
+        if (t) {
+          container.addChild(bakeTextHighlight(t));
+          any = true;
+        }
+      }
+      // selectedKind === "footprint" is already covered by the
+      // selectedUuids loop above -- a footprint's own uuid is always kept
+      // in sync with selectedUuids, so drawing it again here would double
+      // the outline.
     }
-    if (this.selectedKind === "graphic") {
-      const g = this.sessionGraphics.get(this.selectedUuid);
-      if (!g) return;
-      this.selectionLayer = bakeGraphicHighlight(g);
-      this.world.addChild(this.selectionLayer);
-      return;
-    }
-    if (this.selectedKind === "text") {
-      const t = this.sessionTexts.get(this.selectedUuid);
-      if (!t) return;
-      this.selectionLayer = bakeTextHighlight(t);
-      this.world.addChild(this.selectionLayer);
-      return;
-    }
-    if (!this.meta) return;
-    const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
-    if (!fp) return;
-    this.selectionLayer = bakeSelectionHighlight(fp, this.decodedPads, this.decodedSilk);
+
+    if (!any) return;
+    this.selectionLayer = container;
     this.world.addChild(this.selectionLayer);
   }
 
@@ -1430,6 +1502,23 @@ export class PCBViewerEngine {
     return "footprint";
   }
 
+  /** Every footprint uuid (marquee/multi-select is footprint-only, see
+   * selectedUuids' own doc comment) whose hit-test bbox intersects the
+   * rectangle between a and b -- a plain linear scan over hitGridEntries
+   * (built once per rebake, not per frame), same performance reasoning as
+   * findSnapCandidate: this only runs once per marquee-drag release. */
+  private resolveMarquee(a: Point, b: Point): string[] {
+    const box: BBox = {
+      minX: Math.min(a.x, b.x),
+      maxX: Math.max(a.x, b.x),
+      minY: Math.min(a.y, b.y),
+      maxY: Math.max(a.y, b.y),
+    };
+    return this.hitGridEntries
+      .filter((e) => this.kindOf(e.uuid) === "footprint" && intersects(e.bbox, box))
+      .map((e) => e.uuid);
+  }
+
   private onPointerDown(ev: FederatedPointerEvent): void {
     const local = this.world.toLocal(ev.global);
 
@@ -1465,32 +1554,91 @@ export class PCBViewerEngine {
 
     if (!this.hitGrid) return;
     const hit = this.hitGrid.hitTest(local.x, local.y);
-    this.selectedUuid = hit?.uuid ?? null;
-    this.selectedKind = hit ? this.kindOf(hit.uuid) : null;
-    this.events.emit("selectionChanged", hit ? [hit.uuid] : []);
+    const hitKind = hit ? this.kindOf(hit.uuid) : null;
+    const shift = ev.shiftKey;
 
-    if (!hit || this.selectedKind !== "footprint" || !this.writeAccess || !this.meta) {
+    if (hit && hitKind === "footprint") {
+      if (shift) {
+        // Shift+click a footprint: toggle its membership in the
+        // multi-selection. Never starts a drag on its own (a shift-click is
+        // purely a selection-modifier gesture in this design) -- release
+        // without moving is enough to change the selection.
+        if (this.selectedUuids.has(hit.uuid)) {
+          this.selectedUuids.delete(hit.uuid);
+        } else {
+          this.selectedUuids.set(hit.uuid, "footprint");
+        }
+        const last = [...this.selectedUuids.keys()].at(-1) ?? null;
+        this.selectedUuid = last;
+        this.selectedKind = last ? "footprint" : null;
+        this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+        this.rebakeSelectionHighlight();
+        return;
+      }
+      if (!this.selectedUuids.has(hit.uuid)) {
+        // Clicked a footprint outside the current multi-selection: replace
+        // it with just this one (matches single-select behavior when there
+        // was no multi-selection to begin with).
+        this.selectedUuids = new Map([[hit.uuid, "footprint"]]);
+      }
+      // else: clicked one of an already-multi-selected footprint -- keep
+      // the whole selection intact so the drag below moves the group.
+      this.selectedUuid = hit.uuid;
+      this.selectedKind = "footprint";
+      this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+    } else if (hit) {
+      // A non-footprint hit (segment/via/graphic/text): single-select
+      // only -- multi-select is footprint-only (selectedUuids' own doc
+      // comment).
+      this.selectedUuids.clear();
+      this.selectedUuid = hit.uuid;
+      this.selectedKind = hitKind;
+      this.events.emit("selectionChanged", [hit.uuid]);
+    } else if (!shift) {
+      // Empty canvas, no shift: deselect (matches this engine's original
+      // single-select behavior).
+      this.selectedUuids.clear();
+      this.selectedUuid = null;
+      this.selectedKind = null;
+      this.events.emit("selectionChanged", []);
+    }
+    // else: empty canvas WITH shift -- preserve whatever's already
+    // selected; falls through to a possible marquee-add drag below.
+
+    if (!hit || hitKind !== "footprint" || !this.writeAccess || !this.meta) {
       // Empty space, a non-footprint object (segments/vias have no MOVE
       // mutation to drag with), or a hit this session can't mutate: pan
-      // instead of lifting a footprint. Read-only sessions can still look
-      // around. Selection may still have changed (e.g. selecting a segment,
-      // or selecting in a read-only session), so draw/clear the highlight
-      // normally -- no drag follows.
+      // instead of lifting a footprint (or, if shift is held and nothing
+      // was hit, arm a marquee-select drag instead -- see marqueeStart's
+      // own doc comment for why marquee is shift-gated rather than
+      // replacing plain-drag's existing pan gesture outright). Read-only
+      // sessions can still look around/select. Selection may still have
+      // changed above, so draw/clear the highlight normally.
       this.rebakeSelectionHighlight();
+      if (!hit && shift) {
+        this.marqueeStart = { x: local.x, y: local.y };
+        this.marqueeLayer = new Graphics();
+        this.world.addChild(this.marqueeLayer);
+        return;
+      }
       this.pan = {
         startScreen: { x: ev.global.x, y: ev.global.y },
         startPos: { x: this.world.position.x, y: this.world.position.y },
       };
       return;
     }
-    const fp = this.meta.footprints.find((f) => f.uuid === hit.uuid);
-    if (!fp) return;
 
-    if (fp.locked) {
-      // Selectable (so the inspector can show its locked state) but never
-      // lifted: dragging it would only produce a guaranteed
-      // NACK{reason:"locked"} after a round trip. Skipping the lift avoids
-      // that round trip and the optimistic-then-snap-back flash entirely.
+    // Only the unlocked members of the (possibly multi-) selection actually
+    // lift; a locked one is excluded from the drag entirely, same rule as
+    // this engine's original single-object lock gate.
+    const liftUuids = [...this.selectedUuids.keys()].filter((u) => {
+      const f = this.meta!.footprints.find((x) => x.uuid === u);
+      return f && !f.locked;
+    });
+    if (liftUuids.length === 0) {
+      // Every selected member is locked (including a lone locked
+      // footprint, preserving this engine's original single-object
+      // behavior exactly).
       this.rebakeSelectionHighlight();
       this.events.emit("mutationRejected", { reason: "locked" });
       this.pan = {
@@ -1500,26 +1648,33 @@ export class PCBViewerEngine {
       return;
     }
 
-    this.drag = { uuid: hit.uuid, startWorld: { x: local.x, y: local.y }, startPos: { x: fp.pos[0], y: fp.pos[1] } };
-    this.rebakeGeometry(hit.uuid); // lift: remove this footprint's real geometry...
-    this.rebakeMarkers(hit.uuid); // ...and its marker, from the baked layers
-    this.rebakeCourtyard(hit.uuid); // ...and its courtyard outline
+    const startPositions = new Map<string, { x: number; y: number }>();
+    const hotContainer = new Container();
+    const liftSet = new Set(liftUuids);
+    for (const u of liftUuids) {
+      const f = this.meta.footprints.find((x) => x.uuid === u)!;
+      startPositions.set(u, { x: f.pos[0], y: f.pos[1] });
+      // Re-bake just this footprint's own pads/silk at local origin (pos
+      // zeroed, angle/flip kept) so the lifted copy is already correctly
+      // rotated/mirrored; dragging only ever moves the container from here.
+      // Placed at its own absolute start position as a child of the shared
+      // hotContainer -- see hotGeometry's own doc comment for why moving
+      // just the parent by the pointer's raw delta is enough to move every
+      // lifted footprint together, without recomputing anything per child.
+      const liftedFp: FootprintMeta = { ...f, pos: [0, 0, f.pos[2]] };
+      const g = bakeFootprintGeometry([liftedFp], this.decodedPads, this.decodedSilk, undefined, this.highlightedNetId);
+      g.position.set(f.pos[0], f.pos[1]);
+      hotContainer.addChild(g);
+    }
+    this.drag = { uuids: liftUuids, startWorld: { x: local.x, y: local.y }, startPositions };
+    this.rebakeGeometry(liftSet); // lift: remove these footprints' real geometry...
+    this.rebakeMarkers(liftSet); // ...and their markers, from the baked layers
+    this.rebakeCourtyard(liftSet); // ...and their courtyard outlines
     // Highlight excluded during the drag itself (see rebakeCourtyard's doc
-    // comment); moveSelected/rotateSelected's own rebake() at drop redraws
-    // it at the new position.
-    this.rebakeSelectionHighlight(hit.uuid);
-    // Re-bake just this footprint's own pads/silk at local origin (pos
-    // zeroed, angle/flip kept) so the lifted copy is already correctly
-    // rotated/mirrored; dragging only ever moves the container from here.
-    const liftedFp: FootprintMeta = { ...fp, pos: [0, 0, fp.pos[2]] };
-    this.hotGeometry = bakeFootprintGeometry(
-      [liftedFp],
-      this.decodedPads,
-      this.decodedSilk,
-      undefined,
-      this.highlightedNetId,
-    );
-    this.hotGeometry.position.set(fp.pos[0], fp.pos[1]);
+    // comment); moveSelectedMany's own rebake() at drop redraws it at the
+    // new position.
+    this.rebakeSelectionHighlight(liftSet);
+    this.hotGeometry = hotContainer;
     this.world.addChild(this.hotGeometry);
   }
 
@@ -1555,11 +1710,25 @@ export class PCBViewerEngine {
       return;
     }
     if (this.drag && this.hotGeometry) {
+      // Every lifted footprint's Graphics child already sits at its own
+      // absolute start position within hotGeometry (see onPointerDown) --
+      // moving just the shared parent container by the pointer's raw delta
+      // since drag start is enough to move all of them together.
       const local = this.world.toLocal(ev.global);
-      this.hotGeometry.position.set(
-        this.drag.startPos.x + (local.x - this.drag.startWorld.x),
-        this.drag.startPos.y + (local.y - this.drag.startWorld.y),
-      );
+      this.hotGeometry.position.set(local.x - this.drag.startWorld.x, local.y - this.drag.startWorld.y);
+      return;
+    }
+    if (this.marqueeStart && this.marqueeLayer) {
+      const local = this.world.toLocal(ev.global);
+      this.marqueeLayer.clear();
+      const x = Math.min(this.marqueeStart.x, local.x);
+      const y = Math.min(this.marqueeStart.y, local.y);
+      const w = Math.abs(local.x - this.marqueeStart.x);
+      const h = Math.abs(local.y - this.marqueeStart.y);
+      this.marqueeLayer
+        .rect(x, y, w, h)
+        .fill({ color: KICAD_THEME.selection, alpha: 0.12 })
+        .stroke({ width: 0.1 / this.world.scale.x, color: KICAD_THEME.selection, alpha: 0.9 });
       return;
     }
     if (this.pan) {
@@ -1875,6 +2044,26 @@ export class PCBViewerEngine {
       }
       return;
     }
+    if (this.marqueeStart) {
+      const start = this.marqueeStart;
+      this.marqueeStart = null;
+      if (this.marqueeLayer) {
+        this.world.removeChild(this.marqueeLayer);
+        this.marqueeLayer.destroy();
+        this.marqueeLayer = null;
+      }
+      const end = this.world.toLocal(ev.global);
+      const hits = this.resolveMarquee(start, end);
+      for (const uuid of hits) this.selectedUuids.set(uuid, "footprint");
+      const last = hits.at(-1);
+      if (last) {
+        this.selectedUuid = last;
+        this.selectedKind = "footprint";
+      }
+      this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+      this.rebakeSelectionHighlight();
+      return;
+    }
     if (this.pan) {
       this.pan = null;
       return;
@@ -1883,7 +2072,7 @@ export class PCBViewerEngine {
     const local = this.world.toLocal(ev.global);
     const dx = local.x - this.drag.startWorld.x;
     const dy = local.y - this.drag.startWorld.y;
-    const uuid = this.drag.uuid;
+    const uuids = this.drag.uuids;
 
     this.drag = null;
     if (this.hotGeometry) {
@@ -1895,53 +2084,78 @@ export class PCBViewerEngine {
       // Pure click, nothing to send: undo the lift on both layers.
       this.rebakeGeometry();
       this.rebakeMarkers();
+      this.rebakeCourtyard();
+      this.rebakeSelectionHighlight();
       return;
     }
-    this.moveSelected(dx, dy, uuid);
+    this.moveSelectedMany(dx, dy, uuids);
+  }
+
+  /** Single-object convenience wrapper over moveSelectedMany -- kept for
+   * API stability (its signature/default is unchanged), delegates entirely
+   * to the generalized multi-object path. */
+  moveSelected(dx: number, dy: number, targetUuid = this.selectedUuid, snapEnabled = true): void {
+    if (!targetUuid) return;
+    this.moveSelectedMany(dx, dy, [targetUuid], snapEnabled);
   }
 
   /**
-   * Sends one MOVE_COMPONENT for the current selection (one mutation
-   * per gesture). snapEnabled matches the modifier-key contract.
+   * Sends one MOVE_COMPONENT per footprint in targetUuids -- the real drag/
+   * align entry point (one shared (dx, dy), applied independently to each
+   * footprint's own authoritative position). snapEnabled matches the
+   * modifier-key contract. A locked footprint, or one that already has a
+   * move/rotate/flip in flight (isPendingFor), is silently skipped rather
+   * than aborting the whole batch -- the rest of the selection still moves.
    *
    * Applies the snapped result to the local view immediately (optimistic;
    * the protocol's NACK handling -- "client rolls back to pre-drag transform" -- only
    * makes sense if something was applied before the round-trip completed)
    * rather than waiting for ACK/PATCH, since a full rebake only happens on
    * PATCH (another session's mutation) -- ACK alone never re-bakes, so
-   * without this the moved footprint would visually snap back to its old
-   * position the instant the drag ends. handleControlFrame rolls this back
-   * on NACK.
+   * without this the moved footprint(s) would visually snap back to their
+   * old position the instant the drag ends. handleControlFrame rolls each
+   * one back independently on its own NACK (rollbackIfPending).
+   *
+   * doc_version bookkeeping: the server rejects any message whose
+   * doc_version doesn't exactly match its own current one
+   * (ws/router.go's NackStaleVersion check), and a successful
+   * MOVE_COMPONENT bumps it by exactly 1. This engine's own this.docVersion
+   * only updates once each ACK actually returns (async) -- sending every
+   * message in this loop with today's this.docVersion would stamp all but
+   * the first with an already-stale value the instant the first ACK lands,
+   * NACKing the rest and forcing a RESYNC (confirmed in a real multi-drag
+   * browser check). Tracked locally here instead, incremented once per
+   * send, assuming each prior send in THIS batch succeeds -- true for the
+   * WS connection's own single-read-pump, in-order processing, and the
+   * only thing that could invalidate it (a genuinely concurrent edit from
+   * another session racing in mid-batch) is already handled by the normal
+   * NACK/rollback path for whichever entry that hits.
    */
-  moveSelected(dx: number, dy: number, targetUuid = this.selectedUuid, snapEnabled = true): void {
-    if (!targetUuid || !this.meta || !this.protocol || !this.writeAccess) return;
-    const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
-    if (!fp) return;
-    if (fp.locked) {
-      this.events.emit("mutationRejected", { reason: "locked" });
-      return;
+  moveSelectedMany(dx: number, dy: number, targetUuids: readonly string[], snapEnabled = true): void {
+    if (!this.meta || !this.protocol || !this.writeAccess) return;
+    let movedAny = false;
+    let optimisticDocVersion = this.docVersion;
+    for (const targetUuid of targetUuids) {
+      const fp = this.meta.footprints.find((f) => f.uuid === targetUuid);
+      if (!fp || fp.locked || this.isPendingFor(targetUuid)) continue;
+      const prevPos = [...fp.pos] as [number, number, number];
+      const { x, y } = this.dragSession.computePosition(
+        { x: fp.pos[0], y: fp.pos[1] },
+        { x: dx, y: dy },
+        snapEnabled,
+      );
+      fp.pos = [x, y, fp.pos[2]];
+      const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, optimisticDocVersion);
+      optimisticDocVersion++;
+      this.pendingRollbacks.set(seq, { uuid: targetUuid, pos: prevPos, layer: fp.layer, flipped: fp.flipped });
+      movedAny = true;
     }
-    // pendingRollback holds at most one entry (see its doc comment) -- a
-    // second gesture started before the first's ACK/NACK returns would
-    // silently overwrite it, dropping the first mutation's rollback data
-    // if it's later NACK'd. Refusing to start a new gesture while one is
-    // still in flight is what actually keeps that assumption true, rather
-    // than merely asserting it.
-    if (this.pendingRollback) return;
-    const prevPos = [...fp.pos] as [number, number, number];
-    const { x, y } = this.dragSession.computePosition(
-      { x: fp.pos[0], y: fp.pos[1] },
-      { x: dx, y: dy },
-      snapEnabled,
-    );
-    fp.pos = [x, y, fp.pos[2]];
-    this.rebake();
-    const seq = this.protocol.send("MOVE_COMPONENT", targetUuid, { x, y }, this.docVersion);
-    this.pendingRollback = { seq, uuid: targetUuid, pos: prevPos, layer: fp.layer, flipped: fp.flipped };
+    if (movedAny) this.rebake();
   }
 
-  /** Same optimistic-apply/rollback shape as moveSelected -- see its doc
-   * comment. */
+  /** Same optimistic-apply/rollback shape as moveSelectedMany -- see its doc
+   * comment. Rotate has no multi-object form (only ever the primary
+   * selectedUuid), unlike move. */
   rotateSelected(deltaAngle: number, snapEnabled = true): void {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
@@ -1950,25 +2164,25 @@ export class PCBViewerEngine {
       this.events.emit("mutationRejected", { reason: "locked" });
       return;
     }
-    if (this.pendingRollback) return; // see moveSelected's doc comment
+    if (this.isPendingFor(this.selectedUuid)) return; // see moveSelectedMany's doc comment
     const prevPos = [...fp.pos] as [number, number, number];
     const angle = this.dragSession.computeAngle(fp.pos[2], deltaAngle, snapEnabled);
     fp.pos = [fp.pos[0], fp.pos[1], angle];
     this.rebake();
     const seq = this.protocol.send("ROTATE_COMPONENT", this.selectedUuid, { angle }, this.docVersion);
-    this.pendingRollback = {
-      seq,
+    this.pendingRollbacks.set(seq, {
       uuid: this.selectedUuid,
       pos: prevPos,
       layer: fp.layer,
       flipped: fp.flipped,
-    };
+    });
   }
 
-  /** Same optimistic-apply/rollback shape as moveSelected/rotateSelected --
-   * see moveSelected's doc comment. FLIP_COMPONENT carries no parameters:
-   * the server already knows the target's current state, so
-   * nothing needs sending beyond the target_uuid. */
+  /** Same optimistic-apply/rollback shape as moveSelectedMany/rotateSelected
+   * -- see moveSelectedMany's doc comment. FLIP_COMPONENT carries no
+   * parameters: the server already knows the target's current state, so
+   * nothing needs sending beyond the target_uuid. No multi-object form,
+   * same reasoning as rotateSelected. */
   flipSelected(): void {
     if (!this.selectedUuid || !this.meta || !this.protocol || !this.writeAccess) return;
     const fp = this.meta.footprints.find((f) => f.uuid === this.selectedUuid);
@@ -1977,20 +2191,19 @@ export class PCBViewerEngine {
       this.events.emit("mutationRejected", { reason: "locked" });
       return;
     }
-    if (this.pendingRollback) return; // see moveSelected's doc comment
+    if (this.isPendingFor(this.selectedUuid)) return; // see moveSelectedMany's doc comment
     const prevPos = [...fp.pos] as [number, number, number];
     const prevLayer = fp.layer;
     const prevFlipped = fp.flipped;
     this.applyFlipTransform(fp);
     this.rebake();
     const seq = this.protocol.send("FLIP_COMPONENT", this.selectedUuid, {}, this.docVersion);
-    this.pendingRollback = {
-      seq,
+    this.pendingRollbacks.set(seq, {
       uuid: this.selectedUuid,
       pos: prevPos,
       layer: prevLayer,
       flipped: prevFlipped,
-    };
+    });
   }
 
   undo(): void {
@@ -2164,14 +2377,25 @@ export class PCBViewerEngine {
     this.protocol.send("EDIT_OBJECT", this.selectedUuid, params, this.docVersion);
   }
 
-  /** Delete tool / Delete-key entry point: sends DELETE_OBJECT for
-   * whatever's selected. Generic over object kind (backend/internal/
-   * session/structural.go's DeleteObject already supports "any of
-   * footprint, segment, or via") -- non-optimistic, same reasoning as
-   * editSelectedObject. */
+  /** Delete tool / Delete-key entry point: sends one DELETE_OBJECT per
+   * uuid in the current multi-selection, or the single non-footprint
+   * selectedUuid when selectedUuids is empty (a segment/via/graphic/text,
+   * which never populates selectedUuids -- see its own doc comment).
+   * Generic over object kind (backend/internal/session/structural.go's
+   * DeleteObject already supports "any of footprint, segment, or via") --
+   * non-optimistic, same reasoning as editSelectedObject. Tracks doc_version
+   * locally across the batch the same way moveSelectedMany does (see its
+   * own doc comment) -- confirmed by a real multi-delete browser check that
+   * stamping every send with today's this.docVersion NACKs everything past
+   * the first the instant it succeeds, forcing a RESYNC. */
   deleteSelected(): void {
-    if (!this.selectedUuid || !this.protocol || !this.writeAccess) return;
-    this.protocol.send("DELETE_OBJECT", this.selectedUuid, {}, this.docVersion);
+    if (!this.protocol || !this.writeAccess) return;
+    const uuids = this.selectedUuids.size > 0 ? [...this.selectedUuids.keys()] : this.selectedUuid ? [this.selectedUuid] : [];
+    let optimisticDocVersion = this.docVersion;
+    for (const uuid of uuids) {
+      this.protocol.send("DELETE_OBJECT", uuid, {}, optimisticDocVersion);
+      optimisticDocVersion++;
+    }
   }
 
   get hasWriteAccess(): boolean {
@@ -2286,9 +2510,19 @@ export class PCBViewerEngine {
    * selection or write access, so no need to duplicate that guard here.
    */
   private onKeyDown(ev: KeyboardEvent): void {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const target = ev.target as HTMLElement | null;
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+
+    // A small, explicit set of exceptions to the blanket "don't hijack
+    // browser shortcuts" rule below -- checked first so e.g. Ctrl+A selects
+    // every footprint instead of falling through to the guard and doing
+    // nothing.
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") {
+      this.selectAllFootprints();
+      ev.preventDefault();
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
     switch (ev.key.toLowerCase()) {
       case "r":
@@ -2309,8 +2543,14 @@ export class PCBViewerEngine {
       case "escape":
         // Discards an in-progress trace/via/zone/graphic/text draw without
         // leaving the tool (KiCad's own Escape behavior for an active
-        // drawing command), then returns to the select tool.
+        // drawing command), then returns to the select tool, and clears
+        // the current selection.
         this.setToolMode("select");
+        this.selectedUuids.clear();
+        this.selectedUuid = null;
+        this.selectedKind = null;
+        this.events.emit("selectionChanged", []);
+        this.rebakeSelectionHighlight();
         ev.preventDefault();
         break;
       case "enter":
@@ -2323,6 +2563,19 @@ export class PCBViewerEngine {
         }
         break;
     }
+  }
+
+  /** Ctrl/Cmd+A: selects every footprint on the board. Multi-select is
+   * footprint-only (selectedUuids' own doc comment), so segments/vias/
+   * graphics/text are never included here. */
+  private selectAllFootprints(): void {
+    if (!this.meta) return;
+    this.selectedUuids = new Map(this.meta.footprints.map((fp) => [fp.uuid, "footprint" as SelectedKind]));
+    const last = this.meta.footprints.at(-1);
+    this.selectedUuid = last?.uuid ?? null;
+    this.selectedKind = last ? "footprint" : null;
+    this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+    this.rebakeSelectionHighlight();
   }
 }
 
@@ -2349,7 +2602,7 @@ function buildHitGrid(
   vias: Map<string, Via>,
   graphics: Map<string, GraphicsSegment>,
   texts: Map<string, TextItem>,
-): SpatialGrid {
+): { grid: SpatialGrid; entries: HitTestEntry[] } {
   const entries: HitTestEntry[] = footprints.map((fp, i) => ({
     uuid: fp.uuid,
     bbox: computeFootprintBBox(fp, pads, silk),
@@ -2371,6 +2624,6 @@ function buildHitGrid(
   for (const [uuid, t] of texts) {
     entries.push({ uuid, bbox: textBBox(t), layerOrder: 400_000 + i++ });
   }
-  return new SpatialGrid(entries);
+  return { grid: new SpatialGrid(entries), entries };
 }
 
