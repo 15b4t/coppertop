@@ -14,6 +14,14 @@ import type { FootprintMeta, TextItem } from "../shared/protocol";
 import { localAngleToWorld, localToWorld, type Point } from "./transform";
 import type { BBox } from "./hittest";
 import { KICAD_THEME } from "./theme";
+import {
+  classifyLayerName,
+  classifySideMask,
+  copperBucketForMask,
+  copperGroupsForMask,
+  type CopperBucket,
+  type RealLayerId,
+} from "./realLayers";
 
 // layerMask uses the real bit convention the backend now computes
 // (view.segmentLayerMask/view.viaLayerMask/view.padLayerMask, all in
@@ -241,22 +249,65 @@ export interface SilkSegment {
   localX2: number;
   localY2: number;
   width: number;
+  /** 1 F.SilkS, 2 B.SilkS -- see RoleSilk/layerSideMask's own doc comment
+   * (backend/internal/view/project.go). Real per-segment data as of Phase A
+   * (2026-09-16): a footprint with silk on both sides can now actually be
+   * told apart, unlike the pre-Phase-A stride-5 shape, which had no layer
+   * field at all and inferred a side from the whole footprint's own flip
+   * state. */
+  layerMask: number;
 }
 
-/** Converts a decoded "silk" buffer (stride 5) into segments. */
+/** Converts a decoded "silk" buffer (stride 6) into segments. */
 export function parseSilk(buf: DecodedBuffer): SilkSegment[] {
-  if (buf.stride !== 5) {
-    throw new Error(`parseSilk: unexpected stride ${buf.stride}, want 5`);
+  if (buf.stride !== 6) {
+    throw new Error(`parseSilk: unexpected stride ${buf.stride}, want 6`);
   }
   const segs: SilkSegment[] = [];
   for (let i = 0; i < buf.elementCount; i++) {
-    const o = i * 5;
+    const o = i * 6;
     segs.push({
       localX1: buf.values[o],
       localY1: buf.values[o + 1],
       localX2: buf.values[o + 2],
       localY2: buf.values[o + 3],
       width: buf.values[o + 4],
+      layerMask: buf.values[o + 5],
+    });
+  }
+  return segs;
+}
+
+/** Courtyard counterpart to SilkSegment -- same shape and layerMask
+ * convention (1 F.CrtYd, 2 B.CrtYd), see RoleCourtyard's own doc comment. */
+export interface CourtyardSegment {
+  localX1: number;
+  localY1: number;
+  localX2: number;
+  localY2: number;
+  width: number;
+  layerMask: number;
+}
+
+/** Converts a decoded "courtyard" buffer (stride 6) into segments -- the
+ * real per-footprint courtyard polygon, previously only available
+ * server-side for bbox math (courtyardPoints) and never sent to the
+ * client, which rendered a synthetic bounding-box rectangle instead (see
+ * bakeFootprintCourtyard). */
+export function parseCourtyard(buf: DecodedBuffer): CourtyardSegment[] {
+  if (buf.stride !== 6) {
+    throw new Error(`parseCourtyard: unexpected stride ${buf.stride}, want 6`);
+  }
+  const segs: CourtyardSegment[] = [];
+  for (let i = 0; i < buf.elementCount; i++) {
+    const o = i * 6;
+    segs.push({
+      localX1: buf.values[o],
+      localY1: buf.values[o + 1],
+      localX2: buf.values[o + 2],
+      localY2: buf.values[o + 3],
+      width: buf.values[o + 4],
+      layerMask: buf.values[o + 5],
     });
   }
   return segs;
@@ -403,6 +454,14 @@ export function bakeTextHighlight(item: TextItem, color: number = KICAD_THEME.se
  * already carries) is not drawn. Flag for follow-up if a real board with
  * copper arcs ever surfaces. Colored with the same F_Cu red approximation
  * bakeTraces uses, for the same reason (no per-segment layer on the wire).
+ *
+ * Real-layer visibility (engine.ts's copperFrontLayer/copperBackLayer
+ * split) buckets every arc under the F.Cu toggle unconditionally, for the
+ * identical reason: RoleArcs/CopperArc carries no per-segment layer_mask
+ * field at all (unlike traces/vias/pads), so there is nothing to classify
+ * per-arc against F.Cu vs. B.Cu. This is a known, disclosed simplification
+ * tied to the same lack of real per-arc layer data noted above, not a new
+ * gap introduced by the layer-visibility work.
  */
 export function bakeArcs(arcs: CopperArc[], color: number = KICAD_THEME.copperFront, highlightedNetId?: number | null): Graphics {
   const g = new Graphics();
@@ -521,27 +580,81 @@ export function computeFootprintBBox(fp: FootprintMeta, pads: Pad[], silk: SilkS
 }
 
 /**
+ * Every real layer (realLayers.ts) this footprint has geometry on right
+ * now -- the union of its pads' copper side(s), its own silk side(s), and
+ * its own courtyard side(s), each read from the segment/pad's own current
+ * layerMask (not the footprint's overall .layer/.flipped, which is exactly
+ * the distinction Phase A's real per-segment silk/courtyard data made
+ * meaningful: a footprint can have silk on one side and courtyard geometry
+ * on the other, or copper split across sides for a THT part).
+ *
+ * Backs engine.ts's hit-test visibility gating (buildHitGrid): per the
+ * locked "footprints stay one whole-bbox-clickable unit" design, a
+ * footprint becomes fully unselectable only when NONE of the layers this
+ * returns are visible -- an empty result (the same rare no-pad/no-silk/
+ * no-courtyard case computeFootprintBBox falls back for) means nothing
+ * ever gates it, so it stays selectable regardless of any toggle, matching
+ * hittest.ts's own "empty layers list is never hidden" convention.
+ */
+export function footprintRelevantLayers(
+  fp: FootprintMeta,
+  pads: Pad[],
+  silk: SilkSegment[],
+  courtyard: CourtyardSegment[],
+): RealLayerId[] {
+  const layers = new Set<RealLayerId>();
+  const [padStart, padEnd] = fp.pad_range;
+  for (let i = padStart; i < padEnd && i < pads.length; i++) {
+    for (const group of copperGroupsForMask(pads[i].layerMask)) layers.add(group);
+  }
+  const [silkStart, silkEnd] = fp.silk_range;
+  for (let i = silkStart; i < silkEnd && i < silk.length; i++) {
+    layers.add(classifySideMask(silk[i].layerMask, "SilkS"));
+  }
+  const [ctStart, ctEnd] = fp.courtyard_range;
+  for (let i = ctStart; i < ctEnd && i < courtyard.length; i++) {
+    layers.add(classifySideMask(courtyard[i].layerMask, "CrtYd"));
+  }
+  return [...layers];
+}
+
+/**
  * Applies KiCad's FLIP_COMPONENT transform (backend/internal/kicad/flip.go,
  * verified against real KiCad 7.0.11 source: PAD::Flip/FP_SHAPE::Flip) to a
- * footprint's own local pad/silk geometry in place, over its pad_range/
- * silk_range within the board-wide pads/silk arrays. Each pad's local y
- * negates, its local angle negates (a plain negation -- distinct from the
- * footprint's/text's own 180-angle rule), and its layerMask swaps 1 (F.Cu)
- * <-> 2 (B.Cu) -- 4 (inner) and 8 (all-copper/THT) are left alone, matching
- * flip.go's flipLayerAtom, which only swaps an explicit F./B. prefix. Each
- * silk segment's local y1/y2 negate; silk carries no per-segment layer
- * field (stride 5), so which side it renders on is implied by the
- * footprint's own current layer, which the caller flips separately.
+ * footprint's own local pad/silk/courtyard geometry in place, over its
+ * pad_range/silk_range/courtyard_range within the board-wide arrays. Each
+ * pad's local y negates, its local angle negates (a plain negation --
+ * distinct from the footprint's/text's own 180-angle rule), and its
+ * layerMask swaps 1 (F.Cu) <-> 2 (B.Cu) -- 4 (inner) and 8 (all-copper/THT)
+ * are left alone, matching flip.go's flipLayerAtom, which only swaps an
+ * explicit F./B. prefix. Each silk/courtyard segment's local y1/y2 negate
+ * AND its own layerMask swaps 1 (front) <-> 2 (back), the same rule as
+ * pads -- as of Phase A (2026-09-16) both now carry a real per-segment
+ * layer_mask, unlike the pre-Phase-A stride-5 silk shape this function's
+ * doc comment used to describe, which had no layer field at all and left
+ * "which side it renders on" implied by the footprint's own current layer.
+ * Leaving that stale would mean a client-side optimistic flip left silk/
+ * courtyard tagged with their pre-flip side: real-layer visibility gating
+ * (hittest.ts) and bake bucketing (bakeFootprintSilk/bakeFootprintCourtyard)
+ * both read the segment's own tag, not the footprint's flip state, so this
+ * isn't just a color-side bug -- it would leave a flipped footprint's silk/
+ * courtyard hit-test-gated (and rendered) under the wrong real-layer toggle
+ * until the next full BOARD_LOAD silently "fixed" it.
  *
  * Without this, a client-initiated or PATCHed flip left decodedPads/
- * decodedSilk pointing at pre-flip local coordinates: position/angle/layer
- * updated correctly, but the rendered pad/silk shapes (and anything hit-
- * tested or bounding-boxed from them, via computeFootprintBBox) stayed
- * wrong until a fresh BOARD_LOAD. Flip is self-inverse, so calling this
- * twice on the same range restores the original values exactly -- the same
- * property engine.ts's NACK rollback relies on.
+ * decodedSilk/decodedCourtyard pointing at pre-flip local coordinates:
+ * position/angle/layer updated correctly, but the rendered shapes (and
+ * anything hit-tested or bounding-boxed from them, via computeFootprintBBox)
+ * stayed wrong until a fresh BOARD_LOAD. Flip is self-inverse, so calling
+ * this twice on the same range restores the original values exactly -- the
+ * same property engine.ts's NACK rollback relies on.
  */
-export function mirrorFootprintGeometry(fp: FootprintMeta, pads: Pad[], silk: SilkSegment[]): void {
+export function mirrorFootprintGeometry(
+  fp: FootprintMeta,
+  pads: Pad[],
+  silk: SilkSegment[],
+  courtyard: CourtyardSegment[],
+): void {
   const [padStart, padEnd] = fp.pad_range;
   for (let i = padStart; i < padEnd && i < pads.length; i++) {
     const pad = pads[i];
@@ -555,6 +668,16 @@ export function mirrorFootprintGeometry(fp: FootprintMeta, pads: Pad[], silk: Si
     const seg = silk[i];
     seg.localY1 = -seg.localY1;
     seg.localY2 = -seg.localY2;
+    if (seg.layerMask === 1) seg.layerMask = 2;
+    else if (seg.layerMask === 2) seg.layerMask = 1;
+  }
+  const [ctStart, ctEnd] = fp.courtyard_range;
+  for (let i = ctStart; i < ctEnd && i < courtyard.length; i++) {
+    const seg = courtyard[i];
+    seg.localY1 = -seg.localY1;
+    seg.localY2 = -seg.localY2;
+    if (seg.layerMask === 1) seg.layerMask = 2;
+    else if (seg.layerMask === 2) seg.layerMask = 1;
   }
 }
 
@@ -593,29 +716,45 @@ function padEdgeColor(padColor: number): number {
 }
 
 /**
- * Bakes every footprint's pads and silk lines into one Graphics, in world
- * coordinates, transformed through transform.ts (mirror-if-flipped,
- * rotate, translate) -- this is what makes a back-side footprint's copper
- * actually render mirrored (T-10) instead of a same-looking marker in a
- * different color. pads/silk must be the full board-wide arrays PadRange/
- * SilkRange index into (see view.GeometryBuffers on the Go side). Pads are
- * colored per their own layerMask (padColorFor); silk lines are colored by
- * the footprint's current side (KiCad's real F_SilkS/B_SilkS, theme.ts).
+ * Bakes every footprint's pads into one Graphics, in world coordinates,
+ * transformed through transform.ts (mirror-if-flipped, rotate, translate)
+ * -- this is what makes a back-side footprint's copper actually render
+ * mirrored (T-10) instead of a same-looking marker in a different color.
+ * pads must be the full board-wide array PadRange indexes into (see
+ * view.GeometryBuffers on the Go side). Pads are colored per their own
+ * layerMask (padColorFor).
+ *
+ * bucket restricts which pads get drawn, by copperBucketForMask(pad.layerMask)
+ * -- real-layer visibility's per-side split (engine.ts's copperFrontLayer/
+ * copperBackLayer/copperBothLayer): the caller bakes this three times, once
+ * per bucket, rather than this function partitioning its own input, because
+ * a footprint's pads are addressed by a single pad_range slice into the
+ * shared board-wide array -- splitting that array upstream by bucket would
+ * break the index range every other pad lookup (computeFootprintBBox,
+ * mirrorFootprintGeometry, ...) relies on. Omitting bucket draws every pad
+ * regardless of its layerMask, matching this function's pre-split behavior
+ * -- used by the drag-lift hot-preview (engine.ts), which shows a lifted
+ * footprint's full copper regardless of the current layer toggles.
+ *
+ * Silk is no longer baked here -- see bakeFootprintSilk. It used to be
+ * bundled into this same Graphics before real-layer visibility gave silk
+ * independent per-side toggles, at which point "pads and silk lines
+ * together" stopped being one honest render group.
  */
 export function bakeFootprintGeometry(
   footprints: FootprintMeta[],
   pads: Pad[],
-  silk: SilkSegment[],
+  bucket?: CopperBucket,
   excludeUuids?: ReadonlySet<string>,
   highlightedNetId?: number | null,
 ): Graphics {
   const g = new Graphics();
   for (const fp of footprints) {
     if (excludeUuids?.has(fp.uuid)) continue;
-    const silkColor = fp.flipped ? KICAD_THEME.silkBack : KICAD_THEME.silkFront;
     const [start, end] = fp.pad_range;
     for (let i = start; i < end && i < pads.length; i++) {
       const pad = pads[i];
+      if (bucket && copperBucketForMask(pad.layerMask) !== bucket) continue;
       const padColor = padColorFor(pad.layerMask);
       const alpha = netAlpha(pad.netId, highlightedNetId);
       const edgeWidth = Math.max(pad.sizeW * 0.04, 0.02);
@@ -634,42 +773,78 @@ export function bakeFootprintGeometry(
         .fill({ color: padColor, alpha })
         .stroke({ width: edgeWidth, color: padEdgeColor(padColor), alpha });
     }
+  }
+  return g;
+}
 
+/**
+ * Bakes every footprint's silk lines into one Graphics, in world
+ * coordinates -- extracted out of bakeFootprintGeometry now that silk has
+ * its own independent real-layer visibility toggle (F.SilkS/B.SilkS), split
+ * from copper's. side selects which of a footprint's own silk segments get
+ * drawn, by each segment's own real per-segment layerMask (Phase A) rather
+ * than the whole footprint's .flipped -- a footprint can have silk on both
+ * sides at once, which is exactly the real data loss Phase A's stride-5 ->
+ * stride-6 RoleSilk change fixed (see SilkSegment.layerMask). Colored by
+ * side, matching KiCad's real F_SilkS/B_SilkS (theme.ts).
+ */
+export function bakeFootprintSilk(
+  footprints: FootprintMeta[],
+  silk: SilkSegment[],
+  side: "F.SilkS" | "B.SilkS",
+  excludeUuids?: ReadonlySet<string>,
+): Graphics {
+  const g = new Graphics();
+  const color = side === "B.SilkS" ? KICAD_THEME.silkBack : KICAD_THEME.silkFront;
+  for (const fp of footprints) {
+    if (excludeUuids?.has(fp.uuid)) continue;
     const [silkStart, silkEnd] = fp.silk_range;
     for (let i = silkStart; i < silkEnd && i < silk.length; i++) {
       const s = silk[i];
+      if (classifySideMask(s.layerMask, "SilkS") !== side) continue;
       const p1 = localToWorld(fp, { x: s.localX1, y: s.localY1 });
       const p2 = localToWorld(fp, { x: s.localX2, y: s.localY2 });
-      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(s.width, 0.02), color: silkColor });
+      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(s.width, 0.02), color });
     }
   }
   return g;
 }
 
 /**
- * Outlines each footprint's real, CURRENT bounding box (computeFootprintBBox)
- * in KiCad's real courtyard color -- F_CrtYd pink for front-side footprints,
- * B_CrtYd cyan for back-side ones (theme.ts). This is almost certainly the
- * visual signature "pink footprints" refers to: KiCad's courtyard layer is
- * visible by default and frames every footprint. Phase 1 doesn't extract
- * true courtyard polygons from the AST (that would be a new buffer role --
- * a protocol change, CLAUDE.md "Protocol changes"), so this outlines the
- * same bbox already used for hit-testing instead: the real KiCad color,
- * applied honestly to an approximate (but always-correct, always-current)
- * shape rather than the exact courtyard geometry.
+ * Outlines each footprint's real courtyard polygon (Phase A's RoleCourtyard
+ * segments), in KiCad's real courtyard color -- F_CrtYd pink for
+ * front-side geometry, B_CrtYd cyan for back-side (theme.ts). This used to
+ * draw computeFootprintBBox's bounding rectangle instead (Phase 1 had no
+ * true courtyard extraction, disclosed as an approximation in this
+ * function's own doc comment); now that the real per-segment polygon data
+ * exists end-to-end, this draws it directly. A footprint with no real
+ * F.CrtYd/B.CrtYd geometry of its own (courtyard_range empty -- not every
+ * real footprint in the corpus has courtyard graphics) simply gets no
+ * outline here, unlike the old bbox fallback, which always drew one
+ * regardless -- a real, disclosed behavior change, not an oversight.
+ *
+ * side selects which of a footprint's own courtyard segments get drawn, by
+ * each segment's own layerMask -- same per-side split as bakeFootprintSilk,
+ * for the same reason (independent F.CrtYd/B.CrtYd real-layer toggles).
  */
 export function bakeFootprintCourtyard(
   footprints: FootprintMeta[],
-  pads: Pad[],
-  silk: SilkSegment[],
+  courtyard: CourtyardSegment[],
+  side: "F.CrtYd" | "B.CrtYd",
   excludeUuids?: ReadonlySet<string>,
 ): Graphics {
   const g = new Graphics();
+  const color = side === "B.CrtYd" ? KICAD_THEME.courtyardBack : KICAD_THEME.courtyardFront;
   for (const fp of footprints) {
     if (excludeUuids?.has(fp.uuid)) continue;
-    const box = computeFootprintBBox(fp, pads, silk);
-    const color = fp.flipped ? KICAD_THEME.courtyardBack : KICAD_THEME.courtyardFront;
-    g.rect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY).stroke({ width: 0.05, color });
+    const [start, end] = fp.courtyard_range;
+    for (let i = start; i < end && i < courtyard.length; i++) {
+      const c = courtyard[i];
+      if (classifySideMask(c.layerMask, "CrtYd") !== side) continue;
+      const p1 = localToWorld(fp, { x: c.localX1, y: c.localY1 });
+      const p2 = localToWorld(fp, { x: c.localX2, y: c.localY2 });
+      g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: Math.max(c.width, 0.05), color });
+    }
   }
   return g;
 }
@@ -700,21 +875,46 @@ export function bakeSelectionHighlight(fp: FootprintMeta, pads: Pad[], silk: Sil
  * text at all is the specific regression CLAUDE.md's "mistakes already
  * made once" calls out: the user can't tell which footprint is which
  * without it.
+ *
+ * side restricts which footprints' reference text gets baked, by
+ * computeTextPlacement's own resolved `layer` (real-layer visibility's
+ * silk split, F.SilkS/B.SilkS) -- called twice by engine.ts, once per
+ * silk side, so a footprint's reference text lives in the same
+ * independently-toggled container as its silk lines (bakeFootprintSilk).
  */
-export function bakeFootprintText(footprints: FootprintMeta[]): Text[] {
+export function bakeFootprintText(footprints: FootprintMeta[], side: "F.SilkS" | "B.SilkS"): Text[] {
   const texts: Text[] = [];
   for (const fp of footprints) {
     const item = fp.texts.find((t) => t.kind === "reference");
     if (!item) continue;
-    texts.push(bakeTextItem(computeTextPlacement(item, fp)));
+    const placement = computeTextPlacement(item, fp);
+    if (placement.layer !== side) continue;
+    texts.push(bakeTextItem(placement));
   }
   return texts;
 }
 
-/** Bakes the board's own top-level texts (board_texts) -- these are
- * already in world coordinates, so no footprint transform applies. */
-export function bakeBoardText(items: TextItem[]): Text[] {
-  return items.map((item) => bakeTextItem(computeTextPlacement(item)));
+/** Bakes the board's own top-level texts (board_texts) into one of three
+ * buckets -- F.SilkS, B.SilkS, or "Other" (anything computeTextPlacement's
+ * `layer` doesn't resolve to a real silk side: User/Dwgs/Cmts/Eco text,
+ * this pass's disclosed catch-all, but also a deliberate safety net for any
+ * other real layer classifyLayerName can return, e.g. a stray gr_text on
+ * Edge.Cuts or F.Cu -- there is no dedicated non-silk text container, and
+ * silently dropping a real text item because it didn't match a narrower
+ * side filter would be a real data-loss regression, not an acceptable
+ * simplification). These are already in world coordinates, so no footprint
+ * transform applies. Called once per bucket so each text lands in its
+ * matching independently-toggled container (engine.ts's silkFrontTextLayer/
+ * silkBackTextLayer/otherTextLayer). */
+export function bakeBoardText(items: TextItem[], side: "F.SilkS" | "B.SilkS" | "Other"): Text[] {
+  const texts: Text[] = [];
+  for (const item of items) {
+    const placement = computeTextPlacement(item);
+    const bucket = placement.layer === "F.SilkS" || placement.layer === "B.SilkS" ? placement.layer : "Other";
+    if (bucket !== side) continue;
+    texts.push(bakeTextItem(placement));
+  }
+  return texts;
 }
 
 export interface TextPlacement {
@@ -725,23 +925,42 @@ export interface TextPlacement {
   angleDeg: number;
   flipX: boolean;
   color: number;
+  /** Real layer this text renders/gates on (realLayers.ts) -- resolved from
+   * item.layer via classifyLayerName, falling back to the footprint's own
+   * current flip state ONLY when item.layer doesn't already resolve to a
+   * real silk side (Phase A's disclosed simplification: not every corpus
+   * item.layer is guaranteed to carry an exact "F.SilkS"/"B.SilkS" string,
+   * e.g. a stray board-level text on a non-silk layer). Board-level text
+   * (no fp) has no flip state to fall back to, so an unresolved layer there
+   * keeps classifyLayerName's raw result, "Other" included -- see
+   * realLayers.ts's own module doc comment for what "Other" covers. */
+  layer: RealLayerId;
 }
 
 /**
  * Pure placement math for one text item -- world position/angle (via
- * transform.ts), the mirror flag, and KiCad's real per-side silk color
- * (theme.ts) -- reference/value text lives on the silk layer in a real
- * KiCad board, so it's colored the same as any other silk line. Board-level
- * text (no fp) has no side of its own, so it defaults to front silk.
- * No PixiJS involved here, so this is directly unit-testable (unlike the
- * Text object itself: constructing one eagerly measures glyph metrics via
- * a real 2D canvas context, which jsdom's test environment doesn't
- * implement -- see bakeTextItem).
+ * transform.ts), the mirror flag, KiCad's real per-side silk color
+ * (theme.ts), and the resolved real layer (see TextPlacement.layer) --
+ * reference/value text lives on the silk layer in a real KiCad board, so
+ * it's colored the same as any other silk line. No PixiJS involved here,
+ * so this is directly unit-testable (unlike the Text object itself:
+ * constructing one eagerly measures glyph metrics via a real 2D canvas
+ * context, which jsdom's test environment doesn't implement -- see
+ * bakeTextItem).
  */
 export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPlacement {
   const local = { x: item.at[0], y: item.at[1] };
   const pos = fp ? localToWorld(fp, local) : local;
   const angleDeg = fp ? localAngleToWorld(fp, item.at[2]) : item.at[2];
+  const classified = classifyLayerName(item.layer);
+  const layer: RealLayerId =
+    classified === "F.SilkS" || classified === "B.SilkS"
+      ? classified
+      : fp
+        ? fp.flipped
+          ? "B.SilkS"
+          : "F.SilkS"
+        : classified;
   return {
     text: item.text,
     fontSize: Math.max(item.height, 0.1),
@@ -749,7 +968,8 @@ export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPl
     y: pos.y,
     angleDeg,
     flipX: fp?.flipped ?? false,
-    color: fp?.flipped ? KICAD_THEME.silkBack : KICAD_THEME.silkFront,
+    color: layer === "B.SilkS" ? KICAD_THEME.silkBack : KICAD_THEME.silkFront,
+    layer,
   };
 }
 

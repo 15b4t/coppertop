@@ -1,31 +1,21 @@
 import { useEffect, useState } from "react";
-import type { PCBViewerEngine, RenderLayerName } from "../../engine/engine";
+import type { PCBViewerEngine } from "../../engine/engine";
+import { REAL_LAYER_ROWS, type RealLayerId } from "../../engine/realLayers";
 import type { RatsnestMode } from "../../engine/ratsnest";
 
 export interface LayersPanelProps {
   engine: PCBViewerEngine | null;
 }
 
-/**
- * Visibility toggles for the engine's own render groups. NOT a 1:1 map of
- * KiCad's actual per-file layers (F.Cu/B.Cu/F.SilkS/... all still bake
- * together within "Footprints" -- see RenderLayerName's doc comment in
- * engine.ts) -- labeled honestly here rather than implying a fidelity the
- * renderer doesn't have yet. Lives directly in the sidebar's "Layers" tab
- * (Sidebar.tsx) -- no PanelSection wrapper, since the tab itself is the
- * section label.
- */
-const LAYERS: { name: RenderLayerName; label: string }[] = [
-  { name: "outline", label: "Board Outline" },
-  { name: "zones", label: "Zones" },
-  { name: "traces", label: "Traces" },
-  { name: "vias", label: "Vias" },
-  { name: "arcs", label: "Copper Arcs" },
-  { name: "footprints", label: "Footprints (Pads + Silk)" },
-  { name: "courtyard", label: "Courtyard Outlines" },
-  { name: "markers", label: "Anchor Markers" },
-];
-
+// NOTE: this flat row list is transitional plumbing only, kept compiling
+// against the new real-layer engine API (setRealLayerVisible/
+// setMarkersVisible, replacing the old RenderLayerName-keyed
+// setLayerVisible) -- the real UI redesign (grouped Copper/Silkscreen/
+// Courtyard/Board Outline/Other sections, per realLayers.ts's
+// REAL_LAYER_ROWS `group` field) is a separate, later pass. Anchor Markers
+// stays its own always-independent toggle, wired to setMarkersVisible --
+// see realLayers.ts's own module doc comment for why it isn't a
+// RealLayerId.
 const RATSNEST_MODES: { mode: RatsnestMode; label: string }[] = [
   { mode: "all", label: "All" },
   { mode: "selected", label: "Selected net" },
@@ -33,9 +23,10 @@ const RATSNEST_MODES: { mode: RatsnestMode; label: string }[] = [
 ];
 
 export function LayersPanel({ engine }: LayersPanelProps) {
-  const [visibility, setVisibility] = useState<Record<RenderLayerName, boolean>>(
-    () => Object.fromEntries(LAYERS.map((l) => [l.name, true])) as Record<RenderLayerName, boolean>,
+  const [visibility, setVisibility] = useState<Record<RealLayerId, boolean>>(
+    () => Object.fromEntries(REAL_LAYER_ROWS.map((l) => [l.id, true])) as Record<RealLayerId, boolean>,
   );
+  const [markersVisible, setMarkersVisibleState] = useState(true);
   const [gridVisible, setGridVisibleState] = useState(true);
   const [ratsnestMode, setRatsnestModeState] = useState<RatsnestMode>("all");
   const [incompleteNets, setIncompleteNets] = useState(0);
@@ -47,10 +38,16 @@ export function LayersPanel({ engine }: LayersPanelProps) {
     return engine.events.on("ratsnestChanged", refresh);
   }, [engine]);
 
-  const toggle = (name: RenderLayerName) => {
-    const next = !visibility[name];
-    setVisibility((v) => ({ ...v, [name]: next }));
-    engine?.setLayerVisible(name, next);
+  const toggle = (id: RealLayerId) => {
+    const next = !visibility[id];
+    setVisibility((v) => ({ ...v, [id]: next }));
+    engine?.setRealLayerVisible(id, next);
+  };
+
+  const toggleMarkers = () => {
+    const next = !markersVisible;
+    setMarkersVisibleState(next);
+    engine?.setMarkersVisible(next);
   };
 
   const toggleGrid = () => {
@@ -70,13 +67,13 @@ export function LayersPanel({ engine }: LayersPanelProps) {
         Layer stack
       </div>
       <ul>
-        {LAYERS.map((layer) => (
-          <li key={layer.name}>
+        {REAL_LAYER_ROWS.map((layer) => (
+          <li key={layer.id}>
             <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
               <input
                 type="checkbox"
-                checked={visibility[layer.name]}
-                onChange={() => toggle(layer.name)}
+                checked={visibility[layer.id]}
+                onChange={() => toggle(layer.id)}
                 disabled={!engine}
                 className="h-3.5 w-3.5 accent-app-accent"
               />
@@ -84,6 +81,18 @@ export function LayersPanel({ engine }: LayersPanelProps) {
             </label>
           </li>
         ))}
+        <li>
+          <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
+            <input
+              type="checkbox"
+              checked={markersVisible}
+              onChange={toggleMarkers}
+              disabled={!engine}
+              className="h-3.5 w-3.5 accent-app-accent"
+            />
+            Anchor Markers
+          </label>
+        </li>
         <li>
           <label className="flex h-7 cursor-pointer items-center gap-2 border-b border-app-line-soft px-2.5 text-[12px] text-app-dim">
             <input

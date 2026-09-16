@@ -13,6 +13,7 @@ function fp(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
     bbox: [0, 0, 0, 0],
     pad_range: [0, 0],
     silk_range: [0, 0],
+    courtyard_range: [0, 0],
     pad_numbers: [],
     texts: [],
     locked: false,

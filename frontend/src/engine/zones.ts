@@ -11,6 +11,7 @@ import { Container, MeshSimple, Texture } from "pixi.js";
 import earcut from "earcut";
 import type { DecodedBuffer } from "./protocol";
 import type { Zone } from "../shared/protocol";
+import { classifyZoneLayer } from "./realLayers";
 
 export interface ZoneFillBuffer {
   /** Concatenated rings, flattened x,y pairs -- earcut's own contract. */
@@ -127,19 +128,39 @@ export interface BakeZoneFillsOptions {
   shouldContinue?: () => boolean;
 }
 
+/** The two independently-toggled real-layer containers a zone's fill can
+ * land in (engine.ts's zoneFrontGroup/zoneBackGroup, both children of the
+ * single cache-identity zoneLayer -- see addOrRebuildZoneLayer). */
+export interface ZoneFillContainers {
+  front: Container;
+  back: Container;
+}
+
 /**
- * Triangulates and bakes every filled zone polygon into `container`, one
- * Mesh per polygon, budgetMs at a time. Appends directly to
- * `container` rather than returning a finished display object, so a
- * caller can add the (initially empty) container to the scene graph
- * immediately and watch it fill in over several frames without blocking
- * first paint -- the large corpus board has single inner-copper-layer
- * pours over 100k vertices each, and earcut alone takes seconds on the
- * full set run synchronously (verified against real corpus data), so
- * chunking here isn't precautionary.
+ * Triangulates and bakes every filled zone polygon into `containers.front`/
+ * `containers.back` (real-layer visibility's per-side split, routed by each
+ * zone's own `layer` field via classifyZoneLayer), one Mesh per polygon per
+ * side, budgetMs at a time. An inner-layer zone (classified "both" under
+ * OQ-5's "either F.Cu or B.Cu" rule) gets a Mesh built into EACH container
+ * from the SAME already-triangulated vertex/index data -- buildZoneMesh is
+ * a cheap MeshSimple wrapper, so this is "append the same triangulated mesh
+ * data twice," not a second earcut pass. This is safe here (unlike copper's
+ * own front/back/both split, see realLayers.ts's copperBucketForMask doc
+ * comment) because a zone fill is never alpha-dimmed by net highlighting --
+ * two identical opaque meshes drawn on top of each other look exactly like
+ * one, so there is no double-opacity cost to appearing in both containers
+ * when both are visible (the common default state).
+ *
+ * Appends directly to each container rather than returning a finished
+ * display object, so a caller can add the (initially empty) containers to
+ * the scene graph immediately and watch them fill in over several frames
+ * without blocking first paint -- the large corpus board has single
+ * inner-copper-layer pours over 100k vertices each, and earcut alone takes
+ * seconds on the full set run synchronously (verified against real corpus
+ * data), so chunking here isn't precautionary.
  */
 export function bakeZoneFillsChunked(
-  container: Container,
+  containers: ZoneFillContainers,
   zones: Zone[],
   buffersById: Map<number, DecodedBuffer>,
   options: BakeZoneFillsOptions = {},
@@ -155,7 +176,14 @@ export function bakeZoneFillsChunked(
       if (!buf) return;
       const indices = triangulate({ vertices: buf.values, holeIndices: zone.hole_indices });
       if (indices.length === 0) return;
-      container.addChild(buildZoneMesh(buf.values, indices, netColor(zone.net_id)));
+      const color = netColor(zone.net_id);
+      const side = classifyZoneLayer(zone.layer);
+      if (side === "F.Cu" || side === "both") {
+        containers.front.addChild(buildZoneMesh(buf.values, indices, color));
+      }
+      if (side === "B.Cu" || side === "both") {
+        containers.back.addChild(buildZoneMesh(buf.values, indices, color));
+      }
     },
     budgetMs,
   );

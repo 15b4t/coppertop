@@ -6,6 +6,7 @@ import {
   bakeFootprintCourtyard,
   bakeFootprintGeometry,
   bakeFootprintMarkers,
+  bakeFootprintSilk,
   bakeFootprintText,
   bakeGraphicHighlight,
   bakeGraphics,
@@ -19,6 +20,7 @@ import {
   graphicBBox,
   mirrorFootprintGeometry,
   parseArcs,
+  parseCourtyard,
   parseGraphics,
   parsePads,
   parseSilk,
@@ -28,6 +30,7 @@ import {
   textBBox,
   viaBBox,
   type CopperArc,
+  type CourtyardSegment,
   type GraphicsSegment,
   type Segment,
   type Via,
@@ -38,6 +41,7 @@ import { pickGridSpacingMm, positiveMod } from "./grid";
 import { bakeRatsnest, computeRatsnest, type RatsnestMode } from "./ratsnest";
 import { bakeZoneFillsChunked } from "./zones";
 import { SpatialGrid, intersects, type BBox, type HitTestEntry } from "./hittest";
+import { copperBucketForMask, REAL_LAYER_ROWS, type RealLayerId } from "./realLayers";
 import { DragSession, snap, type Point } from "./lift";
 import { findSnapCandidate } from "./routingSnap";
 import { findClearanceViolations, ClearanceIndex, type ClearanceHit } from "./clearanceCheck";
@@ -216,20 +220,30 @@ function segmentLayerMaskFor(layer: string): number {
   return 4;
 }
 
-export type ConnectionState = "disconnected" | "connecting" | "connected";
+/** Splits a list of already-baked copper objects (traces/vias -- anything
+ * with its own layerMask) into real-layer visibility's three buckets
+ * (realLayers.ts's copperBucketForMask), so rebake() can call bakeTraces/
+ * bakeVias once per bucket with those functions themselves left unchanged
+ * -- pads can't use this (see rebakeGeometry's own doc comment), but traces
+ * and vias aren't addressed by a range into a shared array the way pads
+ * are, so partitioning the input array upstream is the simpler option for
+ * them. */
+function partitionByCopperBucket<T extends { layerMask: number }>(
+  items: T[],
+): { front: T[]; back: T[]; both: T[] } {
+  const front: T[] = [];
+  const back: T[] = [];
+  const both: T[] = [];
+  for (const item of items) {
+    const bucket = copperBucketForMask(item.layerMask);
+    if (bucket === "F.Cu") front.push(item);
+    else if (bucket === "B.Cu") back.push(item);
+    else both.push(item);
+  }
+  return { front, back, both };
+}
 
-/** The engine's own render groups (see PCBViewerEngine's layerVisibility
- * field doc comment for why this isn't the same thing as KiCad's per-file
- * layer list). */
-export type RenderLayerName =
-  | "outline"
-  | "zones"
-  | "traces"
-  | "vias"
-  | "arcs"
-  | "footprints"
-  | "courtyard"
-  | "markers";
+export type ConnectionState = "disconnected" | "connecting" | "connected";
 
 export interface EngineEvents {
   selectionChanged: string[];
@@ -349,11 +363,75 @@ export class PCBViewerEngine {
   private hitGridEntries: HitTestEntry[] = [];
   private readonly dragSession = new DragSession();
   private markersLayer: Graphics | null = null;
-  private geometryLayer: Graphics | null = null;
-  private courtyardLayer: Graphics | null = null;
+  /** Anchor Markers' own always-independent toggle (locked decision, see
+   * realLayers.ts's module doc comment) -- deliberately NOT part of
+   * realLayerVisibility below, since it isn't a real KiCad layer. */
+  private markersVisible = true;
+  /** Real per-side copper geometry (real-layer visibility's F.Cu/B.Cu
+   * split, replacing the old combined tracesLayer/viasLayer/arcsLayer/
+   * geometryLayer(pads)). "Both" holds inner-copper/through-hole objects
+   * (layerMask 4/8) under OQ-5's "either F.Cu or B.Cu" rule -- see
+   * realLayers.ts's copperBucketForMask doc comment for why this is a
+   * dedicated bucket rather than duplicating the same object into both the
+   * front and back Graphics (net-highlight alpha-dimming would otherwise
+   * stack on every via, which is essentially always layerMask 8 in every
+   * real corpus board). arcsBothLayer doesn't exist -- bakeArcs has no
+   * per-segment layer data at all (its own doc comment), so every arc
+   * always lands in arcsFrontLayer unconditionally. */
+  private tracesFrontLayer: Graphics | null = null;
+  private tracesBackLayer: Graphics | null = null;
+  private tracesBothLayer: Graphics | null = null;
+  private viasFrontLayer: Graphics | null = null;
+  private viasBackLayer: Graphics | null = null;
+  private viasBothLayer: Graphics | null = null;
+  private arcsFrontLayer: Graphics | null = null;
+  /** Pad geometry, same per-bucket split as traces/vias -- kept as its own
+   * set of fields (not merged into one "copper" Graphics) specifically
+   * because rebakeGeometry (the drag-lift's partial re-bake) must be able
+   * to replace just these three without touching the traces/vias/arcs
+   * Graphics already baked earlier in the same rebake() -- a footprint drag
+   * never moves traces/vias/arcs, only the dragged footprint's own pads/
+   * silk/courtyard. */
+  private padsFrontLayer: Graphics | null = null;
+  private padsBackLayer: Graphics | null = null;
+  private padsBothLayer: Graphics | null = null;
+  /** Silk lines, same per-side split, same drag-lift-partial-rebake reason
+   * as pads (rebakeSilk). Silk has no "both" bucket -- KiCad has no inner-
+   * layer silk, so every segment is real per-segment layerMask 1 or 2
+   * (Phase A's extractLayeredSegments never emits anything else). */
+  private silkFrontLayer: Graphics | null = null;
+  private silkBackLayer: Graphics | null = null;
+  /** Footprint reference text and board-level gr_text classified to this
+   * silk side (realLayers.ts's classifyLayerName via computeTextPlacement's
+   * own resolved `layer`) -- share silkFrontLayer/silkBackLayer's own
+   * F.SilkS/B.SilkS visibility toggle (applyRealLayerVisibility) without
+   * being literal children of those Graphics (a Graphics can't parent a
+   * Text). Rebuilt only by a full rebake(), never by rebakeSilk's drag-lift
+   * partial update -- matching this engine's pre-existing behavior of a
+   * footprint's reference text staying in place during its own drag (it
+   * was never part of the lift-exclusion mechanism to begin with). */
+  private silkFrontTextLayer: Container | null = null;
+  private silkBackTextLayer: Container | null = null;
+  /** Real courtyard polygon segments (Phase A), same per-side split as
+   * silk -- replaces the old single courtyardLayer bbox-outline Graphics. */
+  private courtyardFrontLayer: Graphics | null = null;
+  private courtyardBackLayer: Graphics | null = null;
+  /** Board-level text that doesn't classify to a real silk side (User/
+   * Dwgs/Cmts/Eco text, realLayers.ts's "Other" catch-all -- see
+   * bakeBoardText's own doc comment for why this is also a safety net
+   * against silently dropping a stray non-silk text item). */
+  private otherTextLayer: Container | null = null;
   private selectionLayer: Container | null = null;
-  private outlineLayer: Graphics | null = null;
+  /** Board outline (Edge.Cuts) -- renamed from outlineLayer now that it has
+   * a real-layer visibility toggle of its own rather than an engine-only
+   * render-group name. */
+  private edgeCutsLayer: Graphics | null = null;
   private zoneLayer: Container | null = null;
+  /** zoneLayer's two independently-toggled children (real-layer
+   * visibility's F.Cu/B.Cu split for zone fills, routed by
+   * zones.ts's classifyZoneLayer) -- see addOrRebuildZoneLayer. */
+  private zoneFrontGroup: Container | null = null;
+  private zoneBackGroup: Container | null = null;
   /** The meta.zones array this.zoneLayer was built from (identity, not
    * value, comparison -- see addOrRebuildZoneLayer). */
   private zoneBakeSource: Zone[] | null = null;
@@ -361,26 +439,19 @@ export class PCBViewerEngine {
    * lets a superseded in-flight bake notice it's stale (see zones.ts's
    * BakeZoneFillsOptions.shouldContinue doc comment). */
   private zoneBakeGeneration = 0;
-  private tracesLayer: Graphics | null = null;
-  private viasLayer: Graphics | null = null;
-  private arcsLayer: Graphics | null = null;
-  /** Per-group visibility for the sidebar's layers panel ("room for
-   * expansion"). These are the engine's own render groups, not a 1:1 map
-   * of KiCad's actual per-file layers (F.Cu/B.Cu/F.SilkS/... are all
-   * still baked together within "footprints" -- see bakeFootprintGeometry)
-   * -- Phase 1's renderer doesn't separate copper from silk within a
-   * footprint, so this is the finest-grained toggle honestly available
-   * today, not a claim of full per-KiCad-layer control. */
-  private layerVisibility: Record<RenderLayerName, boolean> = {
-    outline: true,
-    zones: true,
-    traces: true,
-    vias: true,
-    arcs: true,
-    footprints: true,
-    courtyard: true,
-    markers: true,
-  };
+  /** Real per-KiCad-layer visibility for the sidebar's Layers panel
+   * (realLayers.ts's RealLayerId/REAL_LAYER_ROWS) -- replaces the old
+   * engine-render-group-only layerVisibility/RenderLayerName. Unlike that
+   * predecessor, these really do correspond 1:1 with F.Cu/B.Cu/F.SilkS/
+   * B.SilkS/F.CrtYd/B.CrtYd/Edge.Cuts, plus an "Other" catch-all for
+   * non-silk board text -- see realLayers.ts's own module doc comment for
+   * this pass's exact scope and disclosed exclusions. Hiding a layer also
+   * makes its objects unselectable (hittest.ts's real-layer gating) --
+   * visibility gates selection, a locked product decision, not a future
+   * "active layer" concept. */
+  private realLayerVisibility: Record<RealLayerId, boolean> = Object.fromEntries(
+    REAL_LAYER_ROWS.map((row) => [row.id, true]),
+  ) as Record<RealLayerId, boolean>;
   /** Non-null while a net is highlighted from the sidebar's nets panel:
    * bakeTraces/bakeVias/bakeFootprintGeometry dim everything else instead
    * of just this one net, the same "brighten what matches, dim the rest"
@@ -389,11 +460,11 @@ export class PCBViewerEngine {
   private highlightedNetId: number | null = null;
   /** Sidebar layers-panel entry point (Ratsnest section): "all" nets,
    * only the currently highlightedNetId ("selected"), or "off" -- a
-   * 3-state control, so it lives outside layerVisibility/RenderLayerName
-   * (those are plain on/off). Recomputed on every rebake(), the same
-   * cadence traces/vias/pads already recompute at (architecture/
-   * docs/architecture/frontend-rendering-and-ui.md's "The coppertop
-   * redesign": "recomputed on every footprint move"). */
+   * 3-state control, so it lives outside realLayerVisibility (that's plain
+   * on/off). Recomputed on every rebake(), the same cadence traces/vias/
+   * pads already recompute at (architecture/docs/architecture/frontend-
+   * rendering-and-ui.md's "The coppertop redesign": "recomputed on every
+   * footprint move"). */
   private ratsnestMode: RatsnestMode = "all";
   private ratsnestLayer: Graphics | null = null;
   /** Backs the sidebar's "Incomplete nets" count (mirrors NetsPanel's own
@@ -413,6 +484,7 @@ export class PCBViewerEngine {
   private lastCursorEmit = 0;
   private decodedPads: Pad[] = [];
   private decodedSilk: SilkSegment[] = [];
+  private decodedCourtyard: CourtyardSegment[] = [];
   /** Every currently-lifted footprint's real pad/silk geometry, re-baked
    * once each at local-origin (its own pos zeroed out, angle/flip
    * preserved) so each is already correctly rotated/mirrored, then placed
@@ -886,15 +958,16 @@ export class PCBViewerEngine {
     this.pendingRollbacks.delete(nackSeq);
     const fp = this.meta.footprints.find((f) => f.uuid === rollback.uuid);
     if (fp) {
-      // Only a flip's optimistic apply touches decodedPads/decodedSilk (via
-      // applyFlipTransform's mirrorFootprintGeometry call) -- move/rotate
-      // never change `flipped`, so this only re-mirrors when undoing a
-      // flip specifically, restoring the pre-flip local geometry.
+      // Only a flip's optimistic apply touches decodedPads/decodedSilk/
+      // decodedCourtyard (via applyFlipTransform's mirrorFootprintGeometry
+      // call) -- move/rotate never change `flipped`, so this only
+      // re-mirrors when undoing a flip specifically, restoring the
+      // pre-flip local geometry.
       const undoingAFlip = fp.flipped !== rollback.flipped;
       fp.pos = rollback.pos;
       fp.layer = rollback.layer;
       fp.flipped = rollback.flipped;
-      if (undoingAFlip) mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk);
+      if (undoingAFlip) mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk, this.decodedCourtyard);
     }
     this.rebake();
   }
@@ -913,18 +986,21 @@ export class PCBViewerEngine {
   }
 
   /** Applies KiCad's FLIP_COMPONENT transform to local footprint metadata
-   * AND its cached pad/silk geometry (backend/internal/kicad/flip.go,
-   * verified against real KiCad 7.0.11 source): x/y unchanged, angle ->
-   * 180 - angle, layer swaps F.* <-> B.*, and mirrorFootprintGeometry
-   * (bake.ts) mirrors decodedPads/decodedSilk over this footprint's own
-   * pad_range/silk_range so rendering and hit-testing are correct
-   * immediately, not just after a fresh BOARD_LOAD. */
+   * AND its cached pad/silk/courtyard geometry (backend/internal/kicad/
+   * flip.go, verified against real KiCad 7.0.11 source): x/y unchanged,
+   * angle -> 180 - angle, layer swaps F.* <-> B.*, and
+   * mirrorFootprintGeometry (bake.ts) mirrors decodedPads/decodedSilk/
+   * decodedCourtyard over this footprint's own pad_range/silk_range/
+   * courtyard_range so rendering AND real-layer hit-test gating are correct
+   * immediately, not just after a fresh BOARD_LOAD (see
+   * mirrorFootprintGeometry's own doc comment for why silk/courtyard's real
+   * per-segment layerMask must be flipped too, not just position). */
   private applyFlipTransform(fp: FootprintMeta): void {
     fp.pos = [fp.pos[0], fp.pos[1], 180 - fp.pos[2]];
     fp.flipped = !fp.flipped;
     if (fp.layer.startsWith("F.")) fp.layer = "B." + fp.layer.slice(2);
     else if (fp.layer.startsWith("B.")) fp.layer = "F." + fp.layer.slice(2);
-    mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk);
+    mirrorFootprintGeometry(fp, this.decodedPads, this.decodedSilk, this.decodedCourtyard);
   }
 
   /** Applies a server-reported mutation result (from a PATCH, or from an
@@ -1075,7 +1151,9 @@ export class PCBViewerEngine {
     }
   }
 
-  private roleBuffer(role: "traces" | "vias" | "pads" | "silk" | "graphics" | "arcs"): DecodedBuffer | undefined {
+  private roleBuffer(
+    role: "traces" | "vias" | "pads" | "silk" | "graphics" | "arcs" | "courtyard",
+  ): DecodedBuffer | undefined {
     const id = this.meta?.buffers.find((b) => b.role === role)?.id;
     return id !== undefined ? this.pendingBuffers.get(id) : undefined;
   }
@@ -1083,15 +1161,31 @@ export class PCBViewerEngine {
   private rebake(): void {
     if (!this.meta) return;
     this.world.removeChildren();
-    this.markersLayer = null; // removeChildren() above already dropped it
-    this.geometryLayer = null;
-    this.courtyardLayer = null;
+    // removeChildren() above already dropped every child below from the
+    // scene graph -- these resets just drop this engine's own stale
+    // references to them.
+    this.markersLayer = null;
+    this.tracesFrontLayer = null;
+    this.tracesBackLayer = null;
+    this.tracesBothLayer = null;
+    this.viasFrontLayer = null;
+    this.viasBackLayer = null;
+    this.viasBothLayer = null;
+    this.arcsFrontLayer = null;
+    this.padsFrontLayer = null;
+    this.padsBackLayer = null;
+    this.padsBothLayer = null;
+    this.silkFrontLayer = null;
+    this.silkBackLayer = null;
+    this.silkFrontTextLayer = null;
+    this.silkBackTextLayer = null;
+    this.courtyardFrontLayer = null;
+    this.courtyardBackLayer = null;
+    this.otherTextLayer = null;
     this.selectionLayer = null;
-    this.outlineLayer = null;
-    // zoneLayer is deliberately NOT reset here -- see addOrRebuildZoneLayer.
-    this.tracesLayer = null;
-    this.viasLayer = null;
-    this.arcsLayer = null;
+    this.edgeCutsLayer = null;
+    // zoneLayer (and its zoneFrontGroup/zoneBackGroup children) is
+    // deliberately NOT reset here -- see addOrRebuildZoneLayer.
     this.ratsnestLayer = null;
 
     const tracesBuf = this.roleBuffer("traces");
@@ -1100,16 +1194,18 @@ export class PCBViewerEngine {
     const silkBuf = this.roleBuffer("silk");
     const graphicsBuf = this.roleBuffer("graphics");
     const arcsBuf = this.roleBuffer("arcs");
+    const courtyardBuf = this.roleBuffer("courtyard");
     this.decodedPads = padsBuf ? parsePads(padsBuf) : [];
     this.decodedSilk = silkBuf ? parseSilk(silkBuf) : [];
+    this.decodedCourtyard = courtyardBuf ? parseCourtyard(courtyardBuf) : [];
 
     // Board outline first (outline/zones under copper).
     // Session-created graphics (CREATE_GRAPHIC) are merged in the same
     // way session-created traces/vias are below -- see that comment.
     const graphics = [...(graphicsBuf ? parseGraphics(graphicsBuf) : []), ...this.sessionGraphics.values()];
     if (graphics.length > 0) {
-      this.outlineLayer = bakeGraphics(graphics);
-      this.world.addChild(this.outlineLayer);
+      this.edgeCutsLayer = bakeGraphics(graphics);
+      this.world.addChild(this.edgeCutsLayer);
     }
     this.addOrRebuildZoneLayer();
     // Session-created segments/vias (the object lifecycle protocol) are
@@ -1123,27 +1219,65 @@ export class PCBViewerEngine {
     const vias = [...(viasBuf ? parseVias(viasBuf, this.meta.via_uuids) : []), ...this.sessionVias.values()];
     this.decodedTraces = traces;
     this.decodedVias = vias;
-    if (traces.length > 0) {
-      this.tracesLayer = bakeTraces(traces, this.highlightedNetId);
-      this.world.addChild(this.tracesLayer);
+
+    // Real-layer visibility's per-side copper split (realLayers.ts's
+    // copperBucketForMask) -- traces/vias partition their own input arrays
+    // (cheap, and bakeTraces/bakeVias stay unchanged); pads can't (see
+    // rebakeGeometry's own doc comment for why pad_range indexing forbids
+    // it), so bakeFootprintGeometry takes a bucket param instead.
+    const tracesByBucket = partitionByCopperBucket(traces);
+    if (tracesByBucket.front.length > 0) {
+      this.tracesFrontLayer = bakeTraces(tracesByBucket.front, this.highlightedNetId);
+      this.world.addChild(this.tracesFrontLayer);
     }
-    if (vias.length > 0) {
-      this.viasLayer = bakeVias(vias, undefined, this.highlightedNetId);
-      this.world.addChild(this.viasLayer);
+    if (tracesByBucket.back.length > 0) {
+      this.tracesBackLayer = bakeTraces(tracesByBucket.back, this.highlightedNetId);
+      this.world.addChild(this.tracesBackLayer);
     }
+    if (tracesByBucket.both.length > 0) {
+      this.tracesBothLayer = bakeTraces(tracesByBucket.both, this.highlightedNetId);
+      this.world.addChild(this.tracesBothLayer);
+    }
+
+    const viasByBucket = partitionByCopperBucket(vias);
+    if (viasByBucket.front.length > 0) {
+      this.viasFrontLayer = bakeVias(viasByBucket.front, undefined, this.highlightedNetId);
+      this.world.addChild(this.viasFrontLayer);
+    }
+    if (viasByBucket.back.length > 0) {
+      this.viasBackLayer = bakeVias(viasByBucket.back, undefined, this.highlightedNetId);
+      this.world.addChild(this.viasBackLayer);
+    }
+    if (viasByBucket.both.length > 0) {
+      this.viasBothLayer = bakeVias(viasByBucket.both, undefined, this.highlightedNetId);
+      this.world.addChild(this.viasBothLayer);
+    }
+
     const arcs: CopperArc[] = arcsBuf ? parseArcs(arcsBuf) : [];
     if (arcs.length > 0) {
-      this.arcsLayer = bakeArcs(arcs, undefined, this.highlightedNetId);
-      this.world.addChild(this.arcsLayer);
+      // Every arc lands under F.Cu unconditionally -- see bakeArcs's own
+      // doc comment (no per-segment layer data exists to classify against).
+      this.arcsFrontLayer = bakeArcs(arcs, undefined, this.highlightedNetId);
+      this.world.addChild(this.arcsFrontLayer);
     }
+
     this.rebakeGeometry();
+    this.rebakeSilk();
     this.rebakeMarkers();
     this.rebakeCourtyard();
-    for (const t of bakeFootprintText(this.meta.footprints)) this.world.addChild(t);
+
+    this.silkFrontTextLayer = new Container();
+    this.silkBackTextLayer = new Container();
+    this.otherTextLayer = new Container();
+    for (const t of bakeFootprintText(this.meta.footprints, "F.SilkS")) this.silkFrontTextLayer.addChild(t);
+    for (const t of bakeFootprintText(this.meta.footprints, "B.SilkS")) this.silkBackTextLayer.addChild(t);
     // Session-created text (CREATE_TEXT) merged the same way as
     // session-created graphics above.
     const boardTexts = [...this.meta.board_texts, ...this.sessionTexts.values()];
-    for (const t of bakeBoardText(boardTexts)) this.world.addChild(t);
+    for (const t of bakeBoardText(boardTexts, "F.SilkS")) this.silkFrontTextLayer.addChild(t);
+    for (const t of bakeBoardText(boardTexts, "B.SilkS")) this.silkBackTextLayer.addChild(t);
+    for (const t of bakeBoardText(boardTexts, "Other")) this.otherTextLayer.addChild(t);
+    this.world.addChild(this.silkFrontTextLayer, this.silkBackTextLayer, this.otherTextLayer);
 
     // Ratsnest (docs/architecture/frontend-rendering-and-ui.md's "The
     // coppertop redesign"): drawn over copper/footprints
@@ -1169,7 +1303,7 @@ export class PCBViewerEngine {
 
     // Topmost: the selection highlight should read clearly over everything.
     this.rebakeSelectionHighlight();
-    this.applyLayerVisibility();
+    this.applyRealLayerVisibility();
 
     const hitGridResult = buildHitGrid(
       this.meta.footprints,
@@ -1223,6 +1357,8 @@ export class PCBViewerEngine {
     // with at least one real zone needs this layer attached at all.
     if (this.meta.zones.length === 0) {
       this.zoneLayer = null;
+      this.zoneFrontGroup = null;
+      this.zoneBackGroup = null;
       this.zoneBakeSource = this.meta.zones;
       return;
     }
@@ -1232,33 +1368,77 @@ export class PCBViewerEngine {
     }
     this.zoneBakeSource = this.meta.zones;
     const layer = new Container();
+    const front = new Container();
+    const back = new Container();
+    layer.addChild(front, back);
     this.zoneLayer = layer;
+    this.zoneFrontGroup = front;
+    this.zoneBackGroup = back;
     this.world.addChild(layer);
     const generation = ++this.zoneBakeGeneration;
-    void bakeZoneFillsChunked(layer, this.meta.zones, this.pendingBuffers, {
+    void bakeZoneFillsChunked({ front, back }, this.meta.zones, this.pendingBuffers, {
       shouldContinue: () => generation === this.zoneBakeGeneration,
     }).catch((err: unknown) => {
       console.error("PCBViewerEngine: zone bake failed", err);
     });
   }
 
-  /** Sidebar layers-panel entry point: toggles one of the engine's render
-   * groups (RenderLayerName) on or off. Applied immediately, without a
-   * full rebake -- just a `.visible` flip on the already-baked Graphics. */
-  setLayerVisible(name: RenderLayerName, visible: boolean): void {
-    this.layerVisibility[name] = visible;
-    this.applyLayerVisibility();
+  /** Sidebar layers-panel entry point: toggles one real KiCad layer
+   * (realLayers.ts's RealLayerId) on or off. Applied immediately, without a
+   * full rebake -- just a `.visible` flip on the already-baked Graphics/
+   * Containers. Hiding a layer also makes its objects unselectable (locked
+   * product decision) -- see hittest.ts's real-layer gating. */
+  setRealLayerVisible(id: RealLayerId, visible: boolean): void {
+    this.realLayerVisibility[id] = visible;
+    this.applyRealLayerVisibility();
   }
 
-  private applyLayerVisibility(): void {
-    if (this.outlineLayer) this.outlineLayer.visible = this.layerVisibility.outline;
-    if (this.zoneLayer) this.zoneLayer.visible = this.layerVisibility.zones;
-    if (this.tracesLayer) this.tracesLayer.visible = this.layerVisibility.traces;
-    if (this.viasLayer) this.viasLayer.visible = this.layerVisibility.vias;
-    if (this.arcsLayer) this.arcsLayer.visible = this.layerVisibility.arcs;
-    if (this.geometryLayer) this.geometryLayer.visible = this.layerVisibility.footprints;
-    if (this.courtyardLayer) this.courtyardLayer.visible = this.layerVisibility.courtyard;
-    if (this.markersLayer) this.markersLayer.visible = this.layerVisibility.markers;
+  /** Anchor Markers' own always-independent toggle -- confirmed engine-only
+   * debug aid, not a real KiCad layer, so it's deliberately not part of
+   * realLayerVisibility/RealLayerId. */
+  setMarkersVisible(visible: boolean): void {
+    this.markersVisible = visible;
+    this.applyRealLayerVisibility();
+  }
+
+  private applyRealLayerVisibility(): void {
+    const v = this.realLayerVisibility;
+    // OQ-5's "either F.Cu or B.Cu" rule for inner-copper/through-hole
+    // objects (realLayers.ts's copperBucketForMask) -- one shared boolean
+    // so the "both" bucket's own visibility can't drift from the rule
+    // copperGroupsForMask expresses for hit-test gating (engine.ts's
+    // buildHitGrid uses the same function).
+    const eitherCopperVisible = v["F.Cu"] || v["B.Cu"];
+    if (this.tracesFrontLayer) this.tracesFrontLayer.visible = v["F.Cu"];
+    if (this.tracesBackLayer) this.tracesBackLayer.visible = v["B.Cu"];
+    if (this.tracesBothLayer) this.tracesBothLayer.visible = eitherCopperVisible;
+    if (this.viasFrontLayer) this.viasFrontLayer.visible = v["F.Cu"];
+    if (this.viasBackLayer) this.viasBackLayer.visible = v["B.Cu"];
+    if (this.viasBothLayer) this.viasBothLayer.visible = eitherCopperVisible;
+    // Every arc is bucketed under F.Cu unconditionally (bakeArcs's own doc
+    // comment -- no per-segment layer data exists to classify against).
+    if (this.arcsFrontLayer) this.arcsFrontLayer.visible = v["F.Cu"];
+    if (this.padsFrontLayer) this.padsFrontLayer.visible = v["F.Cu"];
+    if (this.padsBackLayer) this.padsBackLayer.visible = v["B.Cu"];
+    if (this.padsBothLayer) this.padsBothLayer.visible = eitherCopperVisible;
+    if (this.silkFrontLayer) this.silkFrontLayer.visible = v["F.SilkS"];
+    if (this.silkBackLayer) this.silkBackLayer.visible = v["B.SilkS"];
+    if (this.silkFrontTextLayer) this.silkFrontTextLayer.visible = v["F.SilkS"];
+    if (this.silkBackTextLayer) this.silkBackTextLayer.visible = v["B.SilkS"];
+    if (this.courtyardFrontLayer) this.courtyardFrontLayer.visible = v["F.CrtYd"];
+    if (this.courtyardBackLayer) this.courtyardBackLayer.visible = v["B.CrtYd"];
+    if (this.edgeCutsLayer) this.edgeCutsLayer.visible = v["Edge.Cuts"];
+    if (this.otherTextLayer) this.otherTextLayer.visible = v["Other"];
+    // Zone fills: an inner-layer zone's mesh was appended into BOTH
+    // zoneFrontGroup and zoneBackGroup at bake time (zones.ts's
+    // classifyZoneLayer "both" case), so each group's own F.Cu/B.Cu
+    // visibility already gives it the correct "either" behavior with no
+    // extra bucket needed here (unlike copper's alpha-dimming concern,
+    // zone fills are never net-highlight-dimmed -- see
+    // bakeZoneFillsChunked's own doc comment).
+    if (this.zoneFrontGroup) this.zoneFrontGroup.visible = v["F.Cu"];
+    if (this.zoneBackGroup) this.zoneBackGroup.visible = v["B.Cu"];
+    if (this.markersLayer) this.markersLayer.visible = this.markersVisible;
   }
 
   /** Sidebar nets-panel entry point: highlights one net (dimming everything
@@ -1290,7 +1470,7 @@ export class PCBViewerEngine {
 
   /** Sidebar layers-panel entry point: shows/hides the alignment grid.
    * A `.visible` flip on the TilingSprite, same immediacy as
-   * setLayerVisible -- no rebake needed, the grid doesn't depend on board
+   * setRealLayerVisible -- no rebake needed, the grid doesn't depend on board
    * content. */
   setGridVisible(visible: boolean): void {
     this.gridVisible = visible;
@@ -1357,22 +1537,65 @@ export class PCBViewerEngine {
   }
 
   /**
-   * (Re)draws the real pad/silk geometry layer, optionally excluding one
-   * footprint -- the other half of a drag lift, alongside rebakeMarkers
-   * below. Uses the pads/silk already decoded by the last rebake() rather
-   * than re-decoding the raw buffer on every drag frame.
+   * (Re)draws the real pad geometry layers (front/back/both buckets),
+   * optionally excluding one footprint -- the other half of a drag lift,
+   * alongside rebakeSilk/rebakeMarkers/rebakeCourtyard below. Uses the pads
+   * already decoded by the last rebake() rather than re-decoding the raw
+   * buffer on every drag frame.
+   *
+   * Pads specifically (unlike traces/vias, see partitionByCopperBucket)
+   * can't be split by partitioning an upstream array: a footprint's pads
+   * are addressed by one pad_range slice into the shared board-wide pads
+   * array, and every other pad lookup (computeFootprintBBox,
+   * mirrorFootprintGeometry, footprintRelevantLayers) relies on that range
+   * staying valid -- splitting the array by bucket first would break it.
+   * bakeFootprintGeometry's own bucket param filters per-pad instead, so
+   * this calls it three times over the SAME full pads array.
    */
   private rebakeGeometry(excludeUuids?: ReadonlySet<string>): void {
     if (!this.meta) return;
-    if (this.geometryLayer) this.world.removeChild(this.geometryLayer);
-    this.geometryLayer = bakeFootprintGeometry(
+    if (this.padsFrontLayer) this.world.removeChild(this.padsFrontLayer);
+    if (this.padsBackLayer) this.world.removeChild(this.padsBackLayer);
+    if (this.padsBothLayer) this.world.removeChild(this.padsBothLayer);
+    this.padsFrontLayer = bakeFootprintGeometry(
       this.meta.footprints,
       this.decodedPads,
-      this.decodedSilk,
+      "F.Cu",
       excludeUuids,
       this.highlightedNetId,
     );
-    this.world.addChild(this.geometryLayer);
+    this.padsBackLayer = bakeFootprintGeometry(
+      this.meta.footprints,
+      this.decodedPads,
+      "B.Cu",
+      excludeUuids,
+      this.highlightedNetId,
+    );
+    this.padsBothLayer = bakeFootprintGeometry(
+      this.meta.footprints,
+      this.decodedPads,
+      "both",
+      excludeUuids,
+      this.highlightedNetId,
+    );
+    this.world.addChild(this.padsFrontLayer, this.padsBackLayer, this.padsBothLayer);
+  }
+
+  /**
+   * (Re)draws the real footprint silk layers (front/back), optionally
+   * excluding one footprint -- same drag-lift role as rebakeGeometry, split
+   * out now that silk has its own independent F.SilkS/B.SilkS visibility
+   * toggle rather than being bundled into "footprint geometry" (see
+   * bakeFootprintGeometry's own updated doc comment). Silk has no "both"
+   * bucket -- see silkFrontLayer's own field doc comment.
+   */
+  private rebakeSilk(excludeUuids?: ReadonlySet<string>): void {
+    if (!this.meta) return;
+    if (this.silkFrontLayer) this.world.removeChild(this.silkFrontLayer);
+    if (this.silkBackLayer) this.world.removeChild(this.silkBackLayer);
+    this.silkFrontLayer = bakeFootprintSilk(this.meta.footprints, this.decodedSilk, "F.SilkS", excludeUuids);
+    this.silkBackLayer = bakeFootprintSilk(this.meta.footprints, this.decodedSilk, "B.SilkS", excludeUuids);
+    this.world.addChild(this.silkFrontLayer, this.silkBackLayer);
   }
 
   /**
@@ -1391,17 +1614,20 @@ export class PCBViewerEngine {
     this.world.addChild(this.markersLayer);
   }
 
-  /** (Re)draws every footprint's courtyard-colored bbox outline, optionally
-   * excluding some -- same drag-lift exclusion pattern as rebakeGeometry/
-   * rebakeMarkers, so an actively-dragged footprint's outline doesn't lag
-   * behind its moving geometry mid-drag (it simply isn't drawn until the
-   * drag ends and the next rebake() picks it back up at its new position,
-   * same as the origin marker already behaves during a drag). */
+  /** (Re)draws every footprint's real courtyard polygon (front/back),
+   * optionally excluding some -- same drag-lift exclusion pattern as
+   * rebakeGeometry/rebakeSilk/rebakeMarkers, so an actively-dragged
+   * footprint's outline doesn't lag behind its moving geometry mid-drag (it
+   * simply isn't drawn until the drag ends and the next rebake() picks it
+   * back up at its new position, same as the origin marker already behaves
+   * during a drag). */
   private rebakeCourtyard(excludeUuids?: ReadonlySet<string>): void {
     if (!this.meta) return;
-    if (this.courtyardLayer) this.world.removeChild(this.courtyardLayer);
-    this.courtyardLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedPads, this.decodedSilk, excludeUuids);
-    this.world.addChild(this.courtyardLayer);
+    if (this.courtyardFrontLayer) this.world.removeChild(this.courtyardFrontLayer);
+    if (this.courtyardBackLayer) this.world.removeChild(this.courtyardBackLayer);
+    this.courtyardFrontLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedCourtyard, "F.CrtYd", excludeUuids);
+    this.courtyardBackLayer = bakeFootprintCourtyard(this.meta.footprints, this.decodedCourtyard, "B.CrtYd", excludeUuids);
+    this.world.addChild(this.courtyardFrontLayer, this.courtyardBackLayer);
   }
 
   /** (Re)draws every selected object's highlight outline into one shared
@@ -1729,14 +1955,24 @@ export class PCBViewerEngine {
       // just the parent by the pointer's raw delta is enough to move every
       // lifted footprint together, without recomputing anything per child.
       const liftedFp: FootprintMeta = { ...f, pos: [0, 0, f.pos[2]] };
-      const g = bakeFootprintGeometry([liftedFp], this.decodedPads, this.decodedSilk, undefined, this.highlightedNetId);
-      g.position.set(f.pos[0], f.pos[1]);
-      hotContainer.addChild(g);
+      // Pads (every bucket -- the hot preview shows a lifted footprint's
+      // full copper regardless of the current layer toggles, matching this
+      // engine's pre-existing drag behavior) and silk (both sides), bundled
+      // into one moved child now that bakeFootprintGeometry no longer bakes
+      // silk itself (see its own doc comment).
+      const padsG = bakeFootprintGeometry([liftedFp], this.decodedPads, undefined, undefined, this.highlightedNetId);
+      const silkFrontG = bakeFootprintSilk([liftedFp], this.decodedSilk, "F.SilkS");
+      const silkBackG = bakeFootprintSilk([liftedFp], this.decodedSilk, "B.SilkS");
+      padsG.position.set(f.pos[0], f.pos[1]);
+      silkFrontG.position.set(f.pos[0], f.pos[1]);
+      silkBackG.position.set(f.pos[0], f.pos[1]);
+      hotContainer.addChild(padsG, silkFrontG, silkBackG);
     }
     this.drag = { uuids: liftUuids, startWorld: { x: local.x, y: local.y }, startPositions };
-    this.rebakeGeometry(liftSet); // lift: remove these footprints' real geometry...
-    this.rebakeMarkers(liftSet); // ...and their markers, from the baked layers
-    this.rebakeCourtyard(liftSet); // ...and their courtyard outlines
+    this.rebakeGeometry(liftSet); // lift: remove these footprints' real pads...
+    this.rebakeSilk(liftSet); // ...their silk...
+    this.rebakeMarkers(liftSet); // ...their markers...
+    this.rebakeCourtyard(liftSet); // ...and their courtyard outlines, from the baked layers
     // Highlight excluded during the drag itself (see rebakeCourtyard's doc
     // comment); moveSelectedMany's own rebake() at drop redraws it at the
     // new position.
@@ -2194,8 +2430,9 @@ export class PCBViewerEngine {
     }
 
     if (dx === 0 && dy === 0) {
-      // Pure click, nothing to send: undo the lift on both layers.
+      // Pure click, nothing to send: undo the lift on every layer.
       this.rebakeGeometry();
+      this.rebakeSilk();
       this.rebakeMarkers();
       this.rebakeCourtyard();
       this.rebakeSelectionHighlight();

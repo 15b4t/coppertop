@@ -300,6 +300,7 @@ export type BufferRole =
   | "graphics"
   | "pads"
   | "silk"
+  | "courtyard"
   | "zone_fill";
 
 export interface Layer {
@@ -340,6 +341,10 @@ export interface FootprintMeta {
   bbox: [number, number, number, number];
   pad_range: [number, number];
   silk_range: [number, number];
+  // courtyard_range indexes into the "courtyard" buffer, same file-walk-
+  // order range convention as pad_range/silk_range (backend/internal/view's
+  // FootprintMeta.CourtyardRange).
+  courtyard_range: [number, number];
   pad_numbers: string[];
   texts: TextItem[];
   // Mirrors the same (locked ...) check the server enforces before

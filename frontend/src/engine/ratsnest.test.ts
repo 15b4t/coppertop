@@ -14,6 +14,7 @@ function footprint(uuid: string, pos: [number, number, number], padRange: [numbe
     bbox: [0, 0, 0, 0],
     pad_range: padRange,
     silk_range: [0, 0],
+    courtyard_range: [0, 0],
     pad_numbers: [],
     texts: [],
     locked: false,

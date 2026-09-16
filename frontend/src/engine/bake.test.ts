@@ -4,6 +4,7 @@ import {
   bakeFootprintCourtyard,
   bakeFootprintGeometry,
   bakeFootprintMarkers,
+  bakeFootprintSilk,
   bakeGraphicHighlight,
   bakeGraphics,
   bakeSegmentHighlight,
@@ -14,9 +15,11 @@ import {
   bakeViaHighlight,
   computeFootprintBBox,
   computeTextPlacement,
+  footprintRelevantLayers,
   graphicBBox,
   mirrorFootprintGeometry,
   parseArcs,
+  parseCourtyard,
   parseGraphics,
   parsePads,
   parseSilk,
@@ -45,6 +48,7 @@ function footprint(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
     bbox: [0, 0, 0, 0],
     pad_range: [0, 0],
     silk_range: [0, 0],
+    courtyard_range: [0, 0],
     pad_numbers: [],
     texts: [],
     locked: false,
@@ -145,14 +149,40 @@ describe("parsePads", () => {
 });
 
 describe("parseSilk", () => {
-  it("splits a stride-5 buffer into segments", () => {
+  it("splits a stride-6 buffer into segments, including the real per-segment layerMask", () => {
     // float32 round-trip, like parseVias: only approximately equal.
-    const [seg] = parseSilk(buffer(5, [0, 0, 1, 1, 0.12]));
-    expect(seg.localX1).toBeCloseTo(0);
-    expect(seg.localY1).toBeCloseTo(0);
-    expect(seg.localX2).toBeCloseTo(1);
-    expect(seg.localY2).toBeCloseTo(1);
-    expect(seg.width).toBeCloseTo(0.12);
+    // Two segments: one F.SilkS (mask 1), one B.SilkS (mask 2) -- the real
+    // two-sided-silk case Phase A's stride 5 -> 6 change exists to capture
+    // (verified against a real corpus footprint on the Go side,
+    // TestSilkTracksRealFrontBackSide -- urchin.kicad_pcb's footprint
+    // 019f0a78-316d-4cdd-b88e-686e731c5af9).
+    const segs = parseSilk(buffer(6, [0, 0, 1, 1, 0.12, 1, 2, 2, 3, 3, 0.2, 2]));
+    expect(segs).toHaveLength(2);
+    expect(segs[0].localX1).toBeCloseTo(0);
+    expect(segs[0].localY1).toBeCloseTo(0);
+    expect(segs[0].localX2).toBeCloseTo(1);
+    expect(segs[0].localY2).toBeCloseTo(1);
+    expect(segs[0].width).toBeCloseTo(0.12);
+    expect(segs[0].layerMask).toBe(1);
+    expect(segs[1].layerMask).toBe(2);
+  });
+
+  it("rejects an unexpected stride", () => {
+    expect(() => parseSilk(buffer(5, [1, 2, 3, 4, 5]))).toThrow(/stride/);
+  });
+});
+
+describe("parseCourtyard", () => {
+  it("splits a stride-6 buffer into segments, same shape as parseSilk", () => {
+    const segs = parseCourtyard(buffer(6, [0, 0, 5, 0, 0.05, 1, 0, 0, 5, 0, 0.05, 2]));
+    expect(segs).toHaveLength(2);
+    expect(segs[0].localX2).toBeCloseTo(5);
+    expect(segs[0].layerMask).toBe(1);
+    expect(segs[1].layerMask).toBe(2);
+  });
+
+  it("rejects an unexpected stride", () => {
+    expect(() => parseCourtyard(buffer(5, [1, 2, 3, 4, 5]))).toThrow(/stride/);
   });
 });
 
@@ -204,36 +234,78 @@ describe("geometry bake smoke tests", () => {
         5, 0, 0.5, 0.5, 6, 0, 0, 0, 0, 0, 1, 0,
       ]),
     );
-    const silk = parseSilk(buffer(5, [0, 0, 1, 1, 0.1]));
-    const fp = footprint({ pad_range: [0, pads.length], silk_range: [0, silk.length] });
-    const fpFlipped = footprint({ flipped: true, pad_range: [0, pads.length], silk_range: [0, silk.length] });
+    const fp = footprint({ pad_range: [0, pads.length] });
+    const fpFlipped = footprint({ flipped: true, pad_range: [0, pads.length] });
 
-    expect(bakeFootprintGeometry([fp, fpFlipped], pads, silk)).toBeDefined();
+    expect(bakeFootprintGeometry([fp, fpFlipped], pads)).toBeDefined();
   });
 
   it("bakeFootprintGeometry builds a Graphics without throwing when a net is highlighted", () => {
     const pads = parsePads(buffer(12, [0, 0, 0.5, 0.5, 1, 0, 1, 0, 0, 0, 1, 0]));
-    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
-    expect(bakeFootprintGeometry([fp], pads, [], undefined, 1)).toBeDefined();
+    const fp = footprint({ pad_range: [0, 1] });
+    expect(bakeFootprintGeometry([fp], pads, undefined, undefined, 1)).toBeDefined();
   });
 
+  it("bakeFootprintGeometry restricts to the given copper bucket without throwing", () => {
+    // Front (mask 1), back (mask 2), and inner/through (mask 4) pads mixed
+    // on one footprint -- real-layer visibility's per-side split
+    // (engine.ts) calls this once per bucket over the SAME pad_range.
+    const pads = parsePads(
+      buffer(12, [
+        0, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 1, 0,
+        1, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 2, 0,
+        2, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 4, 0,
+      ]),
+    );
+    const fp = footprint({ pad_range: [0, pads.length] });
+    expect(bakeFootprintGeometry([fp], pads, "F.Cu")).toBeDefined();
+    expect(bakeFootprintGeometry([fp], pads, "B.Cu")).toBeDefined();
+    expect(bakeFootprintGeometry([fp], pads, "both")).toBeDefined();
+  });
+});
+
+describe("bakeFootprintSilk", () => {
+  it("restricts to the given side without throwing, for a two-sided-silk footprint", () => {
+    // One F.SilkS (mask 1), one B.SilkS (mask 2) segment on the same
+    // footprint -- the real two-sided-silk case Phase A's per-segment
+    // layerMask exists to distinguish (see parseSilk's own test).
+    const silk = parseSilk(buffer(6, [0, 0, 1, 1, 0.1, 1, 0, 0, 1, 1, 0.1, 2]));
+    const fp = footprint({ silk_range: [0, silk.length] });
+    expect(bakeFootprintSilk([fp], silk, "F.SilkS")).toBeDefined();
+    expect(bakeFootprintSilk([fp], silk, "B.SilkS")).toBeDefined();
+  });
+
+  it("excludes the given uuid (drag-lift exclusion)", () => {
+    const silk = parseSilk(buffer(6, [0, 0, 1, 1, 0.1, 1]));
+    const fp = footprint({ uuid: "dragged", silk_range: [0, silk.length] });
+    expect(bakeFootprintSilk([fp], silk, "F.SilkS", new Set(["dragged"]))).toBeDefined();
+  });
 });
 
 describe("bakeFootprintCourtyard", () => {
-  it("builds a Graphics without throwing, for both front and back footprints", () => {
-    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
-    const front = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
-    const back = footprint({ flipped: true, pad_range: [0, 1], silk_range: [0, 0] });
-    expect(bakeFootprintCourtyard([front, back], pads, [])).toBeDefined();
+  it("builds a Graphics without throwing, for both front and back segments", () => {
+    const courtyard = parseCourtyard(buffer(6, [0, 0, 1, 1, 0.05, 1, 0, 0, 1, 1, 0.05, 2]));
+    const fp = footprint({ courtyard_range: [0, courtyard.length] });
+    expect(bakeFootprintCourtyard([fp], courtyard, "F.CrtYd")).toBeDefined();
+    expect(bakeFootprintCourtyard([fp], courtyard, "B.CrtYd")).toBeDefined();
   });
 
   it("excludes the given uuid (drag-lift exclusion, same pattern as bakeFootprintGeometry)", () => {
-    const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
-    const fp = footprint({ uuid: "dragged", pad_range: [0, 1], silk_range: [0, 0] });
+    const courtyard = parseCourtyard(buffer(6, [0, 0, 1, 1, 0.05, 1]));
+    const fp = footprint({ uuid: "dragged", courtyard_range: [0, courtyard.length] });
     // Nothing to assert on the drawn geometry directly (Graphics doesn't
     // expose its draw calls), but this must not throw when the only
     // footprint is excluded, leaving nothing to draw.
-    expect(bakeFootprintCourtyard([fp], pads, [], new Set(["dragged"]))).toBeDefined();
+    expect(bakeFootprintCourtyard([fp], courtyard, "F.CrtYd", new Set(["dragged"]))).toBeDefined();
+  });
+
+  it("draws nothing for a footprint with no real courtyard geometry, without throwing", () => {
+    // Disclosed behavior change from the old bbox-rectangle approximation
+    // (bakeFootprintCourtyard's own doc comment): a footprint with an empty
+    // courtyard_range now gets no outline at all, rather than a synthetic
+    // bbox rectangle.
+    const fp = footprint({ courtyard_range: [0, 0] });
+    expect(bakeFootprintCourtyard([fp], [], "F.CrtYd")).toBeDefined();
   });
 });
 
@@ -327,6 +399,7 @@ describe("computeTextPlacement", () => {
       angleDeg: 30,
       flipX: false,
       color: KICAD_THEME.silkFront,
+      layer: "F.SilkS",
     });
   });
 
@@ -338,6 +411,7 @@ describe("computeTextPlacement", () => {
     expect(placement.y).toBeCloseTo(18.5);
     expect(placement.flipX).toBe(false);
     expect(placement.color).toBe(KICAD_THEME.silkFront);
+    expect(placement.layer).toBe("F.SilkS");
   });
 
   it("sets flipX and back-silk color for a back-side footprint's text", () => {
@@ -346,11 +420,34 @@ describe("computeTextPlacement", () => {
     const placement = computeTextPlacement(item, fp);
     expect(placement.flipX).toBe(true);
     expect(placement.color).toBe(KICAD_THEME.silkBack);
+    expect(placement.layer).toBe("B.SilkS");
   });
 
   it("floors fontSize at 0.1 for a degenerate zero height", () => {
     const item: TextItem = { text: "x", at: [0, 0, 0], height: 0, thickness: 0, layer: "F.SilkS", mirror: false };
     expect(computeTextPlacement(item).fontSize).toBe(0.1);
+  });
+
+  it("resolves a footprint text's real layer from item.layer, not the footprint's own flip state", () => {
+    // A footprint's own .flipped is false, but this specific text item is
+    // explicitly tagged B.SilkS -- item.layer wins (A1's disclosed fix:
+    // ref/value text color/bucketing used to come from fp.flipped alone).
+    const item: TextItem = { kind: "reference", text: "R1", at: [0, 0, 0], height: 1, thickness: 0.15, layer: "B.SilkS", mirror: true };
+    const fp = footprint({ flipped: false });
+    const placement = computeTextPlacement(item, fp);
+    expect(placement.layer).toBe("B.SilkS");
+    expect(placement.color).toBe(KICAD_THEME.silkBack);
+  });
+
+  it("falls back to the footprint's flip state when item.layer doesn't resolve to a silk side", () => {
+    const item: TextItem = { kind: "reference", text: "R1", at: [0, 0, 0], height: 1, thickness: 0.15, layer: "Cmts.User", mirror: false };
+    const fp = footprint({ flipped: true });
+    expect(computeTextPlacement(item, fp).layer).toBe("B.SilkS");
+  });
+
+  it("classifies an unresolved board-level text (no footprint) as Other, with no flip fallback available", () => {
+    const item: TextItem = { text: "NOTE", at: [0, 0, 0], height: 1, thickness: 0.1, layer: "Cmts.User", mirror: false };
+    expect(computeTextPlacement(item).layer).toBe("Other");
   });
 });
 
@@ -372,7 +469,7 @@ describe("computeFootprintBBox", () => {
 
   it("includes silk extent alongside pads", () => {
     const pads = parsePads(buffer(12, [0, 0, 0.2, 0.2, 1, 0, 0, 0, 0, 0, 1, 0]));
-    const silk = parseSilk(buffer(5, [5, 5, -5, -5, 0.1]));
+    const silk = parseSilk(buffer(6, [5, 5, -5, -5, 0.1, 1]));
     const fp = footprint({ pos: [0, 0, 0], pad_range: [0, 1], silk_range: [0, 1] });
     const box = computeFootprintBBox(fp, pads, silk);
     expect(box.minX).toBeCloseTo(-5);
@@ -404,7 +501,7 @@ describe("mirrorFootprintGeometry", () => {
   it("negates pad local Y and local angle, and swaps F.Cu/B.Cu layerMask", () => {
     const pads = parsePads(buffer(12, [3, 4, 1, 1, 1, 30, 0, 0, 0, 0, 1, 0]));
     const fp = footprint({ pad_range: [0, 1], silk_range: [0, 0] });
-    mirrorFootprintGeometry(fp, pads, []);
+    mirrorFootprintGeometry(fp, pads, [], []);
     expect(pads[0].localX).toBeCloseTo(3); // x untouched
     expect(pads[0].localY).toBeCloseTo(-4);
     expect(pads[0].localAngle).toBeCloseTo(-30);
@@ -414,37 +511,73 @@ describe("mirrorFootprintGeometry", () => {
   it("leaves inner-copper and through-hole layerMask values alone", () => {
     const pads = parsePads(buffer(12, [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 4, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 8, 0]));
     const fp = footprint({ pad_range: [0, 2], silk_range: [0, 0] });
-    mirrorFootprintGeometry(fp, pads, []);
+    mirrorFootprintGeometry(fp, pads, [], []);
     expect(pads[0].layerMask).toBe(4); // inner-copper fallback: not F./B.-prefixed, untouched
     expect(pads[1].layerMask).toBe(8); // *.Cu (THT, all-copper): untouched
   });
 
-  it("negates silk segment local Y at both endpoints, leaving X untouched", () => {
-    const silk = parseSilk(buffer(5, [1, 2, 3, 4, 0.1]));
+  it("negates silk segment local Y at both endpoints and swaps its layerMask, leaving X untouched", () => {
+    const silk = parseSilk(buffer(6, [1, 2, 3, 4, 0.1, 1]));
     const fp = footprint({ pad_range: [0, 0], silk_range: [0, 1] });
-    mirrorFootprintGeometry(fp, [], silk);
+    mirrorFootprintGeometry(fp, [], silk, []);
     expect(silk[0].localX1).toBeCloseTo(1);
     expect(silk[0].localY1).toBeCloseTo(-2);
     expect(silk[0].localX2).toBeCloseTo(3);
     expect(silk[0].localY2).toBeCloseTo(-4);
+    expect(silk[0].layerMask).toBe(2); // F.SilkS (1) -> B.SilkS (2)
   });
 
-  it("is self-inverse: applying it twice restores the original pad/silk values", () => {
+  it("negates courtyard segment local Y at both endpoints and swaps its layerMask", () => {
+    const courtyard = parseCourtyard(buffer(6, [1, 2, 3, 4, 0.05, 2]));
+    const fp = footprint({ pad_range: [0, 0], silk_range: [0, 0], courtyard_range: [0, 1] });
+    mirrorFootprintGeometry(fp, [], [], courtyard);
+    expect(courtyard[0].localY1).toBeCloseTo(-2);
+    expect(courtyard[0].localY2).toBeCloseTo(-4);
+    expect(courtyard[0].layerMask).toBe(1); // B.CrtYd (2) -> F.CrtYd (1)
+  });
+
+  it("is self-inverse: applying it twice restores the original pad/silk/courtyard values", () => {
     const pads = parsePads(buffer(12, [3, 4, 1, 1, 1, 30, 0, 0, 0, 0, 1, 0]));
-    const silk = parseSilk(buffer(5, [1, 2, 3, 4, 0.1]));
-    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 1] });
-    const before = { pad: { ...pads[0] }, silk: { ...silk[0] } };
-    mirrorFootprintGeometry(fp, pads, silk);
-    mirrorFootprintGeometry(fp, pads, silk);
+    const silk = parseSilk(buffer(6, [1, 2, 3, 4, 0.1, 1]));
+    const courtyard = parseCourtyard(buffer(6, [1, 2, 3, 4, 0.05, 1]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 1], courtyard_range: [0, 1] });
+    const before = { pad: { ...pads[0] }, silk: { ...silk[0] }, courtyard: { ...courtyard[0] } };
+    mirrorFootprintGeometry(fp, pads, silk, courtyard);
+    mirrorFootprintGeometry(fp, pads, silk, courtyard);
     expect(pads[0]).toEqual(before.pad);
     expect(silk[0]).toEqual(before.silk);
+    expect(courtyard[0]).toEqual(before.courtyard);
   });
 
   it("only touches pads/silk within the footprint's own pad_range/silk_range", () => {
     const pads = parsePads(buffer(12, [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 5, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0]));
     const fp = footprint({ pad_range: [1, 2], silk_range: [0, 0] });
-    mirrorFootprintGeometry(fp, pads, []);
+    mirrorFootprintGeometry(fp, pads, [], []);
     expect(pads[0].localY).toBeCloseTo(1); // untouched -- outside pad_range
     expect(pads[1].localY).toBeCloseTo(-5); // mirrored -- inside pad_range
+  });
+});
+
+describe("footprintRelevantLayers", () => {
+  it("unions copper/silk/courtyard sides from the footprint's own current geometry", () => {
+    // Front pad (mask 1), back silk (mask 2), front courtyard (mask 1).
+    const pads = parsePads(buffer(12, [0, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 1, 0]));
+    const silk = parseSilk(buffer(6, [0, 0, 1, 1, 0.1, 2]));
+    const courtyard = parseCourtyard(buffer(6, [0, 0, 1, 1, 0.05, 1]));
+    const fp = footprint({ pad_range: [0, 1], silk_range: [0, 1], courtyard_range: [0, 1] });
+    const layers = footprintRelevantLayers(fp, pads, silk, courtyard);
+    expect(new Set(layers)).toEqual(new Set(["F.Cu", "B.SilkS", "F.CrtYd"]));
+  });
+
+  it("treats an inner/through-hole pad as gated by both F.Cu and B.Cu", () => {
+    const pads = parsePads(buffer(12, [0, 0, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 8, 0]));
+    const fp = footprint({ pad_range: [0, 1] });
+    const layers = footprintRelevantLayers(fp, pads, [], []);
+    expect(new Set(layers)).toEqual(new Set(["F.Cu", "B.Cu"]));
+  });
+
+  it("returns an empty list for a footprint with no pad/silk/courtyard geometry", () => {
+    const fp = footprint({ pad_range: [0, 0], silk_range: [0, 0], courtyard_range: [0, 0] });
+    expect(footprintRelevantLayers(fp, [], [], [])).toEqual([]);
   });
 });
