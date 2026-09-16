@@ -760,6 +760,32 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := r.sess.SetLocked(env.TargetUUID, p.Locked); err != nil {
 			return Envelope{}, 0, err
 		}
+	case ActionDuplicateObject:
+		var p DuplicateObjectParams
+		if err := json.Unmarshal(env.Parameters, &p); err != nil {
+			return Envelope{}, 0, errInvalidParams
+		}
+		newUUID := session.NewUUID()
+		resultAction, resultParams, err := r.sess.DuplicateObject(newUUID, p.SourceUUID, p.DX, p.DY)
+		if err != nil {
+			return Envelope{}, 0, err
+		}
+		// Reports the resulting object's own CREATE_*-shaped action/params
+		// (see DuplicateObject's own doc comment) -- CREATE_FOOTPRINT/
+		// CREATE_ZONE already trigger requestFreshBoardLoad() client-side
+		// below; every other CREATE_* already has a session-tracked local
+		// apply path (applyPatchToLocalMeta), so a duplicated segment/via/
+		// gr_line/gr_text renders immediately with no new client code.
+		resolved.Action = Action(resultAction)
+		resolved.Parameters = resultParams
+		resolved.TargetUUID = newUUID
+		logTargetUUID = newUUID
+		// The PERSISTED log row must stay DUPLICATE_OBJECT's own replayable
+		// {source_uuid, dx, dy} shape (env.Action/env.Parameters, untouched
+		// below) -- only the ACK/PATCH sent to clients uses the resolved
+		// CREATE_*-shaped report above; replay.go's own ActionDuplicateObject
+		// case re-derives the same resolved shape itself, from the logged
+		// source_uuid/dx/dy, every time it replays.
 	default:
 		return Envelope{}, 0, errInvalidParams
 	}

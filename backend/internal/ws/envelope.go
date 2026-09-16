@@ -36,6 +36,11 @@ const (
 	// state (unlike EDIT_OBJECT/DELETE_OBJECT, which both refuse an already
 	// locked footprint).
 	ActionSetLocked Action = "SET_LOCKED"
+
+	// ActionDuplicateObject clones an existing object (by uuid) and offsets
+	// the copy -- carries no target_uuid on the request (like CREATE_*, the
+	// server assigns one and reports it back in ACK's target_uuid).
+	ActionDuplicateObject Action = "DUPLICATE_OBJECT"
 )
 
 // Envelope is every client -> server command frame (see
@@ -175,6 +180,14 @@ type EditObjectParams struct {
 // CreateTraceParams's doc comment for why this package keeps its own copy).
 type SetLockedParams struct {
 	Locked bool `json:"locked"`
+}
+
+// DuplicateObjectParams is Envelope.Parameters for ActionDuplicateObject.
+// Mirrors session.DuplicateObjectParams's field shape/JSON tags exactly.
+type DuplicateObjectParams struct {
+	SourceUUID string  `json:"source_uuid"`
+	DX         float64 `json:"dx"`
+	DY         float64 `json:"dy"`
 }
 
 // NackReason is the closed set of NACK reasons (see

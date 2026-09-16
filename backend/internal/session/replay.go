@@ -153,6 +153,25 @@ func replayOne(s *Session, e ReplayEntry) error {
 			return err
 		}
 		return s.EditObject(e.TargetUUID, p)
+	case ActionSetLocked:
+		var p SetLockedParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		return s.SetLocked(e.TargetUUID, p.Locked)
+	case ActionDuplicateObject:
+		// Replay reuses e.TargetUUID (the copy's own originally
+		// server-assigned identity) as DuplicateObject's identity param,
+		// not SourceUUID -- the source is a separate field inside p,
+		// looked up fresh each replay (it must still exist at the point in
+		// the log this entry replays to, same as any other reference to an
+		// existing object).
+		var p DuplicateObjectParams
+		if err := json.Unmarshal(e.Params, &p); err != nil {
+			return err
+		}
+		_, _, err := s.DuplicateObject(e.TargetUUID, p.SourceUUID, p.DX, p.DY)
+		return err
 	case ActionUndo:
 		_, _, _, err := s.Undo()
 		return err

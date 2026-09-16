@@ -28,6 +28,12 @@ const (
 	// lock.go) -- the one mutation allowed regardless of the footprint's
 	// current lock state.
 	ActionSetLocked = "SET_LOCKED"
+
+	// ActionDuplicateObject clones an existing object and offsets the copy
+	// (see duplicate.go) -- a create-shaped action like CREATE_TRACE/
+	// CREATE_VIA/etc, just sourced from an existing node instead of
+	// client-sent geometry params.
+	ActionDuplicateObject = "DUPLICATE_OBJECT"
 )
 
 // Command is an applied mutation with a well-defined inverse (see
