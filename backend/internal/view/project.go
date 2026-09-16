@@ -16,8 +16,9 @@ import (
 // because each footprint's records must land contiguously in file-walk
 // order for those ranges to be correct.
 type GeometryBuffers struct {
-	Pads []float32 // stride 12, see RolePads
-	Silk []float32 // stride 5, see RoleSilk
+	Pads      []float32 // stride 12, see RolePads
+	Silk      []float32 // stride 6, see RoleSilk
+	Courtyard []float32 // stride 6, see RoleCourtyard
 }
 
 // Project builds the metadata half of BOARD_LOAD_META from a parsed
@@ -163,9 +164,13 @@ func projectFootprint(fp kicad.Node, id string, geo *GeometryBuffers, nt *kicad.
 	fm.PadNumbers = extractPads(fp, &geo.Pads, nt)
 	fm.PadRange = [2]int{padStart, padStart + len(fm.PadNumbers)}
 
-	silkStart := len(geo.Silk) / 5
+	silkStart := len(geo.Silk) / 6
 	extractSilk(fp, &geo.Silk)
-	fm.SilkRange = [2]int{silkStart, len(geo.Silk) / 5}
+	fm.SilkRange = [2]int{silkStart, len(geo.Silk) / 6}
+
+	courtyardStart := len(geo.Courtyard) / 6
+	extractCourtyard(fp, &geo.Courtyard)
+	fm.CourtyardRange = [2]int{courtyardStart, len(geo.Courtyard) / 6}
 
 	fm.BBox = footprintBBox(fp, fm.Pos[0], fm.Pos[1], fm.Pos[2], fm.Flipped)
 	fm.Texts = footprintTexts(fp)
@@ -313,48 +318,53 @@ func padLayerMask(p kicad.Node) int {
 	return 0
 }
 
-// extractSilk appends every silk-layer line segment belonging to fp to
-// *silk (stride 5, see RoleSilk), in local footprint coordinates. Verified
-// against real corpus footprints: (fp_line ...) contributes one segment
-// directly; (fp_poly (pts ...) ...) is a closed ring, decomposed into one
-// segment per edge (including the closing edge back to the first point);
-// (fp_circle (center ...) (end ...) ...) has no straight-segment
-// representation at all, so it is flattened into a fixed polygon the same
-// way Graphics flattens board-outline arcs (maxChordErrorMM's stated
-// 0.01mm chord tolerance). Only ".SilkS" layers are extracted, matching
-// the "silk" role's
-// example manifest entry (layer: "F.SilkS") -- courtyard/fab/user-layer
-// graphics are read separately, only for BBox (see courtyardOrFallbackPoints).
-func extractSilk(fp kicad.Node, silk *[]float32) {
+// extractLayeredSegments appends every "F.<suffix>"/"B.<suffix>"-layer line
+// segment belonging to fp to *buf (stride 6: local_x1,y1,x2,y2,width,
+// layer_mask), in local footprint coordinates, tagged with which side
+// matched (1=front, 2=back -- see layerSideMask). Verified against real
+// corpus footprints: (fp_line ...) contributes one segment directly;
+// (fp_poly (pts ...) ...) is a closed ring, decomposed into one segment per
+// edge (including the closing edge back to the first point); (fp_circle
+// (center ...) (end ...) ...) has no straight-segment representation at
+// all, so it is flattened into a fixed polygon the same way Graphics
+// flattens board-outline arcs (maxChordErrorMM's stated 0.01mm chord
+// tolerance). Shared by extractSilk (".SilkS") and extractCourtyard
+// (".CrtYd") so the two decompositions can't drift apart -- fab/user-layer
+// graphics still aren't extracted this way at all (disclosed gap, see
+// RealLayerId's frontend doc comment).
+func extractLayeredSegments(fp kicad.Node, buf *[]float32, suffix string) {
 	for c := range fp.Children() {
 		if c.Kind() != kicad.KindList {
 			continue
 		}
 		switch c.Head() {
 		case "fp_line":
-			if !isSilk(c) {
+			mask := layerSideMask(c, suffix)
+			if mask == 0 {
 				continue
 			}
 			start, end := c.Child("start"), c.Child("end")
 			if start.IsNil() || end.IsNil() || start.NumChildren() < 3 || end.NumChildren() < 3 {
 				continue
 			}
-			appendSilkSegment(silk,
+			appendLayerSegment(buf,
 				parseFloat(start.ChildAt(1)), parseFloat(start.ChildAt(2)),
 				parseFloat(end.ChildAt(1)), parseFloat(end.ChildAt(2)),
-				strokeWidth(c))
+				strokeWidth(c), mask)
 		case "fp_poly":
-			if !isSilk(c) {
+			mask := layerSideMask(c, suffix)
+			if mask == 0 {
 				continue
 			}
 			pts := polyPoints(c.Child("pts"))
 			w := strokeWidth(c)
 			for i := 0; i < len(pts); i++ {
 				j := (i + 1) % len(pts)
-				appendSilkSegment(silk, pts[i].x, pts[i].y, pts[j].x, pts[j].y, w)
+				appendLayerSegment(buf, pts[i].x, pts[i].y, pts[j].x, pts[j].y, w, mask)
 			}
 		case "fp_circle":
-			if !isSilk(c) {
+			mask := layerSideMask(c, suffix)
+			if mask == 0 {
 				continue
 			}
 			center, end := c.Child("center"), c.Child("end")
@@ -366,19 +376,54 @@ func extractSilk(fp kicad.Node, silk *[]float32) {
 			pts := flattenCircle(cp, radius)
 			w := strokeWidth(c)
 			for i := 0; i+1 < len(pts); i++ {
-				appendSilkSegment(silk, pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y, w)
+				appendLayerSegment(buf, pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y, w, mask)
 			}
 		}
 	}
 }
 
-func appendSilkSegment(silk *[]float32, x1, y1, x2, y2, width float64) {
-	*silk = append(*silk, float32(x1), float32(y1), float32(x2), float32(y2), float32(width))
+func extractSilk(fp kicad.Node, silk *[]float32) {
+	extractLayeredSegments(fp, silk, "SilkS")
 }
 
-func isSilk(n kicad.Node) bool {
+// extractCourtyard appends every F.CrtYd/B.CrtYd segment belonging to fp to
+// *courtyard (stride 6, see RoleCourtyard) -- the same real geometry
+// courtyardPoints already reads for bbox math, now also captured as real
+// per-side segments so the client can render (and independently toggle)
+// the actual courtyard polygon instead of a synthetic bounding-box
+// rectangle. courtyardPoints itself is unchanged; this is an additional,
+// separate extraction, not a replacement.
+func extractCourtyard(fp kicad.Node, courtyard *[]float32) {
+	extractLayeredSegments(fp, courtyard, "CrtYd")
+}
+
+func appendLayerSegment(buf *[]float32, x1, y1, x2, y2, width float64, layerMask int) {
+	*buf = append(*buf, float32(x1), float32(y1), float32(x2), float32(y2), float32(width), float32(layerMask))
+}
+
+// layerSideMask reads n's own (layer ...) child and returns 1 if it's
+// exactly "F.<suffix>", 2 if exactly "B.<suffix>", or 0 otherwise (no
+// match, or n has no (layer ...) child at all -- true for most fp children,
+// e.g. (pad ...) carries (layers ...) instead, a different key). Exact
+// match rather than a HasSuffix check: real KiCad only ever emits the F./B.
+// forms for .SilkS/.CrtYd (no inner-layer silk or courtyard exists), so
+// this is equivalent to the old suffix check while also directly producing
+// the same front/back mask convention pads/segments/vias already use (1
+// front, 2 back), instead of a separate bool a caller would still have to
+// turn into a side somehow.
+func layerSideMask(n kicad.Node, suffix string) int {
 	l := n.Child("layer")
-	return !l.IsNil() && l.NumChildren() >= 2 && strings.HasSuffix(kicad.AtomValue(l.ChildAt(1)), ".SilkS")
+	if l.IsNil() || l.NumChildren() < 2 {
+		return 0
+	}
+	switch kicad.AtomValue(l.ChildAt(1)) {
+	case "F." + suffix:
+		return 1
+	case "B." + suffix:
+		return 2
+	default:
+		return 0
+	}
 }
 
 func polyPoints(pts kicad.Node) []point {

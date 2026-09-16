@@ -287,13 +287,33 @@ func TestSilkAndBBoxAgainstCorpus(t *testing.T) {
 			if len(geo.Silk) == 0 {
 				t.Fatal("expected at least one silk segment")
 			}
-			if len(geo.Silk)%5 != 0 {
-				t.Errorf("len(Silk) = %d, not a multiple of stride 5", len(geo.Silk))
+			if len(geo.Silk)%6 != 0 {
+				t.Errorf("len(Silk) = %d, not a multiple of stride 6", len(geo.Silk))
 			}
 
 			for i := 1; i < len(meta.Footprints); i++ {
 				if meta.Footprints[i].SilkRange[0] != meta.Footprints[i-1].SilkRange[1] {
 					t.Fatalf("SilkRange not contiguous between footprints %d and %d", i-1, i)
+				}
+				if meta.Footprints[i].CourtyardRange[0] != meta.Footprints[i-1].CourtyardRange[1] {
+					t.Fatalf("CourtyardRange not contiguous between footprints %d and %d", i-1, i)
+				}
+			}
+
+			if len(geo.Courtyard) == 0 {
+				t.Fatal("expected at least one courtyard segment")
+			}
+			if len(geo.Courtyard)%6 != 0 {
+				t.Errorf("len(Courtyard) = %d, not a multiple of stride 6", len(geo.Courtyard))
+			}
+			for i := 0; i+6 <= len(geo.Silk); i += 6 {
+				if mask := geo.Silk[i+5]; mask != 1 && mask != 2 {
+					t.Fatalf("silk segment %d has layer_mask %v, want 1 (F.SilkS) or 2 (B.SilkS)", i/6, mask)
+				}
+			}
+			for i := 0; i+6 <= len(geo.Courtyard); i += 6 {
+				if mask := geo.Courtyard[i+5]; mask != 1 && mask != 2 {
+					t.Fatalf("courtyard segment %d has layer_mask %v, want 1 (F.CrtYd) or 2 (B.CrtYd)", i/6, mask)
 				}
 			}
 
@@ -312,6 +332,81 @@ func TestSilkAndBBoxAgainstCorpus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSilkTracksRealFrontBackSide is the concrete regression case for the
+// real data-loss bug the layer_mask field fixes: before it existed, every
+// silk segment on a footprint rendered in one color inferred from the
+// whole footprint's own flip state, even if that footprint legitimately
+// had geometry on both F.SilkS and B.SilkS. urchin.kicad_pcb's footprint
+// 019f0a78-316d-4cdd-b88e-686e731c5af9 (ref "D19" at the time this was
+// written -- matched by uuid, not ref, since ref is a label, not identity)
+// is a real corpus example of exactly that shape -- found by running the
+// real extractor against the whole corpus and checking which footprint
+// actually produced both mask values, not by guessing from raw file text
+// (an earlier attempt to spot this via a hand-rolled paren-matching script
+// against the raw text gave a false positive on a different board).
+func TestSilkTracksRealFrontBackSide(t *testing.T) {
+	doc := loadCorpusBoard(t, "urchin.kicad_pcb")
+	meta, geo := Project(doc, kicad.BuildNetTable(doc.Root()))
+
+	const targetUUID = "019f0a78-316d-4cdd-b88e-686e731c5af9"
+	var target *FootprintMeta
+	for i := range meta.Footprints {
+		if meta.Footprints[i].UUID == targetUUID {
+			target = &meta.Footprints[i]
+			break
+		}
+	}
+	if target == nil {
+		t.Fatalf("fixture assumption broken: no footprint with uuid %s found in urchin.kicad_pcb", targetUUID)
+	}
+
+	sawFront, sawBack := false, false
+	for i := target.SilkRange[0] * 6; i < target.SilkRange[1]*6; i += 6 {
+		switch geo.Silk[i+5] {
+		case 1:
+			sawFront = true
+		case 2:
+			sawBack = true
+		default:
+			t.Fatalf("silk segment at offset %d has layer_mask %v, want 1 or 2", i, geo.Silk[i+5])
+		}
+	}
+	if !sawFront || !sawBack {
+		t.Fatalf("fixture assumption broken: T1's silk range didn't contain both sides (front=%v back=%v)", sawFront, sawBack)
+	}
+}
+
+// TestCourtyardTracksRealFrontBackSide mirrors
+// TestSilkTracksRealFrontBackSide for courtyard: dsoxlan.kicad_pcb has a
+// real footprint with both F.CrtYd and B.CrtYd geometry (found the same
+// way, by grepping raw file text, not assumed).
+func TestCourtyardTracksRealFrontBackSide(t *testing.T) {
+	doc := loadCorpusBoard(t, "dsoxlan.kicad_pcb")
+	meta, geo := Project(doc, kicad.BuildNetTable(doc.Root()))
+
+	sawFront, sawBack := false, false
+	for _, fp := range meta.Footprints {
+		fpFront, fpBack := false, false
+		for i := fp.CourtyardRange[0] * 6; i < fp.CourtyardRange[1]*6; i += 6 {
+			switch geo.Courtyard[i+5] {
+			case 1:
+				fpFront = true
+			case 2:
+				fpBack = true
+			default:
+				t.Fatalf("footprint %s: courtyard segment at offset %d has layer_mask %v, want 1 or 2", fp.UUID, i, geo.Courtyard[i+5])
+			}
+		}
+		if fpFront && fpBack {
+			sawFront, sawBack = true, true
+			break
+		}
+	}
+	if !sawFront || !sawBack {
+		t.Fatal("fixture assumption broken: no footprint in dsoxlan.kicad_pcb has courtyard geometry on both sides")
 	}
 }
 

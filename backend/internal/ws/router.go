@@ -357,16 +357,17 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 		{ID: 1, Role: view.RoleTraces, Stride: 7, Count: len(traces) / 7},
 		{ID: 2, Role: view.RoleVias, Stride: 6, Count: len(vias) / 6},
 		{ID: 3, Role: view.RolePads, Layer: nil, Stride: 12, Count: len(geo.Pads) / 12},
-		{ID: 4, Role: view.RoleSilk, Layer: nil, Stride: 5, Count: len(geo.Silk) / 5},
+		{ID: 4, Role: view.RoleSilk, Layer: nil, Stride: 6, Count: len(geo.Silk) / 6},
 		{ID: 5, Role: view.RoleArcs, Stride: 8, Count: len(arcs) / 8},
 		{ID: 6, Role: view.RoleGraphics, Layer: edgeCutsLayer(), Stride: 6, Count: len(graphics) / 6},
+		{ID: 7, Role: view.RoleCourtyard, Layer: nil, Stride: 6, Count: len(geo.Courtyard) / 6},
 	}
 
 	// Zone buffer IDs continue on from the fixed roles above. Each filled
 	// zone polygon gets its own buffer_id/manifest entry/Zone metadata
 	// entry (see ZoneFills's doc comment); this must be built before meta
 	// is sent, since the manifest is part of that single JSON frame.
-	nextID := 7
+	nextID := 8
 	var zones []view.Zone
 	for _, zp := range zonePolys {
 		if zp.Unfilled {
@@ -406,13 +407,16 @@ func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	if !c.SendBinaryBlocking(view.EncodeBuffer(3, 12, geo.Pads)) {
 		return
 	}
-	if !c.SendBinaryBlocking(view.EncodeBuffer(4, 5, geo.Silk)) {
+	if !c.SendBinaryBlocking(view.EncodeBuffer(4, 6, geo.Silk)) {
 		return
 	}
 	if !c.SendBinaryBlocking(view.EncodeBuffer(5, 8, arcs)) {
 		return
 	}
 	if !c.SendBinaryBlocking(view.EncodeBuffer(6, 6, graphics)) {
+		return
+	}
+	if !c.SendBinaryBlocking(view.EncodeBuffer(7, 6, geo.Courtyard)) {
 		return
 	}
 	for i, zp := range zones {

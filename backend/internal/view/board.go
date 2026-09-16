@@ -9,13 +9,26 @@ type BufferRole string
 
 // The closed set of buffer roles; see each comment for its stride layout.
 const (
-	RoleTraces   BufferRole = "traces"    // stride 7: x1,y1,x2,y2,width,net_id,layer_mask
-	RoleArcs     BufferRole = "arcs"      // stride 8: x1,y1,mx,my,x2,y2,width,net_id
-	RoleVias     BufferRole = "vias"      // stride 6: x,y,diameter,drill,net_id,layer_mask
-	RoleGraphics BufferRole = "graphics"  // stride 6: x1,y1,x2,y2,width,kind
-	RolePads     BufferRole = "pads"      // stride 12
-	RoleSilk     BufferRole = "silk"      // stride 5: local_x1,local_y1,local_x2,local_y2,width
-	RoleZoneFill BufferRole = "zone_fill" // stride 2: x,y (concatenated rings, split by hole_indices)
+	RoleTraces   BufferRole = "traces"   // stride 7: x1,y1,x2,y2,width,net_id,layer_mask
+	RoleArcs     BufferRole = "arcs"     // stride 8: x1,y1,mx,my,x2,y2,width,net_id
+	RoleVias     BufferRole = "vias"     // stride 6: x,y,diameter,drill,net_id,layer_mask
+	RoleGraphics BufferRole = "graphics" // stride 6: x1,y1,x2,y2,width,kind
+	RolePads     BufferRole = "pads"     // stride 12
+	// RoleSilk stride 6: local_x1,local_y1,local_x2,local_y2,width,layer_mask.
+	// layer_mask uses the same bit convention as pads/segments/vias (1
+	// F.SilkS, 2 B.SilkS) -- see extractSilk's own doc comment. Grew from
+	// stride 5 (no layer_mask) so real per-layer visibility could
+	// distinguish which side a footprint's silk actually sits on, instead
+	// of inferring it from the whole footprint's own flip state.
+	RoleSilk BufferRole = "silk"
+	// RoleCourtyard stride 6: local_x1,local_y1,local_x2,local_y2,width,
+	// layer_mask (1 F.CrtYd, 2 B.CrtYd) -- same shape and convention as
+	// RoleSilk. New role: courtyard geometry previously existed server-side
+	// only for bbox math (courtyardPoints) and was never sent to the
+	// client, which rendered a synthetic bounding-box rectangle instead of
+	// the real polygon.
+	RoleCourtyard BufferRole = "courtyard"
+	RoleZoneFill  BufferRole = "zone_fill" // stride 2: x,y (concatenated rings, split by hole_indices)
 )
 
 // PadShape is the closed pad shape enum. Shape 6 (custom) is
@@ -78,17 +91,20 @@ type TextItem struct {
 // identity, `ref` is a label") and must never be used to key or target a
 // mutation.
 type FootprintMeta struct {
-	UUID       string     `json:"uuid"`
-	Ref        string     `json:"ref"`
-	Value      string     `json:"value"`
-	Layer      string     `json:"layer"`
-	Flipped    bool       `json:"flipped"`
-	Pos        [3]float64 `json:"pos"` // x, y, angle
-	BBox       [4]float64 `json:"bbox"`
-	PadRange   [2]int     `json:"pad_range"`
-	SilkRange  [2]int     `json:"silk_range"`
-	PadNumbers []string   `json:"pad_numbers"`
-	Texts      []TextItem `json:"texts"`
+	UUID      string     `json:"uuid"`
+	Ref       string     `json:"ref"`
+	Value     string     `json:"value"`
+	Layer     string     `json:"layer"`
+	Flipped   bool       `json:"flipped"`
+	Pos       [3]float64 `json:"pos"` // x, y, angle
+	BBox      [4]float64 `json:"bbox"`
+	PadRange  [2]int     `json:"pad_range"`
+	SilkRange [2]int     `json:"silk_range"`
+	// CourtyardRange indexes into the "courtyard" buffer, same file-walk-
+	// order range convention as PadRange/SilkRange.
+	CourtyardRange [2]int     `json:"courtyard_range"`
+	PadNumbers     []string   `json:"pad_numbers"`
+	Texts          []TextItem `json:"texts"`
 	// Locked mirrors kicad.FootprintLocked, the same check session.Apply
 	// enforces before MOVE/ROTATE/FLIP (NackLocked). Sent so the client can
 	// show a footprint is locked up front -- as a selectable-but-not-

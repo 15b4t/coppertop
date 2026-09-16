@@ -330,7 +330,7 @@ func TestBoardLoadSurvivesManyZoneBuffersExceedingOutboundCapacity(t *testing.T)
 	}
 	buffers, ok := meta["buffers"].([]any)
 	if !ok || len(buffers) < zoneCount {
-		t.Fatalf("len(buffers) = %d, want at least %d (%d zones + 6 fixed roles)", len(buffers), zoneCount, zoneCount)
+		t.Fatalf("len(buffers) = %d, want at least %d (%d zones + 7 fixed roles)", len(buffers), zoneCount, zoneCount)
 	}
 
 	binaryFrames := 0
