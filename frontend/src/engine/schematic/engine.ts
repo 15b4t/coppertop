@@ -401,9 +401,27 @@ export class SchematicViewerEngine {
     }
     const bounds = contentBounds(this.world);
     const screen = this.app.screen;
-    if (!bounds || screen.width <= 0 || screen.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return;
+    if (screen.width <= 0 || screen.height <= 0) return;
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+      // Nothing placed yet: frame the working area of a default A4 sheet
+      // (KiCad's default page, 297 x 210 mm) -- a 160 x 110 mm window around
+      // its upper-left-center -- so the first symbol lands at a usable size
+      // instead of at 1 px per mm, where a resistor is a few pixels tall.
+      const scale = Math.min((screen.width * 0.9) / 160, (screen.height * 0.9) / 110);
+      this.world.scale.set(scale);
+      this.world.position.set(screen.width / 2 - 110 * scale, screen.height / 2 - 80 * scale);
+      this.updateGrid();
+      return;
+    }
     const margin = 0.9;
-    const scale = Math.min((screen.width * margin) / bounds.width, (screen.height * margin) / bounds.height);
+    // A handful of symbols would otherwise zoom until one fills the canvas;
+    // cap the fit so a small design stays at a comfortable working scale.
+    const MAX_FIT_PX_PER_MM = 10;
+    const scale = Math.min(
+      (screen.width * margin) / bounds.width,
+      (screen.height * margin) / bounds.height,
+      MAX_FIT_PX_PER_MM,
+    );
     this.world.scale.set(scale);
     this.world.position.set(
       screen.width / 2 - (bounds.x + bounds.width / 2) * scale,

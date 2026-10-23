@@ -121,13 +121,6 @@ func findAmbiguousIdentities(root kicad.Node) map[string]bool {
 	return dup
 }
 
-// nodeIn looks up id in this snapshot's own Base copy -- a nil Node
-// (IsNil() true) if Base has no such identity (e.g. the node was created
-// after this snapshot was taken).
-func (b baseSnapshot) nodeIn(id overlay.NodeIdentity) kicad.Node {
-	return b.index[string(id)]
-}
-
 // isAmbiguous reports whether id is not safe to address via a Tombstone or
 // FieldPatch against this Base -- see the baseSnapshot doc comment.
 func (b baseSnapshot) isAmbiguous(id overlay.NodeIdentity) bool {
