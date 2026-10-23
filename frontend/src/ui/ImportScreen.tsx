@@ -112,7 +112,13 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   const handleImport = async (file: File, name: string) => {
     setUploading(true);
     try {
-      const result = await importProject("easyeda", file, name);
+      // Hold the "Converting..." state long enough to be seen -- a fast
+      // conversion otherwise flashes past and the result looks like it
+      // appeared from nowhere.
+      const [result] = await Promise.all([
+        importProject("easyeda", file, name),
+        new Promise((resolve) => setTimeout(resolve, 800)),
+      ]);
       setImportResult(result);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -142,11 +148,12 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
             KiCad importer and keeps your original file; every other format below isn&rsquo;t built yet.
           </p>
 
-          <div className="grid grid-cols-3 gap-3.5">
+          <div className={`grid grid-cols-3 gap-3.5 ${importResult ? "pointer-events-none opacity-40" : ""}`}>
             {IMPORTERS.map((imp) => (
               <button
                 key={imp.name}
                 type="button"
+                aria-label={imp.implemented ? `Import from ${imp.name}` : `${imp.name} import (not available yet)`}
                 onClick={() => {
                   if (imp.implemented) {
                     setPicked(imp.name);
@@ -154,9 +161,9 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                     notImplemented(`${imp.name} import`);
                   }
                 }}
-                className={`text-left ${!imp.implemented ? "opacity-60" : ""}`}
+                className={`block h-full w-full text-left ${!imp.implemented ? "opacity-60" : ""}`}
               >
-                <Blueprint className={`p-3.5 ${picked === imp.name ? "border-app-accent" : ""}`}>
+                <Blueprint className={`h-full p-3.5 ${picked === imp.name ? "border-app-accent" : ""}`}>
                   <div className="font-heading text-[19px] font-semibold">{imp.name}</div>
                   <div className="mt-0.5 font-mono text-[10.5px] text-app-dim">{imp.ext}</div>
                   <div className="mt-2 text-[12px] leading-snug text-app-dim">{imp.note}</div>
@@ -305,7 +312,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                 </ul>
               )}
               {importResult.fidelity_report.notes.map((n, i) => (
-                <p key={i} className="mt-3 text-[11.5px] text-app-dim">
+                <p key={i} className="mt-3 border border-warn bg-warn-soft px-2.5 py-2 text-[12px] text-app-text">
                   {n}
                 </p>
               ))}
