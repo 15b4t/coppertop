@@ -257,7 +257,7 @@ export function SchematicViewer({
               <button
                 type="button"
                 onClick={() => setGenerationReport(null)}
-                className="cursor-pointer text-app-faint hover:text-app-dim"
+                className="cursor-pointer px-1 text-app-dim hover:text-app-text"
               >
                 Dismiss
               </button>

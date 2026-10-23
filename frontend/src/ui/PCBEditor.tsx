@@ -156,7 +156,7 @@ export function PCBEditor({
                 <button
                   type="button"
                   onClick={() => setDismissedForProject(project.id)}
-                  className="cursor-pointer text-app-faint hover:text-app-dim"
+                  className="cursor-pointer px-1 text-app-dim hover:text-app-text"
                 >
                   Dismiss
                 </button>
