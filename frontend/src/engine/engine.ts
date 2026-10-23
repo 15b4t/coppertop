@@ -20,6 +20,7 @@ import {
   footprintRelevantLayers,
   graphicBBox,
   mirrorFootprintGeometry,
+  turnFootprintTo,
   parseArcs,
   parseCourtyard,
   parseGraphics,
@@ -966,6 +967,7 @@ export class PCBViewerEngine {
       // re-mirrors when undoing a flip specifically, restoring the
       // pre-flip local geometry.
       const undoingAFlip = fp.flipped !== rollback.flipped;
+      if (!undoingAFlip) turnFootprintTo(fp, this.decodedPads, rollback.pos[2]);
       fp.pos = rollback.pos;
       fp.layer = rollback.layer;
       fp.flipped = rollback.flipped;
@@ -1026,7 +1028,7 @@ export class PCBViewerEngine {
         if (action === "MOVE_COMPONENT" && p.x !== undefined && p.y !== undefined) {
           fp.pos = [p.x, p.y, fp.pos[2]];
         } else if (action === "ROTATE_COMPONENT" && p.angle !== undefined) {
-          fp.pos = [fp.pos[0], fp.pos[1], p.angle];
+          turnFootprintTo(fp, this.decodedPads, p.angle);
         } else if (action === "FLIP_COMPONENT") {
           this.applyFlipTransform(fp);
         }
@@ -2610,7 +2612,7 @@ export class PCBViewerEngine {
     if (this.isPendingFor(this.selectedUuid)) return; // see moveSelectedMany's doc comment
     const prevPos = [...fp.pos] as [number, number, number];
     const angle = this.dragSession.computeAngle(fp.pos[2], deltaAngle, snapEnabled);
-    fp.pos = [fp.pos[0], fp.pos[1], angle];
+    turnFootprintTo(fp, this.decodedPads, angle);
     this.rebake();
     const seq = this.protocol.send("ROTATE_COMPONENT", this.selectedUuid, { angle }, this.docVersion);
     this.pendingRollbacks.set(seq, {

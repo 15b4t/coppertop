@@ -172,7 +172,7 @@ func projectFootprint(fp kicad.Node, id string, geo *GeometryBuffers, nt *kicad.
 	extractCourtyard(fp, &geo.Courtyard)
 	fm.CourtyardRange = [2]int{courtyardStart, len(geo.Courtyard) / 6}
 
-	fm.BBox = footprintBBox(fp, fm.Pos[0], fm.Pos[1], fm.Pos[2], fm.Flipped)
+	fm.BBox = footprintBBox(fp, fm.Pos[0], fm.Pos[1], fm.Pos[2])
 	fm.Texts = footprintTexts(fp)
 
 	// See Project's own nil-slice note: a footprint with every text hidden
@@ -460,13 +460,12 @@ func readAt(n kicad.Node) (x, y, angle float64) {
 // footprintBBox computes a world-space axis-aligned bounding box
 // (FootprintMeta.BBox is world-space, comparable to Pos) from the
 // footprint's courtyard if it has one, else its pad and silk extents.
-// The local points are mirrored (if flipped) then rotated by angle
-// then translated by (x,y) -- the same order CLAUDE.md's frontend
-// conventions state for back-side rendering (mirror, which "inverts
-// rotation sense", applied before the angle) -- so this stays consistent
-// with FLIP_COMPONENT's eventual transform rather than picking an
-// independent convention.
-func footprintBBox(fp kicad.Node, x, y, angle float64, flipped bool) [4]float64 {
+// The local points are rotated CCW on screen by angle (Y axis down, so
+// +x maps to -y at 90 degrees) then translated by (x,y). A back-side
+// footprint is not mirrored here: the file already stores its coordinates
+// flipped (kicad.Flip), verified against kicad-cli's drill output. This is
+// the same transform as the frontend's transform.ts localToWorld.
+func footprintBBox(fp kicad.Node, x, y, angle float64) [4]float64 {
 	pts := courtyardPoints(fp)
 	if len(pts) == 0 {
 		pts = padAndSilkPoints(fp)
@@ -480,12 +479,8 @@ func footprintBBox(fp kicad.Node, x, y, angle float64, flipped bool) [4]float64 
 	minX, minY := math.Inf(1), math.Inf(1)
 	maxX, maxY := math.Inf(-1), math.Inf(-1)
 	for _, p := range pts {
-		lx := p.x
-		if flipped {
-			lx = -lx
-		}
-		wx := x + lx*cos - p.y*sin
-		wy := y + lx*sin + p.y*cos
+		wx := x + p.x*cos + p.y*sin
+		wy := y - p.x*sin + p.y*cos
 		minX, maxX = math.Min(minX, wx), math.Max(maxX, wx)
 		minY, maxY = math.Min(minY, wy), math.Max(maxY, wy)
 	}

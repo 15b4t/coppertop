@@ -551,3 +551,29 @@ func TestZoneFillsAgainstCorpus(t *testing.T) {
 		})
 	}
 }
+
+// TestFootprintBBoxRotatesCCWWithoutMirroring pins the real KiCad geometry
+// (verified against kicad-cli's drill output): file angles are CCW on a
+// Y-down screen, and a back-side footprint is not mirrored again.
+func TestFootprintBBoxRotatesCCWWithoutMirroring(t *testing.T) {
+	src := `(kicad_pcb (footprint "X" (layer "B.Cu") (at 100 100 90)
+    (fp_line (start 2 0) (end 3 0) (layer "B.CrtYd"))))`
+	doc, err := kicad.ParseAsPCB(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fp kicad.Node
+	for c := range doc.Root().Children() {
+		if c.Kind() == kicad.KindList && c.Head() == "footprint" {
+			fp = c
+		}
+	}
+	got := footprintBBox(fp, 100, 100, 90)
+	// local (2,0)..(3,0) at 90 degrees CCW lands at y = 98..97, x = 100.
+	want := [4]float64{100, 97, 100, 98}
+	for i := range want {
+		if math.Abs(got[i]-want[i]) > 1e-9 {
+			t.Fatalf("bbox = %v, want %v", got, want)
+		}
+	}
+}

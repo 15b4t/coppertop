@@ -18,6 +18,7 @@ import {
   footprintRelevantLayers,
   graphicBBox,
   mirrorFootprintGeometry,
+  padWorldOutline,
   parseArcs,
   parseCourtyard,
   parseGraphics,
@@ -27,6 +28,7 @@ import {
   parseVias,
   segmentBBox,
   textBBox,
+  turnFootprintTo,
   viaBBox,
 } from "./bake";
 import type { DecodedBuffer } from "./protocol";
@@ -415,7 +417,7 @@ describe("computeTextPlacement", () => {
   });
 
   it("sets flipX and back-silk color for a back-side footprint's text", () => {
-    const item: TextItem = { kind: "reference", text: "R1", at: [0, -1.5, 0], height: 1, thickness: 0.15, layer: "B.SilkS", mirror: false };
+    const item: TextItem = { kind: "reference", text: "R1", at: [0, -1.5, 0], height: 1, thickness: 0.15, layer: "B.SilkS", mirror: true };
     const fp = footprint({ pos: [10, 20, 0], flipped: true });
     const placement = computeTextPlacement(item, fp);
     expect(placement.flipX).toBe(true);
@@ -476,13 +478,13 @@ describe("computeFootprintBBox", () => {
     expect(box.maxX).toBeCloseTo(5);
   });
 
-  it("mirrors for a flipped footprint, matching bakeFootprintGeometry's own transform", () => {
+  it("does not mirror a flipped footprint's already-flipped local coordinates", () => {
     const pads = parsePads(buffer(12, [3, 0, 0.2, 0.2, 1, 0, 0, 0, 0, 0, 1, 0]));
     const fp = footprint({ pos: [10, 0, 0], flipped: true, pad_range: [0, 1] });
     const box = computeFootprintBBox(fp, pads, []);
-    // local x=3 mirrors to -3, then translates by +10 -> world x=7.
-    expect(box.minX).toBeCloseTo(6.9);
-    expect(box.maxX).toBeCloseTo(7.1);
+    // local x=3 translates by +10 -> world x=13 (see transform.ts).
+    expect(box.minX).toBeCloseTo(12.9);
+    expect(box.maxX).toBeCloseTo(13.1);
   });
 
   it("falls back to a small box around the origin when there is no pad or silk data", () => {
@@ -490,6 +492,20 @@ describe("computeFootprintBBox", () => {
     const box = computeFootprintBBox(fp, [], []);
     expect(box.minX).toBeLessThan(5);
     expect(box.maxX).toBeGreaterThan(5);
+  });
+});
+
+describe("padWorldOutline", () => {
+  it("rotates a pad by its own absolute angle only, not again by the footprint's", () => {
+    // A 2x1 rect pad whose file angle is 90, on a footprint also at 90: the
+    // file's pad angle already includes the footprint's, so the pad is 1
+    // wide and 2 tall in world space.
+    const pads = parsePads(buffer(12, [0, 0, 2, 1, 1, 90, 0, 0, 0, 0, 1, 0]));
+    const outline = padWorldOutline(footprint({ pos: [0, 0, 90], pad_range: [0, 1] }), pads[0]);
+    const xs = outline.map((p) => p.x);
+    const ys = outline.map((p) => p.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1, 6);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2, 6);
   });
 });
 
@@ -579,5 +595,35 @@ describe("footprintRelevantLayers", () => {
   it("returns an empty list for a footprint with no pad/silk/courtyard geometry", () => {
     const fp = footprint({ pad_range: [0, 0], silk_range: [0, 0], courtyard_range: [0, 0] });
     expect(footprintRelevantLayers(fp, [], [], [])).toEqual([]);
+  });
+});
+
+describe("turnFootprintTo", () => {
+  it("turns the footprint and every pad and text by the same delta", () => {
+    const pads = parsePads(buffer(12, [1, 0, 1, 1, 1, 90, 0, 0, 0, 0, 1, 0]));
+    const fp = footprint({
+      pos: [5, 5, 90],
+      pad_range: [0, 1],
+      texts: [{ kind: "reference", text: "R1", at: [0, -1, 90], height: 1, thickness: 0.15, layer: "F.SilkS", mirror: false }],
+    });
+    turnFootprintTo(fp, pads, 180);
+    expect(fp.pos).toEqual([5, 5, 180]);
+    expect(pads[0].localAngle).toBe(180);
+    expect(fp.texts[0].at[2]).toBe(180);
+    turnFootprintTo(fp, pads, 90); // and back
+    expect(pads[0].localAngle).toBe(90);
+    expect(fp.texts[0].at[2]).toBe(90);
+  });
+});
+
+describe("mirrorFootprintGeometry texts", () => {
+  it("mirrors a footprint's texts like kicad.Flip and is self-inverse", () => {
+    const fp = footprint({
+      texts: [{ kind: "reference", text: "R1", at: [1, -2, 30], height: 1, thickness: 0.15, layer: "F.SilkS", mirror: false }],
+    });
+    mirrorFootprintGeometry(fp, [], [], []);
+    expect(fp.texts[0]).toMatchObject({ at: [1, 2, 150], layer: "B.SilkS", mirror: true });
+    mirrorFootprintGeometry(fp, [], [], []);
+    expect(fp.texts[0]).toMatchObject({ at: [1, -2, 30], layer: "F.SilkS", mirror: false });
   });
 });

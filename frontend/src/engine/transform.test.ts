@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localAngleToWorld, localToWorld } from "./transform";
+import { localToWorld, rotateCcw } from "./transform";
 import type { FootprintMeta } from "../shared/protocol";
 
 function fp(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
@@ -22,38 +22,44 @@ function fp(overrides: Partial<FootprintMeta> = {}): FootprintMeta {
 }
 
 describe("localToWorld", () => {
-  it("translates only when angle is 0 and not flipped", () => {
+  it("translates only when angle is 0", () => {
     expect(localToWorld(fp(), { x: 1, y: 2 })).toEqual({ x: 11, y: 22 });
   });
 
-  it("rotates 90 degrees (KiCad/PixiJS convention: +x maps to +y)", () => {
+  it("rotates CCW on screen: at 90 degrees +x maps to -y (Y axis down)", () => {
     const p = localToWorld(fp({ pos: [0, 0, 90] }), { x: 1, y: 0 });
     expect(p.x).toBeCloseTo(0, 6);
-    expect(p.y).toBeCloseTo(1, 6);
+    expect(p.y).toBeCloseTo(-1, 6);
   });
 
-  it("mirrors local x when flipped, before rotation", () => {
-    const notFlipped = localToWorld(fp({ pos: [0, 0, 0] }), { x: 5, y: 0 });
-    const flipped = localToWorld(fp({ pos: [0, 0, 0], flipped: true }), { x: 5, y: 0 });
-    expect(notFlipped).toEqual({ x: 5, y: 0 });
-    expect(flipped).toEqual({ x: -5, y: 0 });
+  it("matches kicad-cli's drill hole for a real 90 degree through-hole pad", () => {
+    // cynthion.kicad_pcb: footprint (at 150.525 87.5 90), pad (at 2.5 0).
+    // `kicad-cli pcb export drill` puts that hole at (150.525, 85.0).
+    const p = localToWorld(fp({ pos: [150.525, 87.5, 90] }), { x: 2.5, y: 0 });
+    expect(p.x).toBeCloseTo(150.525, 6);
+    expect(p.y).toBeCloseTo(85, 6);
   });
 
-  it("composes mirror then rotation then translation", () => {
-    // Same composition as a container with scale.x=-1 and rotation=90deg:
-    // local (1,0) -> mirror -> (-1,0) -> rotate 90 -> (0,-1) -> translate.
-    const p = localToWorld(fp({ pos: [10, 20, 90], flipped: true }), { x: 1, y: 0 });
-    expect(p.x).toBeCloseTo(10, 6);
-    expect(p.y).toBeCloseTo(19, 6);
+  it("does not mirror a back-side footprint's already-flipped coordinates", () => {
+    // blemoisture.kicad_pcb: B.Cu footprint (at 85.56 93.4) with a pad at
+    // local (2.54, 0): kicad-cli's drill hole is at x = 88.1, not 83.02.
+    const p = localToWorld(fp({ pos: [85.56, 93.4, 0], flipped: true, layer: "B.Cu" }), { x: 2.54, y: 0 });
+    expect(p.x).toBeCloseTo(88.1, 6);
+    expect(p.y).toBeCloseTo(93.4, 6);
   });
 });
 
-describe("localAngleToWorld", () => {
-  it("adds the footprint's own angle when not flipped", () => {
-    expect(localAngleToWorld(fp({ pos: [0, 0, 30] }), 15)).toBe(45);
+describe("rotateCcw", () => {
+  it("is the identity at 0 and a full turn", () => {
+    expect(rotateCcw({ x: 3, y: 4 }, 0)).toEqual({ x: 3, y: 4 });
+    const p = rotateCcw({ x: 3, y: 4 }, 360);
+    expect(p.x).toBeCloseTo(3, 6);
+    expect(p.y).toBeCloseTo(4, 6);
   });
 
-  it("negates the local angle when flipped before adding the footprint's angle", () => {
-    expect(localAngleToWorld(fp({ pos: [0, 0, 30], flipped: true }), 15)).toBe(15); // -15 + 30
+  it("rotates by 180 degrees to the point opposite the origin", () => {
+    const p = rotateCcw({ x: 1, y: 2 }, 180);
+    expect(p.x).toBeCloseTo(-1, 6);
+    expect(p.y).toBeCloseTo(-2, 6);
   });
 });

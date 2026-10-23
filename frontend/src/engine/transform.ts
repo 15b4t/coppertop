@@ -1,19 +1,25 @@
 /**
  * Local -> world transform for a footprint's own geometry (pads, silk,
- * text): mirror (if on the back), rotate by the footprint's angle,
- * translate to the footprint's position.
+ * text): rotate by the footprint's angle, translate to the footprint's
+ * position.
  *
- * CLAUDE.md: "Back-side footprints render with scale.x = -1, which
- * inverts rotation sense and mirrors text; the engine applies the mirror
- * at the container level and negates the applied angle." At rest there is
- * no per-footprint container (one Graphics per layer), so this
- * computes the identical result a real `container.scale.x = -1` +
- * `container.rotation = angle` would produce for a child at local (x, y)
- * -- mirror composed *before* rotation, matching how PixiJS (and any
- * standard 2D affine stack) applies a container's scale before its
- * rotation -- directly into world coordinates instead. The backend's
- * footprintBBox (internal/view/project.go) uses the same composition, so
- * bbox and rendering stay consistent with each other.
+ * Conventions, each checked against kicad-cli's own output on real corpus
+ * boards (through-hole pad positions compared with `kicad-cli pcb export
+ * drill` holes; text orientation with `kicad-cli pcb export svg`), not
+ * assumed:
+ *
+ *  - Angles in the file are CCW as seen on screen. The Y axis points down,
+ *    so a CCW rotation by `a` maps local (x, y) to
+ *    (x cos a + y sin a, -x sin a + y cos a): +x maps to -y at 90 degrees.
+ *    PixiJS' own `rotation` is clockwise on screen, so anything handed to a
+ *    Pixi display object negates the file angle.
+ *  - A back-side footprint is NOT mirrored at render time. KiCad stores a
+ *    flipped footprint's pad/graphic coordinates already flipped (see
+ *    backend/internal/kicad/flip.go: local y -> -y, angle -> 180 - angle,
+ *    which together mirror the part across its anchor), so
+ *    pos + R(angle) * local is already the correct world position.
+ *  - Pad and text angles in the file are absolute board orientations, not
+ *    relative to the footprint's own angle, so they are used as-is.
  */
 import type { FootprintMeta } from "../shared/protocol";
 
@@ -22,27 +28,18 @@ export interface Point {
   y: number;
 }
 
-/** Maps one local point (relative to the footprint's own origin, unrotated,
- * unmirrored -- exactly as the pads/silk buffers carry it) to world space. */
-export function localToWorld(fp: FootprintMeta, local: Point): Point {
-  const [fx, fy, angleDeg] = fp.pos;
-  const lx = fp.flipped ? -local.x : local.x;
+/** Rotates (x, y) CCW on screen by angleDeg, in the Y-down file frame. */
+export function rotateCcw(p: Point, angleDeg: number): Point {
   const rad = (angleDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  return {
-    x: fx + lx * cos - local.y * sin,
-    y: fy + lx * sin + local.y * cos,
-  };
+  return { x: p.x * cos + p.y * sin, y: -p.x * sin + p.y * cos };
 }
 
-/** Maps a local rotation angle (degrees, e.g. a pad's own local_angle) to
- * its effective world angle, for shapes whose orientation matters (rect,
- * roundrect, oval). Mirroring negates the angle (composed before the
- * footprint's own rotation is added) -- the same "inverts rotation sense"
- * CLAUDE.md states for the footprint itself, applied identically to its
- * children. */
-export function localAngleToWorld(fp: FootprintMeta, localAngleDeg: number): number {
-  const a = fp.flipped ? -localAngleDeg : localAngleDeg;
-  return a + fp.pos[2];
+/** Maps one local point (relative to the footprint's own origin, unrotated,
+ * exactly as the pads/silk buffers carry it) to world space. */
+export function localToWorld(fp: FootprintMeta, local: Point): Point {
+  const [fx, fy, angleDeg] = fp.pos;
+  const r = rotateCcw(local, angleDeg);
+  return { x: fx + r.x, y: fy + r.y };
 }

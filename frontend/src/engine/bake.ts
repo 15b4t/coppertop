@@ -12,7 +12,7 @@ import { Graphics, Text } from "pixi.js";
 import type { DecodedBuffer } from "./protocol";
 import { makeCrispText, TEXT_RASTER_SCALE } from "./crispText";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
-import { localAngleToWorld, localToWorld, type Point } from "./transform";
+import { localToWorld, rotateCcw, type Point } from "./transform";
 import type { BBox } from "./hittest";
 import { KICAD_THEME } from "./theme";
 import {
@@ -501,13 +501,6 @@ function padLocalOutline(pad: Pad): Point[] {
   ];
 }
 
-function rotateLocal(p: Point, angleDeg: number): Point {
-  const rad = (angleDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
-}
-
 /** World-space polygon outline of one pad, applying the pad's own local
  * rotation then the footprint's transform -- the exact corners
  * bakeFootprintGeometry already renders for shape 1 (rect), extracted so a
@@ -520,10 +513,14 @@ function rotateLocal(p: Point, angleDeg: number): Point {
  * beyond the real pad (clearanceCheck.ts's soundness requirement) must not
  * use this for those shapes. */
 export function padWorldOutline(fp: FootprintMeta, pad: Pad): Point[] {
-  const center = { x: pad.localX, y: pad.localY };
+  // A pad's angle in the file is its absolute board orientation (it already
+  // includes the footprint's own angle), so the corners rotate by it alone
+  // around the pad's world-space center -- not through the footprint's
+  // rotation a second time.
+  const center = localToWorld(fp, { x: pad.localX, y: pad.localY });
   return padLocalOutline(pad).map((corner) => {
-    const rotated = rotateLocal(corner, pad.localAngle);
-    return localToWorld(fp, { x: center.x + rotated.x, y: center.y + rotated.y });
+    const rotated = rotateCcw(corner, pad.localAngle);
+    return { x: center.x + rotated.x, y: center.y + rotated.y };
   });
 }
 
@@ -656,6 +653,14 @@ export function mirrorFootprintGeometry(
   silk: SilkSegment[],
   courtyard: CourtyardSegment[],
 ): void {
+  // Mirrors backend/internal/kicad/flip.go's text edits: y negated, angle
+  // -> 180 - angle, layer side swapped, (justify mirror) toggled.
+  for (const t of fp.texts) {
+    t.at = [t.at[0], -t.at[1], 180 - t.at[2]];
+    if (t.layer.startsWith("F.")) t.layer = "B." + t.layer.slice(2);
+    else if (t.layer.startsWith("B.")) t.layer = "F." + t.layer.slice(2);
+    t.mirror = !t.mirror;
+  }
   const [padStart, padEnd] = fp.pad_range;
   for (let i = padStart; i < padEnd && i < pads.length; i++) {
     const pad = pads[i];
@@ -680,6 +685,22 @@ export function mirrorFootprintGeometry(
     if (seg.layerMask === 1) seg.layerMask = 2;
     else if (seg.layerMask === 2) seg.layerMask = 1;
   }
+}
+
+/**
+ * Sets a footprint's angle and turns every pad and text with it. Pad and
+ * text angles in the file are absolute board orientations (see
+ * transform.ts), and backend/internal/kicad/rotate.go adds the same delta
+ * to each, so the local copy must too or a rotated footprint's pads would
+ * keep their old orientation until the next full BOARD_LOAD.
+ */
+export function turnFootprintTo(fp: FootprintMeta, pads: Pad[], newAngle: number): void {
+  const delta = newAngle - fp.pos[2];
+  fp.pos = [fp.pos[0], fp.pos[1], newAngle];
+  if (delta === 0) return;
+  const [padStart, padEnd] = fp.pad_range;
+  for (let i = padStart; i < padEnd && i < pads.length; i++) pads[i].localAngle += delta;
+  for (const t of fp.texts) t.at = [t.at[0], t.at[1], t.at[2] + delta];
 }
 
 /** Maps a pad's layerMask (enum: 1 F.Cu, 2 B.Cu, 4 inner, 8 all-copper/
@@ -952,7 +973,7 @@ export interface TextPlacement {
 export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPlacement {
   const local = { x: item.at[0], y: item.at[1] };
   const pos = fp ? localToWorld(fp, local) : local;
-  const angleDeg = fp ? localAngleToWorld(fp, item.at[2]) : item.at[2];
+  const angleDeg = item.at[2];
   const classified = classifyLayerName(item.layer);
   const layer: RealLayerId =
     classified === "F.SilkS" || classified === "B.SilkS"
@@ -968,7 +989,7 @@ export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPl
     x: pos.x,
     y: pos.y,
     angleDeg,
-    flipX: fp?.flipped ?? false,
+    flipX: item.mirror,
     color: layer === "B.SilkS" ? KICAD_THEME.silkBack : KICAD_THEME.silkFront,
     layer,
   };
@@ -982,7 +1003,8 @@ function bakeTextItem(p: TextPlacement): Text {
   const t = makeCrispText(p.text, p.fontSize, p.color);
   t.scale.x = (p.flipX ? -1 : 1) / TEXT_RASTER_SCALE;
   t.position.set(p.x, p.y);
-  t.rotation = (p.angleDeg * Math.PI) / 180;
+  // File angles are CCW on screen; Pixi's rotation is clockwise.
+  t.rotation = (-p.angleDeg * Math.PI) / 180;
   t.anchor.set(0.5);
   return t;
 }
