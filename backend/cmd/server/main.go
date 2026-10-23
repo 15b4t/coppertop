@@ -111,7 +111,7 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("DELETE /api/projects/{id}", handleDeleteProject(pool, blobStore, limits, authSvc, registry))
 	mux.HandleFunc("POST /api/projects/{id}/archive", handleSetArchived(pool, authSvc, true))
 	mux.HandleFunc("POST /api/projects/{id}/unarchive", handleSetArchived(pool, authSvc, false))
-	mux.HandleFunc("POST /api/projects/{id}/duplicate", handleDuplicateProject(pool, blobStore, limits, authSvc, registry))
+	mux.HandleFunc("POST /api/projects/{id}/duplicate", handleDuplicateProject(pool, blobStore, limits, authSvc, registry, schRegistry))
 	mux.HandleFunc("POST /api/projects/{id}/save", handleSave(pool, blobStore, registry, authSvc, limits, retentionCfg))
 	mux.HandleFunc("GET /api/projects/{id}/revisions/{n}/download", handleDownload(pool, objStore, authSvc))
 	mux.HandleFunc("GET /api/projects/{id}/export/svg", handleExportSVG(sandbox, pool, registry, authSvc, limits))

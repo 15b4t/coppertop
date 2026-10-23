@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -226,7 +227,7 @@ func handleDeleteProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limits 
 // history, not a shared-log branch. Quota/rate-limit discipline mirrors
 // handleUpload exactly (S2-7): both reservations happen before the new
 // project row or any blob write.
-func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limits *Limits, authSvc *auth.Service, reg *ProjectRegistry) http.HandlerFunc {
+func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limits *Limits, authSvc *auth.Service, reg *ProjectRegistry, schReg *SchematicRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := authSvc.FromRequest(r)
 		if !ok {
@@ -286,12 +287,20 @@ func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limi
 			_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data)))
 		}
 
+		taken, err := accountProjectNames(r.Context(), pool, accountID)
+		if err != nil {
+			releaseReservations()
+			log.Printf("duplicate: listing names: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
 		var newProjectID string
 		err = pool.QueryRow(r.Context(), `
 			INSERT INTO projects (name, source_uri, kicad_version, generator, account_id, source_bytes)
 			VALUES ($1, '', $2, $3, $4, $5)
 			RETURNING id
-		`, name+" (copy)", kicadVersion, generator, accountID, len(data)).Scan(&newProjectID)
+		`, uniqueName(taken, copyName(name)), kicadVersion, generator, accountID, len(data)).Scan(&newProjectID)
 		if err != nil {
 			releaseReservations()
 			log.Printf("duplicate: insert project: %v", err)
@@ -314,6 +323,17 @@ func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limi
 			return
 		}
 
+		// The project's other two files travel with it: a duplicate that
+		// silently lost its schematic or net classes would look like data
+		// loss to the user. A failure here leaves the PCB copy in place --
+		// the copy is still a valid project -- and is logged.
+		if err := duplicateSchematic(r.Context(), pool, blobStore, limits, schReg, accountID, projectID, newProjectID); err != nil {
+			log.Printf("duplicate: copying schematic %s -> %s: %v", projectID, newProjectID, err)
+		}
+		if err := duplicateProFile(r.Context(), pool, blobStore, limits, accountID, projectID, newProjectID); err != nil {
+			log.Printf("duplicate: copying .kicad_pro %s -> %s: %v", projectID, newProjectID, err)
+		}
+
 		writeJSON(w, http.StatusCreated, uploadResponse{
 			ID:           newProjectID,
 			KicadVersion: kicadVersion,
@@ -321,6 +341,78 @@ func handleDuplicateProject(pool *pgxpool.Pool, blobStore *store.BlobStore, limi
 			WriteAccess:  kicad.IsSupportedVersion(kicadVersion),
 		})
 	}
+}
+
+// duplicateSchematic seeds dstID's schematic from srcID's current state
+// (live session snapshot, so unsaved edits come along, exactly as the PCB
+// side does). A source with no schematic is a no-op.
+func duplicateSchematic(ctx context.Context, pool *pgxpool.Pool, blobStore *store.BlobStore, limits *Limits, schReg *SchematicRegistry, accountID, srcID, dstID string) error {
+	var schURI, ver, gen *string
+	if err := pool.QueryRow(ctx, `SELECT sch_uri, sch_kicad_version, sch_generator FROM projects WHERE id = $1`, srcID).
+		Scan(&schURI, &ver, &gen); err != nil {
+		return err
+	}
+	if schURI == nil || *schURI == "" {
+		return nil
+	}
+	router, err := schReg.routerFor(ctx, srcID)
+	if err != nil {
+		return err
+	}
+	serialized, _ := router.Session().Snapshot()
+	data := []byte(serialized)
+
+	if err := limits.Quota.ReserveStorage(ctx, accountID, int64(len(data))); err != nil {
+		return err
+	}
+	hash, err := blobStore.Put(ctx, data)
+	if err != nil {
+		_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data)))
+		return err
+	}
+	if _, err := pool.Exec(ctx,
+		`UPDATE projects SET sch_uri = $1, sch_bytes = $2, sch_kicad_version = $3, sch_generator = $4 WHERE id = $5`,
+		store.BlobKey(hash), len(data), ver, gen, dstID); err != nil {
+		_ = blobStore.Release(context.Background(), hash)
+		_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data)))
+		return err
+	}
+	return nil
+}
+
+// duplicateProFile copies srcID's .kicad_pro (net classes / design rules)
+// byte-for-byte to dstID. A source with none is a no-op.
+func duplicateProFile(ctx context.Context, pool *pgxpool.Pool, blobStore *store.BlobStore, limits *Limits, accountID, srcID, dstID string) error {
+	var proURI *string
+	if err := pool.QueryRow(ctx, `SELECT pro_uri FROM projects WHERE id = $1`, srcID).Scan(&proURI); err != nil {
+		return err
+	}
+	if proURI == nil || *proURI == "" {
+		return nil
+	}
+	srcHash, ok := store.ParseBlobKey(*proURI)
+	if !ok {
+		return errors.New("malformed pro_uri")
+	}
+	data, err := blobStore.Get(ctx, srcHash)
+	if err != nil {
+		return err
+	}
+	if err := limits.Quota.ReserveStorage(ctx, accountID, int64(len(data))); err != nil {
+		return err
+	}
+	hash, err := blobStore.Put(ctx, data)
+	if err != nil {
+		_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data)))
+		return err
+	}
+	if _, err := pool.Exec(ctx, `UPDATE projects SET pro_uri = $1, pro_bytes = $2 WHERE id = $3`,
+		store.BlobKey(hash), len(data), dstID); err != nil {
+		_ = blobStore.Release(context.Background(), hash)
+		_ = limits.Quota.ReleaseStorage(context.Background(), accountID, int64(len(data)))
+		return err
+	}
+	return nil
 }
 
 type createBlankProjectRequest struct {
@@ -361,6 +453,17 @@ func handleCreateBlankProject(pool *pgxpool.Pool, blobStore *store.BlobStore, au
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = defaultBlankProjectName
+		}
+		if name == defaultBlankProjectName {
+			// Only the auto-generated name is made unique (like a new
+			// folder); a name the user typed themselves is theirs to repeat.
+			taken, err := accountProjectNames(r.Context(), pool, accountID)
+			if err != nil {
+				log.Printf("create blank project: listing names: %v", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			name = uniqueName(taken, numberedName(name))
 		}
 
 		doc, err := kicad.NewBlankBoard(r.Context())

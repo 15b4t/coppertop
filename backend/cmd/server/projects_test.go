@@ -439,3 +439,84 @@ func TestCreateBlankProjectRequiresAuth(t *testing.T) {
 		t.Errorf("status = %d, want 401", resp.StatusCode)
 	}
 }
+
+// TestDuplicateProjectCarriesSchematic guards against a duplicate silently
+// dropping the source's schematic: the copy must report has_schematic and
+// carry the same content, and duplicating the copy must not stack suffixes.
+func TestDuplicateProjectCarriesSchematic(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	original := uploadTestProject(t, srv, token)
+
+	up := uploadTestSchematic(t, srv, token, original.ID, realSchematic(t, "Arduino_Uno.kicad_sch"))
+	_ = up.Body.Close()
+	if up.StatusCode != http.StatusCreated {
+		t.Fatalf("schematic upload status = %d", up.StatusCode)
+	}
+
+	dup := func(id string) uploadResponse {
+		resp := doJSON(t, http.MethodPost, srv.URL+"/api/projects/"+id+"/duplicate", token, nil)
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusCreated {
+			body, _ := io.ReadAll(resp.Body)
+			t.Fatalf("duplicate status = %d, body = %s", resp.StatusCode, body)
+		}
+		var out uploadResponse
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	copyA := dup(original.ID)
+
+	getSch := func(id string) schematicResponse {
+		resp := doJSON(t, http.MethodGet, srv.URL+"/api/projects/"+id+"/schematic", token, nil)
+		defer func() { _ = resp.Body.Close() }()
+		var out schematicResponse
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	src, cp := getSch(original.ID), getSch(copyA.ID)
+	if !cp.HasSchematic || cp.Schematic == nil {
+		t.Fatal("duplicate has no schematic")
+	}
+	if len(cp.Schematic.Symbols) != len(src.Schematic.Symbols) || len(cp.Schematic.Wires) != len(src.Schematic.Wires) {
+		t.Errorf("duplicate schematic = %d symbols/%d wires, source = %d/%d",
+			len(cp.Schematic.Symbols), len(cp.Schematic.Wires), len(src.Schematic.Symbols), len(src.Schematic.Wires))
+	}
+
+	// Duplicating the copy must name it "<root> (copy 2)", not "(copy) (copy)".
+	copyB := dup(copyA.ID)
+	listResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects", token, nil)
+	defer func() { _ = listResp.Body.Close() }()
+	body, _ := io.ReadAll(listResp.Body)
+	if strings.Contains(string(body), "(copy) (copy)") {
+		t.Errorf("stacked copy suffix in project list: %s", body)
+	}
+	if !strings.Contains(string(body), "(copy 2)") || copyB.ID == "" {
+		t.Errorf("expected a \"(copy 2)\" project, got: %s", body)
+	}
+}
+
+// TestBlankProjectsGetUniqueDefaultNames: like a new folder, a second
+// untitled project becomes "Untitled Project (1)" instead of repeating the
+// name, while an explicit user-typed name is left alone.
+func TestBlankProjectsGetUniqueDefaultNames(t *testing.T) {
+	srv, authSvc := newTestServerWithAuth(t)
+	token := signupAndLogin(t, authSvc)
+	for i := 0; i < 2; i++ {
+		resp := doJSON(t, http.MethodPost, srv.URL+"/api/projects/blank", token, nil)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("blank #%d status = %d", i, resp.StatusCode)
+		}
+	}
+	listResp := doJSON(t, http.MethodGet, srv.URL+"/api/projects", token, nil)
+	defer func() { _ = listResp.Body.Close() }()
+	body, _ := io.ReadAll(listResp.Body)
+	if !strings.Contains(string(body), `"Untitled Project (1)"`) || !strings.Contains(string(body), `"Untitled Project"`) {
+		t.Errorf("expected \"Untitled Project\" and \"Untitled Project (1)\", got: %s", body)
+	}
+}
