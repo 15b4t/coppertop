@@ -164,3 +164,15 @@ body {
   bottom: -1px;
   right: -1px;
 }
+
+/* One look for every numeric field: the native spinner arrows only appear on
+   some inputs' hover/focus and overlap the value in the narrow ones. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

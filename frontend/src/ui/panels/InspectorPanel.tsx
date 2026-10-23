@@ -3,6 +3,7 @@ import type { AlignMode } from "../../engine/align";
 import type { PCBViewerEngine } from "../../engine/engine";
 import type { FootprintMeta } from "../../shared/protocol";
 import { Button } from "../kit";
+import { showToast } from "../toast";
 
 export interface InspectorPanelProps {
   engine: PCBViewerEngine | null;
@@ -128,9 +129,16 @@ export function InspectorPanel({ engine }: InspectorPanelProps) {
         <span className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-app-accent uppercase">
           {SELECTION_LABELS[selected.kind]}
         </span>
-        <div className="mt-0.5 truncate font-mono text-[10px] text-app-faint" title={selected.uuid}>
-          {selected.uuid}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(selected.uuid).then(() => showToast("ID copied"));
+          }}
+          title={`Copy object ID (${selected.uuid})`}
+          className="mt-0.5 cursor-pointer text-[10.5px] text-app-dim hover:text-app-text"
+        >
+          Copy ID
+        </button>
       </div>
       <div className="p-2.5">
         <div className="flex flex-col gap-1">

@@ -158,10 +158,18 @@ export function RoutingPanel({ engine, projectId }: RoutingPanelProps) {
           />
         </label>
 
-        <p className="text-[11px] text-app-faint">
-          Esc cancels drawing and returns to Select. Delete/Backspace deletes the selected object. A
-          trace/via started or ended on an existing pad or track snaps onto it and inherits its net;
-          otherwise it&rsquo;s created unconnected (net 0), using the width/via-size above.
+        <p className="text-[11px] text-app-dim">
+          {mode === "trace"
+            ? "Press and drag from where the trace starts to where it ends, then release. Ends on a pad or track connect to it."
+            : mode === "via"
+              ? "Click to place a via. Clicking on a pad or track connects it to that net."
+              : "Pick a tool, or select an object on the canvas."}{" "}
+          <span
+            className="cursor-help underline decoration-dotted"
+            title="Esc cancels and returns to Select. Delete/Backspace removes the selected object. A trace or via that isn't started or ended on a pad or track is created unconnected, using the width/via size above."
+          >
+            More
+          </span>
         </p>
       </div>
     </PanelSection>

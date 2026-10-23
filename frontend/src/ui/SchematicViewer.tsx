@@ -14,7 +14,7 @@ import {
   type SchGenReport,
   type UploadResponse,
 } from "./api";
-import { Button } from "./kit";
+import { Button, PromptModal } from "./kit";
 import { showError } from "./toast";
 import { SchStatusBar } from "./SchStatusBar";
 
@@ -92,6 +92,12 @@ export function SchematicViewer({
   const [generationReport, setGenerationReport] = useState<SchGenReport | null>(null);
   // Bumped after a successful upload to re-run the fetch effect below.
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [labelRequest, setLabelRequest] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!engine) return undefined;
+    return engine.events.on("labelTextRequested", setLabelRequest);
+  }, [engine]);
 
   useEffect(() => {
     // Same cancelled/engineRef/canvasEl discipline Slice 1 established --
@@ -300,6 +306,18 @@ export function SchematicViewer({
         </main>
         {hasSchematic && <SchematicRightSidebar engine={engine} />}
       </div>
+      {labelRequest && engine && (
+        <PromptModal
+          title="Place label"
+          label="Label text"
+          confirmLabel="Place"
+          onSubmit={(text) => {
+            engine.createLabel(text, labelRequest.x, labelRequest.y);
+            setLabelRequest(null);
+          }}
+          onCancel={() => setLabelRequest(null)}
+        />
+      )}
     </div>
   );
 }

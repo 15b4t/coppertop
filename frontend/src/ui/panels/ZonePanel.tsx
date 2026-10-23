@@ -29,6 +29,7 @@ export function ZonePanel({ engine }: ZonePanelProps) {
   const [layer, setLayer] = useState<"F.Cu" | "B.Cu">("F.Cu");
   const [net, setNet] = useState(0);
   const [netName, setNetName] = useState("");
+  const [nets, setNets] = useState<{ id: number; name: string }[]>([]);
   const [clearance, setClearance] = useState(0.2);
   const [minThickness, setMinThickness] = useState(0.15);
   const [thermalGap, setThermalGap] = useState(0.2);
@@ -41,7 +42,21 @@ export function ZonePanel({ engine }: ZonePanelProps) {
     const refreshAccess = () => setWriteAccess(engine.hasWriteAccess);
     refreshMode();
     refreshAccess();
-    const unsubs = [engine.events.on("toolModeChanged", setMode), engine.events.on("leaseChanged", setWriteAccess)];
+    const refreshNets = () => {
+      const raw = engine.boardMeta?.nets ?? {};
+      setNets(
+        Object.entries(raw)
+          .map(([id, name]) => ({ id: Number(id), name }))
+          .filter((n) => n.id !== 0 && n.name)
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      );
+    };
+    refreshNets();
+    const unsubs = [
+      engine.events.on("toolModeChanged", setMode),
+      engine.events.on("leaseChanged", setWriteAccess),
+      engine.events.on("docVersionChanged", refreshNets),
+    ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [engine]);
 
@@ -63,7 +78,7 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             active ? "bg-app-accent text-app-panel" : "border border-app-line bg-transparent text-app-text hover:bg-app-hover"
           } disabled:pointer-events-none disabled:opacity-30`}
         >
-          {active ? "Drawing zone… (click to add points)" : "Draw Zone"}
+          {active ? "Zone tool on — click to stop" : "Draw Zone"}
         </button>
 
         <label className="flex items-center justify-between text-xs text-app-dim">
@@ -78,26 +93,25 @@ export function ZonePanel({ engine }: ZonePanelProps) {
             <option value="B.Cu">B.Cu</option>
           </select>
         </label>
-        <label className="flex items-center justify-between text-xs text-app-dim">
-          Net number
-          <input
-            type="number"
-            min={0}
+        <label className="flex items-center justify-between gap-2 text-xs text-app-dim">
+          Net
+          <select
             value={net}
             disabled={disabled}
-            onChange={(e) => setNet(Number(e.target.value))}
-            className="w-20 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
-          />
-        </label>
-        <label className="flex items-center justify-between text-xs text-app-dim">
-          Net name
-          <input
-            type="text"
-            value={netName}
-            disabled={disabled}
-            onChange={(e) => setNetName(e.target.value)}
-            className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
-          />
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              setNet(id);
+              setNetName(nets.find((n) => n.id === id)?.name ?? "");
+            }}
+            className="min-w-0 max-w-[150px] border border-app-line bg-app-sunk px-1.5 py-0.5 font-mono text-app-text disabled:opacity-40"
+          >
+            <option value={0}>No net</option>
+            {nets.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="flex items-center justify-between text-xs text-app-dim">
           Clearance (mm)
@@ -158,11 +172,14 @@ export function ZonePanel({ engine }: ZonePanelProps) {
           Connect pads solid (no thermal relief)
         </label>
 
-        <p className="text-[11px] text-app-faint">
-          Click to place each corner; click near the first point again, or press Enter, to close and fill. Esc
-          cancels. Fill uses this platform&rsquo;s own in-house geometry engine and clears same-layer vias/traces --
-          not footprint pads yet, so run DRC after drawing a zone near footprints. Existing zones aren&rsquo;t yet
-          selectable or editable from the canvas.
+        <p className="text-[11px] text-app-dim">
+          Click to place each corner; click the first point again, or press Enter, to close and fill.{" "}
+          <span
+            className="cursor-help underline decoration-dotted"
+            title="Esc cancels. The fill clears same-layer vias and traces but doesn't yet account for footprint pads, so run DRC after drawing a zone near footprints. Existing zones can't be selected or edited from the canvas yet."
+          >
+            More
+          </span>
         </p>
       </div>
     </PanelSection>

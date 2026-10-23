@@ -63,6 +63,10 @@ export interface SchEngineEvents {
    * (client-side) ERC findings (./liveChecks.ts) -- advisory only, mirrors
    * ../engine.ts's own liveViolationsChanged. */
   liveViolationsChanged: Violation[];
+  /** The Place Label tool was clicked at this world position (mm) -- the UI
+   * asks for the label text and calls createLabel, instead of the engine
+   * opening a blocking native prompt. */
+  labelTextRequested: { x: number; y: number };
 }
 
 type Listener<T> = (payload: T) => void;
@@ -474,8 +478,7 @@ export class SchematicViewerEngine {
       return;
     }
     if (this.toolMode === "label") {
-      const text = window.prompt("Label text:");
-      if (text) this.createLabel(text, world.x, world.y);
+      this.events.emit("labelTextRequested", { x: world.x, y: world.y });
       return;
     }
 
