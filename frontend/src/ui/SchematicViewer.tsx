@@ -9,6 +9,7 @@ import {
   getSchematic,
   schWsURL,
   uploadSchematic,
+  wrongKicadFileKind,
   UnauthorizedError,
   type SchGenReport,
   type UploadResponse,
@@ -148,6 +149,11 @@ export function SchematicViewer({
   }, [project.id, reloadNonce]);
 
   const handleUpload = async (file: File) => {
+    const wrongKind = await wrongKicadFileKind(file, "kicad_sch");
+    if (wrongKind) {
+      showToast(wrongKind);
+      return;
+    }
     setUploading(true);
     try {
       await uploadSchematic(project.id, file);

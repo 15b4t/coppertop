@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import {
   importProject,
   peekUnsupportedKicadVersion,
+  wrongKicadFileKind,
+  type UnsupportedVersion,
   uploadBoard,
   UnauthorizedError,
   type ImportResponse,
@@ -63,7 +65,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   // the backend's real allowlist -- peekUnsupportedKicadVersion checks
   // before committing an upload the backend would otherwise only mark
   // read-only after the fact, with no chance to back out first.
-  const [pendingLegacyFile, setPendingLegacyFile] = useState<{ file: File; name: string; version: string } | null>(
+  const [pendingLegacyFile, setPendingLegacyFile] = useState<{ file: File; name: string; legacy: UnsupportedVersion } | null>(
     null,
   );
   // QA-8: a picked file no longer uploads/imports immediately -- these hold
@@ -97,10 +99,10 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
   const handleConfirmKicadName = async () => {
     if (!pendingKicadFile) return;
     const { file, name } = pendingKicadFile;
-    const version = await peekUnsupportedKicadVersion(file);
-    if (version) {
+    const legacy = await peekUnsupportedKicadVersion(file);
+    if (legacy) {
       setPendingKicadFile(null);
-      setPendingLegacyFile({ file, name, version });
+      setPendingLegacyFile({ file, name, legacy });
       return;
     }
     setPendingKicadFile(null);
@@ -128,7 +130,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
       <header className="flex h-9 shrink-0 items-center border-b border-app-line bg-app-toolbar px-3">
         <button type="button" onClick={onExit} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
-          ← Projects
+          ← Back
         </button>
       </header>
 
@@ -175,7 +177,15 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) setPendingKicadFile({ file, name: nameFromFilename(file.name) });
+                    if (!file) return;
+                    void wrongKicadFileKind(file, "kicad_pcb").then((problem) => {
+                      if (problem) {
+                        showToast(problem);
+                        resetFileInput();
+                        return;
+                      }
+                      setPendingKicadFile({ file, name: nameFromFilename(file.name) });
+                    });
                   }}
                 />
               </label>
@@ -313,11 +323,12 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
       </main>
       {pendingLegacyFile && (
         <ConfirmModal
-          title="Older KiCad version"
+          title={pendingLegacyFile.legacy.newer ? "Newer KiCad version" : "Older KiCad version"}
           body={
             <>
-              This file was made with a KiCad version (<code>{pendingLegacyFile.version}</code>) this server doesn&rsquo;t
-              have full support for. It will still import, but the project will open <strong>read-only</strong>.
+              This board&rsquo;s file format (version <code>{pendingLegacyFile.legacy.version}</code>) is{" "}
+              {pendingLegacyFile.legacy.newer ? "newer than" : "older than"} the versions this server fully supports. It
+              will still import, but the project will open <strong>read-only</strong>.
             </>
           }
           confirmLabel="Import anyway"

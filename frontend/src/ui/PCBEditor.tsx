@@ -85,7 +85,22 @@ export function PCBEditor({
   // never has a "doesn't exist yet" state the way a schematic does.
   useEffect(() => {
     if (!engine) return undefined;
-    const refresh = () => setFootprintCount(engine.boardMeta?.footprints.length ?? null);
+    // "Nothing on the board" -- not just zero parsed footprints: a legacy
+    // board whose parts use a node shape this parser doesn't read as
+    // footprints still has real traces/zones/outline, and telling its owner
+    // to sync parts in would be wrong.
+    const refresh = () => {
+      const meta = engine.boardMeta;
+      setFootprintCount(
+        meta
+          ? meta.footprints.length +
+              meta.trace_uuids.length +
+              meta.via_uuids.length +
+              meta.zones.length +
+              meta.board_texts.length
+          : null,
+      );
+    };
     refresh();
     return engine.events.on("docVersionChanged", refresh);
   }, [engine]);
@@ -131,7 +146,7 @@ export function PCBEditor({
             before the PixiJS canvas element is sized, rather than falling
             back to the browser's white default. */}
         <main ref={containerRef} className="relative flex-1 bg-[#001023]">
-          {footprintCount === 0 && !bannerDismissed && (
+          {footprintCount === 0 && project.write_access && !bannerDismissed && (
             <div className="absolute top-0 right-0 left-0 z-10 flex items-center justify-between gap-3 border-b border-app-line bg-app-panel px-3 py-1.5 text-xs">
               <span>This board has no footprints yet. If this project has a schematic, use Sync to bring its parts in.</span>
               <div className="flex shrink-0 items-center gap-2.5">

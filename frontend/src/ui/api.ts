@@ -126,10 +126,10 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
 // above, since it names exactly what the user picked vs. what this
 // upload expected.
 const ROOT_LABELS: Record<string, string> = {
-  kicad_pcb: "a PCB board (.kicad_pcb)",
+  kicad_pcb: "a board (.kicad_pcb)",
   kicad_sch: "a schematic (.kicad_sch)",
-  footprint: "a footprint library file (.kicad_mod)",
-  kicad_symbol_lib: "a symbol library file (.kicad_sym)",
+  footprint: "a footprint file (.kicad_mod)",
+  kicad_symbol_lib: "a symbol library (.kicad_sym)",
 };
 
 function friendlyMessage(body: string): string {
@@ -140,7 +140,7 @@ function friendlyMessage(body: string): string {
     const tokens = /first token is "([a-z_]+)", want "([a-z_]+)"/.exec(unsupportedFile[1]);
     if (tokens) {
       const [, got, want] = tokens;
-      return `That looks like ${ROOT_LABELS[got] ?? "a different kind of"} file, not ${ROOT_LABELS[want] ?? "what's"} expected here.`;
+      return `That file is ${ROOT_LABELS[got] ?? "a different kind of file"}, but ${ROOT_LABELS[want] ?? "another kind of file"} is needed here.`;
     }
     return "That file isn't valid for this. Double-check you picked the right one.";
   }
@@ -293,14 +293,38 @@ function getSupportedKicadVersions(): Promise<string[]> {
  * this failing -- the backend is still the real authority either way) or
  * if it's on the supported allowlist; returns the version string if it's
  * one the backend would open read-only. */
-export async function peekUnsupportedKicadVersion(file: File): Promise<string | null> {
+export async function peekUnsupportedKicadVersion(file: File): Promise<UnsupportedVersion | null> {
   const head = await file.slice(0, 4096).text();
   const match = /\(version\s+"?([A-Za-z0-9.]+)"?\)/.exec(head);
   if (!match) return null;
   const version = match[1];
   const supported = await getSupportedKicadVersions();
   if (supported.length === 0 || supported.includes(version)) return null;
-  return version;
+  // Version integers are format dates, so numeric order is age order. A
+  // non-numeric or tiny value (legacy "4") is older than anything supported.
+  const newest = Math.max(...supported.map(Number).filter((n) => Number.isFinite(n)));
+  const n = Number(version);
+  return { version, newer: Number.isFinite(n) && Number.isFinite(newest) && n > newest };
+}
+
+export interface UnsupportedVersion {
+  version: string;
+  /** True when the file's format is newer than anything this server supports, false when it is older. */
+  newer: boolean;
+}
+
+/** Looks at a picked file's first token to tell what kind of KiCad file it
+ * is, so the wrong kind (a schematic picked in the board importer) is caught
+ * on selection instead of after the upload round-trip. Returns null when the
+ * file is the expected kind or can't be identified -- the backend stays the
+ * authority either way. */
+export async function wrongKicadFileKind(file: File, expected: "kicad_pcb" | "kicad_sch"): Promise<string | null> {
+  const head = await file.slice(0, 256).text();
+  const m = /^\s*\(\s*([a-z_]+)/.exec(head);
+  if (!m || m[1] === expected) return null;
+  if (m[1] === "kicad_sch") return "That's a schematic (.kicad_sch). Choose a board file (.kicad_pcb) here.";
+  if (m[1] === "kicad_pcb") return "That's a board (.kicad_pcb). Choose a schematic file (.kicad_sch) here.";
+  return null;
 }
 
 /** name (QA-8) becomes the project's name if given -- the request body is
