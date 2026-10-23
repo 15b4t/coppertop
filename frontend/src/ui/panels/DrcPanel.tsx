@@ -56,24 +56,31 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
     <div>
       <div className="flex items-center gap-4 border-b border-app-line px-2.5 py-2.5">
         <div>
-          <div className="font-mono text-[19px] leading-none text-err">{errorCount}</div>
+          <div className="font-mono text-[19px] leading-none text-err">{result ? errorCount : "–"}</div>
           <div className="font-heading text-[10px] tracking-[.11em] text-app-dim uppercase">Errors</div>
         </div>
         <div>
-          <div className="font-mono text-[19px] leading-none text-warn">{warningCount}</div>
+          <div className="font-mono text-[19px] leading-none text-warn">{result ? warningCount : "–"}</div>
           <div className="font-heading text-[10px] tracking-[.11em] text-app-dim uppercase">Warnings</div>
         </div>
         <div className="flex-1" />
         <Button size="sm" disabled={running} onClick={() => void run()}>
-          {running ? "Running…" : "Run DRC"}
+          {running ? (
+            <>
+              <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-t-transparent" />
+              Running…
+            </>
+          ) : (
+            "Run DRC"
+          )}
         </Button>
       </div>
 
       <div className="p-2.5">
         {liveViolations.length > 0 && (
-          <div className="mb-3">
-            <p className="mb-1.5 text-[10px] tracking-[.11em] text-app-faint uppercase">
-              Live findings (this browser, advisory)
+          <div className="mb-4 border-b border-dashed border-app-line pb-3">
+            <p className="mb-1.5 text-[10px] tracking-[.11em] text-app-dim uppercase">
+              Live checks while you edit (advisory, not part of the counts above)
             </p>
             <ViolationList items={liveViolations} onJump={jump} />
           </div>
@@ -96,8 +103,7 @@ export function DrcPanel({ engine, projectId }: DrcPanelProps) {
         )}
 
         <p className="mt-3 text-[11px] text-app-faint">
-          Runs a real kicad-cli pass against the board as it currently stands in this session (not the last saved
-          revision).
+          Checks the board as it is right now, including unsaved changes.
         </p>
       </div>
     </div>

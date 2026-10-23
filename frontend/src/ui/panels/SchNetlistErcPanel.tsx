@@ -105,8 +105,7 @@ export function SchNetlistErcPanel({ engine, projectId }: SchNetlistErcPanelProp
         )}
 
         <p className="text-[11px] text-app-faint">
-          Runs a real kicad-cli pass against the schematic as it currently stands in this session (not the last
-          saved revision).
+          Checks the schematic as it is right now, including unsaved changes.
         </p>
       </div>
     </div>
