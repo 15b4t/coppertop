@@ -79,7 +79,7 @@ function App() {
         try {
           const p = (await listProjects(true)).find((x) => x.id === route.projectId);
           if (p) {
-            const project: UploadResponse = { id: p.id, kicad_version: p.kicad_version, generator: p.generator, write_access: p.write_access };
+            const project: UploadResponse = { id: p.id, kicad_version: p.kicad_version, generator: p.generator, write_access: p.write_access, name: p.name };
             setView(
               route.name === "manufacturing"
                 ? { name: "manufacturing", project, from: "dashboard" }
@@ -345,7 +345,14 @@ function App() {
       );
     return (
       <>
-        <ManufacturingScreen project={view.project} onExit={back} theme={theme} onToggleTheme={toggleTheme} />
+        <ManufacturingScreen
+          project={view.project}
+          onExit={back}
+          onOpenPcb={() => setView({ name: "editor", project: view.project })}
+          onOpenSchematic={() => setView({ name: "schematic", project: view.project })}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
         {palette}
         <ToastHost />
       </>

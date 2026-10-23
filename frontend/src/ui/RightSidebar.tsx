@@ -1,4 +1,5 @@
 import type { PCBViewerEngine } from "../engine/engine";
+import { FEATURES } from "./features";
 import { SidebarTabs } from "./kit";
 import { AiAssistantPanel } from "./panels/AiAssistantPanel";
 import { DrcPanel } from "./panels/DrcPanel";
@@ -23,7 +24,7 @@ export function RightSidebar({ engine, projectId }: RightSidebarProps) {
       tabs={[
         { id: "properties", label: "Properties", content: <InspectorPanel engine={engine} /> },
         { id: "drc", label: "DRC", content: <DrcPanel engine={engine} projectId={projectId} /> },
-        { id: "assistant", label: "Assistant", content: <AiAssistantPanel /> },
+        ...(FEATURES.aiAssistant ? [{ id: "assistant", label: "Assistant", content: <AiAssistantPanel /> }] : []),
       ]}
     />
   );

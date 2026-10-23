@@ -86,7 +86,7 @@ export function SyncPcbPanel({ projectId }: SyncPcbPanelProps) {
                   To add ({diff.to_add.length})
                 </p>
                 {diff.to_add.map((c) => (
-                  <p key={c.ref} className="truncate font-mono text-[11px] text-app-text">
+                  <p key={c.ref} className="break-words font-mono text-[11px] text-app-text">
                     {c.ref} — {c.value} ({c.footprint_id})
                   </p>
                 ))}
@@ -101,8 +101,8 @@ export function SyncPcbPanel({ projectId }: SyncPcbPanelProps) {
                   Unresolved ({diff.unresolved.length})
                 </p>
                 {diff.unresolved.map((c) => (
-                  <p key={c.ref} className="truncate font-mono text-[11px] text-warn">
-                    {c.ref} — footprint {c.footprint_id || "(none set)"} not in the hosted library
+                  <p key={c.ref} className="break-words font-mono text-[11px] text-warn">
+                    {c.ref} — {c.footprint_id ? `footprint ${c.footprint_id} isn\u2019t in the library` : "no footprint chosen yet"}
                   </p>
                 ))}
               </div>

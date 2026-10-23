@@ -1,4 +1,5 @@
 import type { SchematicViewerEngine } from "../engine/schematic/engine";
+import { FEATURES } from "./features";
 import { SidebarTabs } from "./kit";
 import { AiAssistantPanel } from "./panels/AiAssistantPanel";
 import { SchInspectorPanel } from "./panels/SchInspectorPanel";
@@ -18,7 +19,7 @@ export function SchematicRightSidebar({ engine }: SchematicRightSidebarProps) {
       side="right"
       tabs={[
         { id: "properties", label: "Properties", content: <SchInspectorPanel engine={engine} /> },
-        { id: "assistant", label: "Assistant", content: <AiAssistantPanel /> },
+        ...(FEATURES.aiAssistant ? [{ id: "assistant", label: "Assistant", content: <AiAssistantPanel /> }] : []),
       ]}
     />
   );

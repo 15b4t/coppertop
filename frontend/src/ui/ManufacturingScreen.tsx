@@ -17,6 +17,9 @@ import { showError } from "./toast";
 export interface ManufacturingScreenProps {
   project: UploadResponse;
   onExit: () => void;
+  /** Jump to the editor that can fix a failing check. */
+  onOpenPcb: () => void;
+  onOpenSchematic: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
@@ -55,7 +58,7 @@ const OUTPUTS: Output[] = [
  * automatic on screen open (backend/cmd/server/manufacturing_readiness.go's
  * own doc comment).
  */
-export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: ManufacturingScreenProps) {
+export function ManufacturingScreen({ project, onExit, onOpenPcb, onOpenSchematic, theme, onToggleTheme }: ManufacturingScreenProps) {
   const [downloading, setDownloading] = useState<string | null>(null);
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
   const [checkingGates, setCheckingGates] = useState(false);
@@ -123,6 +126,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[940px] px-10 pt-9 pb-15">
           <h1 className="mb-1 text-[34px] leading-none">Manufacturing</h1>
+          {project.name && <div className="mb-1 font-mono text-[12px] text-app-accent">{project.name}</div>}
           <p className="mb-6 text-[13px] text-app-dim">
             Run the pre-flight checks below, then choose the outputs to generate.
           </p>
@@ -159,6 +163,15 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                     <span className={iconClass}>{icon}</span>
                     <span className="w-[210px] shrink-0 text-[12.5px]">{label}</span>
                     <span className="flex-1 text-right font-mono text-[11px] text-app-faint">{gate ? gate.detail : ""}</span>
+                    {gate?.status === "fail" && (key === "drc_clean" || key === "erc_clean") && (
+                      <button
+                        type="button"
+                        onClick={key === "drc_clean" ? onOpenPcb : onOpenSchematic}
+                        className="shrink-0 cursor-pointer text-[11px] text-app-accent hover:underline"
+                      >
+                        {key === "drc_clean" ? "Open PCB" : "Open schematic"}
+                      </button>
+                    )}
                   </div>
                 );
               })}

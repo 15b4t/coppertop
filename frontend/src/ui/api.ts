@@ -254,6 +254,9 @@ export interface UploadResponse {
   kicad_version: string;
   generator: string;
   write_access: boolean;
+  /** Display name, when the caller already knows it (the dashboard list does;
+   * a fresh upload response doesn't carry one). */
+  name?: string;
 }
 
 export interface ProjectSummary {

@@ -198,6 +198,7 @@ export function ProjectDashboard({
       kicad_version: p.kicad_version,
       generator: p.generator,
       write_access: p.write_access,
+      name: p.name,
     });
   };
 
@@ -207,6 +208,7 @@ export function ProjectDashboard({
       kicad_version: p.kicad_version,
       generator: p.generator,
       write_access: p.write_access,
+      name: p.name,
     });
   };
 
@@ -216,6 +218,7 @@ export function ProjectDashboard({
       kicad_version: p.kicad_version,
       generator: p.generator,
       write_access: p.write_access,
+      name: p.name,
     });
   };
 
