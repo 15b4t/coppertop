@@ -8,7 +8,8 @@ import {
   getNetClasses,
   type NetClassesResponse,
 } from "../api";
-import { Button } from "../kit";
+import { Button, ConfirmModal } from "../kit";
+import { showToast } from "../toast";
 
 export interface NetClassPanelProps {
   projectId: string;
@@ -33,6 +34,7 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
   const [newName, setNewName] = useState("");
   const [patternClass, setPatternClass] = useState("");
   const [patternText, setPatternText] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ label: string; action: () => Promise<NetClassesResponse> } | null>(null);
 
   function refresh() {
     getNetClasses(projectId)
@@ -42,10 +44,11 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
 
   useEffect(refresh, [projectId]);
 
-  async function run(action: () => Promise<NetClassesResponse>) {
+  async function run(action: () => Promise<NetClassesResponse>, saved?: string) {
     try {
       setData(await action());
       setError(null);
+      if (saved) showToast(saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -72,16 +75,18 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
               <span className="text-xs font-semibold text-app-text">{c.name}</span>
               <button
                 type="button"
-                onClick={() => run(() => deleteNetClass(projectId, c.name))}
+                onClick={() =>
+                  setPendingDelete({ label: `the net class \u201c${c.name}\u201d`, action: () => deleteNetClass(projectId, c.name) })
+                }
                 className="cursor-pointer text-[11px] text-err hover:opacity-80"
               >
                 Delete
               </button>
             </div>
-            <NumberField label="Clearance (mm)" value={c.clearance} onCommit={(v) => run(() => editNetClass(projectId, c.name, { clearance: v }))} />
-            <NumberField label="Track width (mm)" value={c.track_width} onCommit={(v) => run(() => editNetClass(projectId, c.name, { track_width: v }))} />
-            <NumberField label="Via diameter (mm)" value={c.via_diameter} onCommit={(v) => run(() => editNetClass(projectId, c.name, { via_diameter: v }))} />
-            <NumberField label="Via drill (mm)" value={c.via_drill} onCommit={(v) => run(() => editNetClass(projectId, c.name, { via_drill: v }))} />
+            <NumberField label="Clearance (mm)" value={c.clearance} onCommit={(v) => run(() => editNetClass(projectId, c.name, { clearance: v }), "Saved")} />
+            <NumberField label="Track width (mm)" value={c.track_width} onCommit={(v) => run(() => editNetClass(projectId, c.name, { track_width: v }), "Saved")} />
+            <NumberField label="Via diameter (mm)" value={c.via_diameter} onCommit={(v) => run(() => editNetClass(projectId, c.name, { via_diameter: v }), "Saved")} />
+            <NumberField label="Via drill (mm)" value={c.via_drill} onCommit={(v) => run(() => editNetClass(projectId, c.name, { via_drill: v }), "Saved")} />
           </div>
         ))}
 
@@ -104,6 +109,7 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
                   via_diameter: 0.8,
                   via_drill: 0.4,
                 }),
+                `Added class \u201c${newName.trim()}\u201d`,
               );
               setNewName("");
             }}
@@ -124,38 +130,52 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
             </span>
             <button
               type="button"
-              onClick={() => run(() => deleteNetClassPattern(projectId, i))}
+              onClick={() =>
+                setPendingDelete({
+                  label: `the pattern \u201c${p.pattern}\u201d`,
+                  action: () => deleteNetClassPattern(projectId, i),
+                })
+              }
               className="cursor-pointer text-[11px] text-err hover:opacity-80"
             >
               Remove
             </button>
           </div>
         ))}
-        <div className="flex gap-1">
+        <div className="flex flex-col gap-1">
           <input
             type="text"
-            placeholder="Net name pattern"
+            placeholder="Net name pattern, e.g. VCC*"
             value={patternText}
             onChange={(e) => setPatternText(e.target.value)}
-            className="flex-1 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
+            className="border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
           />
-          <input
-            type="text"
-            placeholder="Class"
-            value={patternClass}
-            onChange={(e) => setPatternClass(e.target.value)}
-            className="w-20 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text"
-          />
-          <Button
-            size="sm"
-            disabled={!patternText.trim() || !patternClass.trim()}
-            onClick={() => {
-              run(() => createNetClassPattern(projectId, patternClass.trim(), patternText.trim()));
-              setPatternText("");
-            }}
-          >
-            Add
-          </Button>
+          <div className="flex gap-1">
+            <select
+              value={patternClass}
+              onChange={(e) => setPatternClass(e.target.value)}
+              disabled={!data || data.classes.length === 0}
+              className="min-w-0 flex-1 border border-app-line bg-app-sunk px-1.5 py-1 text-xs text-app-text disabled:opacity-40"
+            >
+              <option value="">{data && data.classes.length > 0 ? "Choose a class" : "Add a class first"}</option>
+              {data?.classes.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              disabled={!patternText.trim() || !patternClass}
+              onClick={() => {
+                run(() => createNetClassPattern(projectId, patternClass, patternText.trim()), "Pattern added");
+                setPatternText("");
+                setPatternClass("");
+              }}
+            >
+              Add
+            </Button>
+          </div>
         </div>
 
         <p className="text-[11px] text-app-faint">
@@ -163,6 +183,20 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
           check them. Edits are saved immediately and can&rsquo;t be undone.
         </p>
       </div>
+      {pendingDelete && (
+        <ConfirmModal
+          title="Delete this rule?"
+          body={<>This removes {pendingDelete.label} from the project. It can&rsquo;t be undone.</>}
+          confirmLabel="Delete"
+          confirmVariant="dangerSolid"
+          onConfirm={() => {
+            const { action } = pendingDelete;
+            setPendingDelete(null);
+            void run(action, "Deleted");
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
     </div>
   );
 }
