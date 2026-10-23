@@ -41,7 +41,7 @@ export function SchWirePanel({ engine }: SchWirePanelProps) {
   const disabled = !engine || !writeAccess;
 
   return (
-    <PanelSection title="Draw" badge="Phase 3">
+    <PanelSection title="Draw">
       <div className="flex flex-col gap-1">
         {TOOLS.map((t) => (
           <button

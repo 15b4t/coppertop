@@ -70,7 +70,7 @@ export function SymbolPanel({ engine }: SymbolPanelProps) {
   }
 
   return (
-    <PanelSection title="Place Symbol" badge="Phase 3">
+    <PanelSection title="Place Symbol">
       <div className="flex flex-col gap-2">
         <input
           type="text"

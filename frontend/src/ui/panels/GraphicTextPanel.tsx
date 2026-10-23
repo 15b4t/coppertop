@@ -53,7 +53,7 @@ export function GraphicTextPanel({ engine }: GraphicTextPanelProps) {
   const disabled = !engine || !writeAccess;
 
   return (
-    <PanelSection title="Outline & Text" badge="Phase 2">
+    <PanelSection title="Outline & Text">
       <div className="flex flex-col gap-3">
         <div className="flex gap-1">
           {TOOLS.map((t) => (

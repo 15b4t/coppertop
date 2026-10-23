@@ -89,7 +89,7 @@ export function RoutingPanel({ engine, projectId }: RoutingPanelProps) {
   const disabled = !engine || !writeAccess;
 
   return (
-    <PanelSection title="Routing Tools" badge="Phase 2">
+    <PanelSection title="Routing Tools">
       <div className="flex flex-col gap-3">
         <div className="flex gap-1">
           {TOOLS.map((t) => (

@@ -124,8 +124,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
         <div className="mx-auto max-w-[940px] px-10 pt-9 pb-15">
           <h1 className="mb-1 text-[34px] leading-none">Manufacturing</h1>
           <p className="mb-6 text-[13px] text-app-dim">
-            Every output on the right is a real kicad-cli export (Phase 5). Run the pre-flight checks below before
-            generating a package.
+            Run the pre-flight checks below, then choose the outputs to generate.
           </p>
 
           <div className="grid grid-cols-2 gap-7">
@@ -134,18 +133,16 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                 <span className="font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
                   Pre-flight
                 </span>
-                <button
-                  type="button"
-                  disabled={checkingGates}
-                  onClick={() => void handleRunChecks()}
-                  className="cursor-pointer text-[11px] text-app-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                >
+                <Button size="sm" disabled={checkingGates} onClick={() => void handleRunChecks()}>
                   {checkingGates ? "Running…" : "Run checks"}
-                </button>
+                </Button>
               </div>
+              {!readiness && (
+                <p className="mb-1.5 text-[11.5px] text-app-dim">Not checked yet — run the checks to see where this board stands.</p>
+              )}
               {GATES.map(({ key, label }) => {
                 const gate = readiness?.[key];
-                const icon = !gate ? "🔒" : gate.status === "pass" ? "✓" : gate.status === "fail" ? "✗" : "?";
+                const icon = !gate ? "–" : gate.status === "pass" ? "✓" : gate.status === "fail" ? "✗" : "?";
                 const iconClass = !gate
                   ? "text-app-faint"
                   : gate.status === "pass"
@@ -160,8 +157,8 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                     className="flex min-h-8 w-full items-center gap-2.5 border-b border-app-line-soft px-1 py-1 text-left"
                   >
                     <span className={iconClass}>{icon}</span>
-                    <span className="flex-1 text-[12.5px]">{label}</span>
-                    <span className="font-mono text-[11px] text-app-faint">{gate ? gate.detail : "—"}</span>
+                    <span className="w-[210px] shrink-0 text-[12.5px]">{label}</span>
+                    <span className="flex-1 text-right font-mono text-[11px] text-app-faint">{gate ? gate.detail : ""}</span>
                   </div>
                 );
               })}
@@ -195,8 +192,8 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
                 {downloading === "Generate package" ? "Generating…" : "Generate package"}
               </Button>
               <div className="mt-2 font-mono text-[10.5px] text-app-faint">
-                Generates real Gerbers, drill, position, and fab-drawing files, plus a BOM if a schematic exists.
-                {!zonesDegradedFailing && " Not gated on the other pre-flight checks passing."}
+                Gerbers, drill, position and fabrication-drawing files, plus a BOM if the project has a schematic.
+                {!zonesDegradedFailing && " Failing checks above don't block the export."}
               </div>
               {zonesDegradedFailing && (
                 <label className="mt-2 flex items-start gap-2 text-[11px] text-err">

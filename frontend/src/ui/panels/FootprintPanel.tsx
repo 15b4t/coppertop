@@ -84,7 +84,7 @@ export function FootprintPanel({ engine }: FootprintPanelProps) {
   }
 
   return (
-    <PanelSection title="Place Footprint" badge="Phase 2">
+    <PanelSection title="Place Footprint">
       <div className="flex flex-col gap-2">
         <input
           type="text"

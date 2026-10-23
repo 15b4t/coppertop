@@ -53,7 +53,7 @@ export function ZonePanel({ engine }: ZonePanelProps) {
   const active = mode === "zone";
 
   return (
-    <PanelSection title="Zone Tool" badge="Phase 2">
+    <PanelSection title="Zone Tool">
       <div className="flex flex-col gap-3">
         <button
           type="button"

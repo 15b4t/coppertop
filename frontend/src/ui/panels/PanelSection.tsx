@@ -3,7 +3,7 @@ import { ChevronDownIcon } from "../icons";
 
 export interface PanelSectionProps {
   title: string;
-  /** Shown next to the title, e.g. a count badge or "Phase 2" marker. */
+  /** Shown next to the title, e.g. a count. */
   badge?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;

@@ -62,7 +62,7 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
 
         {data && !data.has_project_file && (
           <p className="text-[11px] text-app-faint">
-            This project has no associated .kicad_pro yet -- add a net class below to create one.
+            No net classes yet. Add one below to start.
           </p>
         )}
 
@@ -159,9 +159,8 @@ export function NetClassPanel({ projectId }: NetClassPanelProps) {
         </div>
 
         <p className="text-[11px] text-app-faint">
-          This is the rules <em>model</em> only -- live enforcement against a moving trace head (matching a drawn
-          trace&rsquo;s width to its net&rsquo;s class) is Phase 4, not built yet. Edits here are saved immediately;
-          there is no undo for this panel.
+          These rules are saved with the project but not yet enforced while you draw traces &mdash; run DRC to
+          check them. Edits are saved immediately and can&rsquo;t be undone.
         </p>
       </div>
     </div>

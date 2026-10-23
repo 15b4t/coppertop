@@ -331,7 +331,7 @@ func gateDegradedZones(ctx context.Context, pool *pgxpool.Pool, projectID string
 	}
 	if unclassified > 0 {
 		return gateResult{Status: "unknown", Detail: fmt.Sprintf(
-			"%d of %d zone(s) predate degraded-fill tracking (no CREATE_ZONE history) and can't be classified", unclassified, len(uuids))}
+			"can't tell for %d of %d zone(s): they came from the imported file, so their fill quality isn't known", unclassified, len(uuids))}
 	}
 	if degradedCount == 0 {
 		return gateResult{Status: "pass", Detail: fmt.Sprintf("%d zone(s), none degraded", len(uuids))}
