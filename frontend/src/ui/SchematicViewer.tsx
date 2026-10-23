@@ -217,16 +217,18 @@ export function SchematicViewer({
         />
       ) : (
         <header className="flex h-9 shrink-0 items-center justify-between border-b border-app-line bg-app-toolbar px-3">
-          <span className="font-heading text-[10.5px] font-semibold tracking-[.16em] text-app-dim uppercase">Schematic</span>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={onExit} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
+              ← Projects
+            </button>
+            <span className="font-heading text-[10.5px] font-semibold tracking-[.16em] text-app-dim uppercase">Schematic</span>
+          </div>
           <div className="flex items-center gap-3">
             <button type="button" onClick={onOpenPCB} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
-              Open PCB
+              PCB
             </button>
             <button type="button" onClick={onOpenImport} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
               Import
-            </button>
-            <button type="button" onClick={onExit} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
-              Back to projects
             </button>
           </div>
         </header>
@@ -238,13 +240,13 @@ export function SchematicViewer({
             (0xf5f4ef -- eeschema's light paper look, unlike the PCB side's
             dark navy) -- a safety fill for any sliver uncovered before the
             PixiJS canvas element is sized. */}
-        <main ref={containerRef} className="relative flex-1 bg-[#f5f4ef] text-app-text">
+        <main ref={containerRef} className={`relative flex-1 text-app-text ${hasSchematic ? "bg-[#f5f4ef]" : "bg-app-bg"}`}>
           {hasSchematic && generationReport && (
             <div className="absolute top-0 right-0 left-0 z-10 flex items-center justify-between gap-3 border-b border-app-line bg-app-panel px-3 py-1.5 text-xs">
               <span>
-                Generated from PCB: <strong>{generationReport.resolved_count}</strong> resolved to a real symbol,{" "}
-                <strong>{generationReport.generic_count}</strong> as a generic placeholder (marked &quot;?&quot; -- review these), across{" "}
-                {generationReport.nets_wired} nets. Not a hand-authored schematic -- rearrange and correct as needed.
+                Drafted from your PCB: <strong>{generationReport.resolved_count}</strong> parts matched a library symbol and{" "}
+                <strong>{generationReport.generic_count}</strong> use a generic &ldquo;?&rdquo; symbol you should review. {generationReport.nets_wired}{" "}
+                nets were wired. This is a starting point, not a finished schematic &mdash; rearrange and correct as needed.
               </span>
               <button
                 type="button"
