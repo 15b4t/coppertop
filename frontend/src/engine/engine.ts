@@ -49,6 +49,7 @@ import { findClearanceViolations, ClearanceIndex, type ClearanceHit } from "./cl
 import { computeAlignedPositions, type AlignItem, type AlignMode } from "./align";
 import { KICAD_THEME } from "./theme";
 import { runPcbLiveChecks } from "./pcbLiveChecks";
+import { contentBounds } from "./contentBounds";
 import type { Violation } from "../shared/violations";
 import type {
   Action,
@@ -1767,8 +1768,8 @@ export class PCBViewerEngine {
       return;
     }
 
-    const bounds = this.world.getLocalBounds();
-    if (bounds.width <= 0 || bounds.height <= 0) {
+    const bounds = contentBounds(this.world);
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
       // A genuinely empty board (New blank project, before anything is
       // placed) has no geometry at all, so there is nothing to fit to --
       // but leaving world.scale at PixiJS's default of 1 (as set above)

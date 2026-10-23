@@ -17,6 +17,7 @@ import { pickGridSpacingMm, positiveMod } from "../grid";
 import { runSchematicLiveChecks } from "./liveChecks";
 import type { Violation } from "../../shared/violations";
 import { SchProtocolClient, type SchematicLoadPayload } from "./protocol";
+import { contentBounds } from "../contentBounds";
 import type {
   CreateJunctionParams,
   CreateLabelParams,
@@ -380,9 +381,9 @@ export class SchematicViewerEngine {
     if (parent && (parent.clientWidth !== this.app.screen.width || parent.clientHeight !== this.app.screen.height)) {
       this.app.renderer.resize(parent.clientWidth, parent.clientHeight);
     }
-    const bounds = this.world.getLocalBounds();
+    const bounds = contentBounds(this.world);
     const screen = this.app.screen;
-    if (screen.width <= 0 || screen.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return;
+    if (!bounds || screen.width <= 0 || screen.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return;
     const margin = 0.9;
     const scale = Math.min((screen.width * margin) / bounds.width, (screen.height * margin) / bounds.height);
     this.world.scale.set(scale);
