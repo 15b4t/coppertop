@@ -14,7 +14,7 @@ import {
 } from "./api";
 import { Blueprint, Button, ConfirmModal, Divider, IconButton, Tag } from "./kit";
 import type { Theme } from "./theme";
-import { showError } from "./toast";
+import { showError, showToast } from "./toast";
 
 export interface ProjectDashboardProps {
   /** Opens the placement editor against an already-created project --
@@ -46,7 +46,7 @@ export interface ProjectDashboardProps {
 
 function formatDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   } catch {
     return iso;
   }
@@ -79,6 +79,7 @@ export function ProjectDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -232,9 +233,18 @@ export function ProjectDashboard({
       withBusy(p.id, async () => {
         await renameProject(p.id, name);
         setRenamingId(null);
+        showToast(`Renamed to \u201c${name.trim()}\u201d`);
       }),
-    onToggleArchive: () => withBusy(p.id, () => setProjectArchived(p.id, !p.archived_at)),
-    onDuplicate: () => withBusy(p.id, () => duplicateProject(p.id).then(() => undefined)),
+    onToggleArchive: () =>
+      withBusy(p.id, async () => {
+        await setProjectArchived(p.id, !p.archived_at);
+        showToast(p.archived_at ? `Unarchived \u201c${p.name}\u201d` : `Archived \u201c${p.name}\u201d`);
+      }),
+    onDuplicate: () =>
+      withBusy(p.id, async () => {
+        await duplicateProject(p.id);
+        showToast(`Duplicated \u201c${p.name}\u201d`);
+      }),
     onStartDelete: () => setConfirmingDeleteId(p.id),
   });
 
@@ -249,10 +259,13 @@ export function ProjectDashboard({
     void withBusy(id, async () => {
       await deleteProject(id);
       setConfirmingDeleteId(null);
+      showToast("Project deleted");
     });
   };
 
-  const [featured, ...rest] = projects;
+  const needle = query.trim().toLowerCase();
+  const visible = needle ? projects.filter((p) => p.name.toLowerCase().includes(needle)) : projects;
+  const [featured, ...rest] = visible;
 
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
@@ -268,7 +281,7 @@ export function ProjectDashboard({
             {theme === "light" ? "☾" : "☀"}
           </IconButton>
           <Divider />
-          <button type="button" onClick={handleLogout} className="cursor-pointer text-xs text-app-dim hover:text-app-text">
+          <button type="button" onClick={handleLogout} className="cursor-pointer px-2 py-1.5 text-xs text-app-dim hover:text-app-text">
             Log out
           </button>
         </div>
@@ -304,7 +317,11 @@ export function ProjectDashboard({
               onSubmit={(e) => e.preventDefault()}
               className="mt-3 flex items-center gap-2"
             >
+              <label className="text-xs text-app-dim" htmlFor="new-project-name">
+                Project name
+              </label>
               <input
+                id="new-project-name"
                 autoFocus
                 value={blankName}
                 onChange={(e) => setBlankName(e.target.value)}
@@ -332,7 +349,7 @@ export function ProjectDashboard({
                   setBlankName("");
                   setBlankError(null);
                 }}
-                className="cursor-pointer text-xs text-app-faint hover:text-app-dim"
+                className="cursor-pointer px-1.5 py-1 text-xs text-app-dim hover:text-app-text"
               >
                 Cancel
               </button>
@@ -350,13 +367,26 @@ export function ProjectDashboard({
               />
               Show archived
             </label>
-            {error && <span className="text-xs text-err">{error}</span>}
+            <div className="flex items-center gap-3">
+              {error && <span className="text-xs text-err">{error}</span>}
+              <span className="text-[11px] text-app-faint">Most recently opened first</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search projects"
+                aria-label="Search projects"
+                className="w-48 border border-app-line bg-app-sunk px-2 py-1 text-xs text-app-text"
+              />
+            </div>
           </div>
 
           {loading ? (
             <p className="mt-6 text-sm text-app-dim">Loading...</p>
           ) : projects.length === 0 ? (
             <p className="mt-6 text-sm text-app-dim">No projects yet. Create or upload one above to get started.</p>
+          ) : visible.length === 0 ? (
+            <p className="mt-6 text-sm text-app-dim">No projects match &ldquo;{query.trim()}&rdquo;.</p>
           ) : (
             <>
               <FeaturedProjectCard {...rowProps(featured)} />
@@ -437,17 +467,17 @@ function SecondaryActions({
   isArchived: boolean;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-3 text-xs text-app-faint">
-      <button type="button" disabled={busy || renaming} onClick={onStartRename} className="cursor-pointer hover:text-app-dim">
+    <div className="flex shrink-0 items-center gap-3 text-xs text-app-dim">
+      <button type="button" disabled={busy || renaming} onClick={onStartRename} className="cursor-pointer hover:text-app-text">
         Rename
       </button>
-      <button type="button" disabled={busy} onClick={onDuplicate} className="cursor-pointer hover:text-app-dim">
+      <button type="button" disabled={busy} onClick={onDuplicate} className="cursor-pointer hover:text-app-text">
         Duplicate
       </button>
-      <button type="button" disabled={busy} onClick={onToggleArchive} className="cursor-pointer hover:text-app-dim">
+      <button type="button" disabled={busy} onClick={onToggleArchive} className="cursor-pointer hover:text-app-text">
         {isArchived ? "Unarchive" : "Archive"}
       </button>
-      <button type="button" disabled={busy} onClick={onStartDelete} className="cursor-pointer text-err/80 hover:text-err">
+      <button type="button" disabled={busy} onClick={onStartDelete} className="cursor-pointer text-err hover:underline">
         Delete
       </button>
     </div>
@@ -515,7 +545,7 @@ function FeaturedProjectCard({
           <Button size="md" onClick={onOpen} disabled={busy}>
             Open PCB
           </Button>
-          <Button size="md" onClick={onOpenManufacturing} disabled={busy} title="Preview -- not built yet">
+          <Button size="md" onClick={onOpenManufacturing} disabled={busy}>
             Manufacturing
           </Button>
         </div>
@@ -607,16 +637,16 @@ function CompactProjectRow({
       <div className="flex items-center gap-1.5">
         <StatusTags project={project} />
       </div>
-      <span className="w-[78px] shrink-0 text-right font-mono text-[10.5px] text-app-faint">
-        {formatDate(project.created_at)}
+      <span className="w-[210px] shrink-0 whitespace-nowrap text-right font-mono text-[10.5px] text-app-dim">
+        rev {project.latest_revision} · {formatDate(project.created_at)}
       </span>
-      <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-app-faint">
-        <button type="button" disabled={busy} onClick={onOpen} className="cursor-pointer hover:text-app-dim">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button size="sm" disabled={busy} onClick={onOpen}>
           PCB
-        </button>
-        <button type="button" disabled={busy} onClick={onOpenSchematic} className="cursor-pointer hover:text-app-dim">
+        </Button>
+        <Button size="sm" disabled={busy} onClick={onOpenSchematic}>
           Schematic
-        </button>
+        </Button>
       </div>
       <SecondaryActions
         busy={busy}
