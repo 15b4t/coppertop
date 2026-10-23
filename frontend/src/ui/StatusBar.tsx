@@ -15,7 +15,7 @@ export interface StatusBarProps {
 export const REJECTION_MESSAGES: Record<NackReason, string> = {
   locked: "This footprint is locked and can't be moved, rotated, or flipped.",
   no_write_lease: "This session is read-only -- another session holds the write lease.",
-  stale_version: "Board state was out of sync; reloading the current state.",
+  stale_version: "Your view was out of sync with the server; reloading the current state.",
   unknown_target: "That footprint no longer exists on the server.",
   invalid_params: "The server rejected that change (invalid parameters).",
   rate_limited: "Too many changes too fast -- slow down a bit.",

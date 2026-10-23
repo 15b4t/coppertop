@@ -118,6 +118,13 @@ export class SchematicViewerEngine {
 
   private protocol: SchProtocolClient | null = null;
   private docVersion = 0;
+  /** Commands sent whose ACK/NACK hasn't arrived. Each accepted command bumps
+   * the server's doc_version by one and a command is rejected unless it
+   * carries the current version, so a second command sent before the first
+   * is ACKed (a held key, a quick double click) would otherwise go out with
+   * a stale version and force a resync that drops it. docVersion is kept
+   * optimistically ahead by this many. */
+  private inFlight = 0;
   private writeAccessValue = false;
   private schematic: Schematic | null = null;
 
@@ -230,6 +237,7 @@ export class SchematicViewerEngine {
     const ok = await this.ready;
     if (!ok || this.destroyed) return;
     this.docVersion = payload.doc_version;
+    this.inFlight = 0;
     this.schematic = payload.schematic;
     this.events.emit("docVersionChanged", this.docVersion);
     await this.rebakeInternal();
@@ -242,22 +250,25 @@ export class SchematicViewerEngine {
         this.events.emit("leaseChanged", frame.write_access);
         return;
       case "ACK":
-        if (frame.doc_version) this.docVersion = frame.doc_version;
+        this.inFlight = Math.max(0, this.inFlight - 1);
+        if (frame.doc_version) this.docVersion = frame.doc_version + this.inFlight;
         this.events.emit("docVersionChanged", this.docVersion);
         if (frame.action && frame.action !== "MOVE_SYMBOL" && frame.action !== "ROTATE_SYMBOL" && frame.action !== "MIRROR_SYMBOL") {
           this.refreshFromServer();
         }
         return;
       case "NACK":
+        this.inFlight = Math.max(0, this.inFlight - 1);
         this.events.emit("mutationRejected", { reason: frame.reason, detail: frame.detail });
         this.revertPendingGesture();
         return;
       case "PATCH":
-        this.docVersion = frame.doc_version;
+        this.docVersion = frame.doc_version + this.inFlight;
         this.events.emit("docVersionChanged", this.docVersion);
         this.refreshFromServer();
         return;
       case "RESYNC":
+        this.inFlight = 0;
         // The server's own sendSchematicLoad follows a RESYNC automatically
         // (schematic_router.go's HandleEnvelope) -- nothing to do here but
         // wait for the SCHEMATIC_LOAD frame that's already coming.
@@ -643,7 +654,10 @@ export class SchematicViewerEngine {
   // --- Mutations ---------------------------------------------------------
 
   private send<P extends object>(action: SchAction, targetUuid: string | undefined, parameters: P): void {
-    this.protocol?.send(action, targetUuid, parameters, this.docVersion);
+    if (!this.protocol) return;
+    this.protocol.send(action, targetUuid, parameters, this.docVersion);
+    this.inFlight += 1;
+    this.docVersion += 1;
   }
 
   private sendMove(uuid: string, x: number, y: number): void {
