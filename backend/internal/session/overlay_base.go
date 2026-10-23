@@ -36,10 +36,7 @@ func identityOf(n kicad.Node) overlay.NodeIdentity {
 // baseSnapshot pairs an overlay.Base with an index over it (kicad.
 // BuildFullIndex, the same indexer s.Index already uses), so dual-write
 // hooks can cheaply ask "does Base itself have this identity, and what does
-// its own copy of the node look like" -- needed for ROTATE_COMPONENT's
-// append-a-third-argument case (see recordRotateOverlayLocked in
-// overlay_hooks.go), where the answer determines whether the current live
-// state is patchable against Base at all, or needs a rebase.
+// its own copy of the node look like".
 //
 // ambiguous flags an identity string that is not safe to key a Tombstone
 // or FieldPatch on, for either of two real, confirmed-in-the-wild reasons

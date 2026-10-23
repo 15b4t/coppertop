@@ -194,10 +194,9 @@ func TestDualWriteCompactRebasesOverlay(t *testing.T) {
 }
 
 // TestDualWriteRotateAppendTriggersRebase exercises the from-zero-angle
-// append case (recordRotateOverlayLocked) directly: a footprint with no (at
-// ...) angle argument at all, rotated to a non-zero angle for the first
-// time, appends a 3rd argument Base doesn't have -- unaddressable via
-// FieldPatch, must trigger a rebase.
+// append case directly: a footprint with no (at ...) angle argument at all,
+// rotated to a non-zero angle for the first time, appends a 3rd argument
+// Base doesn't have -- unaddressable via FieldPatch, must trigger a rebase.
 func TestDualWriteRotateAppendTriggersRebase(t *testing.T) {
 	src := `(kicad_pcb (net 0 "") (footprint "R1" (uuid "` + testUUID + `") (at 10 20)))`
 	s := newTestSession(t, src)
@@ -227,26 +226,28 @@ func TestDualWriteRotateAppendTriggersRebase(t *testing.T) {
 	assertOverlayFidelity(t, s, "after undoing the rebase-triggering rotate")
 }
 
-// TestDualWriteRotateSteadyStateIsCheap confirms the common case (a
-// footprint that already has an angle argument) is a plain patch, not a
-// rebase.
-func TestDualWriteRotateSteadyStateIsCheap(t *testing.T) {
-	src := `(kicad_pcb (net 0 "") (footprint "R1" (uuid "` + testUUID + `") (at 10 20 90)))`
+// TestDualWriteRotateTurnsPadsAndStaysExact: rotating rewrites the
+// footprint's angle and every pad's absolute angle, which FieldPatch can't
+// address one-by-one, so it rebases -- and the overlay must still match the
+// live document exactly through undo and redo.
+func TestDualWriteRotateTurnsPadsAndStaysExact(t *testing.T) {
+	src := `(kicad_pcb (net 0 "") (footprint "R1" (uuid "` + testUUID + `") (at 10 20 90)
+    (pad "1" smd rect (at -1 0 90) (size 1 1) (layers "F.Cu"))
+    (pad "2" smd rect (at 1 0 90) (size 1 1) (layers "F.Cu"))))`
 	s := newTestSession(t, src)
-	baseBefore, _ := s.OverlaySnapshot()
 
 	if err := s.Apply(testUUID, RotateCommand{Angle: 180}); err != nil {
 		t.Fatal(err)
 	}
 	assertOverlayFidelity(t, s, "after rotate on an already-angled footprint")
-
-	baseAfter, ov := s.OverlaySnapshot()
-	if baseAfter.Root != baseBefore.Root {
-		t.Error("expected no rebase when Base already has the angle argument")
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
 	}
-	if len(ov.Patches) != 1 {
-		t.Errorf("expected exactly one FieldPatch, got %d", len(ov.Patches))
+	assertOverlayFidelity(t, s, "after undoing the rotate")
+	if _, _, _, err := s.Redo(); err != nil {
+		t.Fatal(err)
 	}
+	assertOverlayFidelity(t, s, "after redoing the rotate")
 }
 
 func TestDualWriteFlipTriggersRebase(t *testing.T) {

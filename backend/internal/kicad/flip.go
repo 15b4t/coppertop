@@ -96,8 +96,10 @@ func angleEdit(n Node, prevRaw string, hadAngle bool) AtomEdit {
 //     layer swapped the same way.
 //   - Each fp_text/property (reference/value/user/other fields): local
 //     y -> -y; local angle -> 180 - angle (same convention as the
-//     footprint itself, per FP_TEXT::Flip); layer swapped. The text
-//     mirror/justify hint is not toggled, and fp_arc is not transformed --
+//     footprint itself, per FP_TEXT::Flip); layer swapped; the
+//     (justify mirror) hint toggled (back-side text carries it in every
+//     real corpus board, e.g. medium.kicad_pcb's B.SilkS references).
+//     fp_arc is not transformed --
 //     neither corpus file has an fp_arc on a side-specific layer Phase 1
 //     renders (both real occurrences are on F.Fab/B.Fab), so this is a
 //     documented, narrow gap rather than an unverified guess.
@@ -168,6 +170,7 @@ func Flip(footprint Node) ([]AtomEdit, error) {
 				edits = append(edits, e...)
 			}
 			edits = append(edits, flipLayerOf(c)...)
+			edits = append(edits, flipTextMirror(c)...)
 		}
 	}
 
@@ -270,4 +273,60 @@ func flipLayerAtom(atom Node) AtomEdit {
 		atom.SetRaw(val)
 	}
 	return rawEdit(atom, prev)
+}
+
+// flipTextMirror toggles the "mirror" flag of a text item's
+// (effects ... (justify ... mirror)) -- KiCad draws text on a back layer
+// mirrored, so a flip that left it unchanged would be flagged by KiCad's own
+// "mirrored text on back layer" DRC check. Adds (justify mirror) when the
+// text had none, drops it again when it was the only justification, and
+// adds/removes just the atom otherwise. Every change is a tree link/unlink,
+// so undo reproduces the prior bytes exactly.
+func flipTextMirror(text Node) []AtomEdit {
+	effects := text.Child("effects")
+	if effects.IsNil() {
+		return nil
+	}
+	d := effects.Doc()
+	justify := effects.Child("justify")
+	if justify.IsNil() {
+		leading := " "
+		if font := effects.Child("font"); !font.IsNil() {
+			leading = font.Leading()
+		}
+		j := d.List(leading, d.Atom("", "justify"), d.Atom(" ", "mirror"))
+		effects.AppendChild(j)
+		return []AtomEdit{insertedEdit(effects, j)}
+	}
+	for i := 1; i < justify.NumChildren(); i++ {
+		c := justify.ChildAt(i)
+		if c.Kind() != KindAtom || atomValue(c) != "mirror" {
+			continue
+		}
+		if justify.NumChildren() == 2 { // (justify mirror) -> drop the whole node
+			idx, _ := effects.RemoveChild(justify)
+			return []AtomEdit{removedEdit(effects, justify, idx)}
+		}
+		idx, _ := justify.RemoveChild(c)
+		return []AtomEdit{removedEdit(justify, c, idx)}
+	}
+	m := d.Atom(" ", "mirror")
+	justify.AppendChild(m)
+	return []AtomEdit{insertedEdit(justify, m)}
+}
+
+// insertedEdit is the AtomEdit for a child just attached to parent: undo
+// detaches it (remembering where), and redo re-attaches it at that spot.
+func insertedEdit(parent, child Node) AtomEdit {
+	return AtomEdit{undo: func() AtomEdit {
+		idx, _ := parent.RemoveChild(child)
+		return removedEdit(parent, child, idx)
+	}}
+}
+
+func removedEdit(parent, child Node, idx int) AtomEdit {
+	return AtomEdit{undo: func() AtomEdit {
+		parent.InsertChildAt(child, idx)
+		return insertedEdit(parent, child)
+	}}
 }

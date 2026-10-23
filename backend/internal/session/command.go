@@ -101,36 +101,24 @@ func (c RotateCommand) ActionName() string { return ActionRotateComponent }
 
 // Apply implements Command.
 func (c RotateCommand) Apply(footprint kicad.Node) (Command, error) {
-	prevRaw, hadAngle, err := kicad.SetAngle(footprint, c.Angle)
+	edits, err := kicad.Rotate(footprint, c.Angle)
 	if err != nil {
 		return nil, err
 	}
-	return restoreAngleCommand{prevRaw: prevRaw, hadAngle: hadAngle}, nil
+	return restoreRotateCommand{edits: edits}, nil
 }
 
-// restoreAngleCommand is the inverse of RotateCommand (and of itself).
-type restoreAngleCommand struct {
-	prevRaw  string
-	hadAngle bool
+// restoreRotateCommand is the inverse of RotateCommand (and of itself): the
+// footprint's angle plus every pad/text angle that turned with it, restored
+// from their exact prior bytes via the same edit list Flip uses.
+type restoreRotateCommand struct {
+	edits []kicad.AtomEdit
 }
 
-func (c restoreAngleCommand) ActionName() string { return ActionRotateComponent }
+func (c restoreRotateCommand) ActionName() string { return ActionRotateComponent }
 
-func (c restoreAngleCommand) Apply(footprint kicad.Node) (Command, error) {
-	at := footprint.Child("at")
-	if at.IsNil() || at.NumChildren() < 3 {
-		return nil, errFootprintMissingAt
-	}
-	var curRaw string
-	curHad := at.NumChildren()-1 >= 3
-	if curHad {
-		curRaw = at.ChildAt(3).Raw()
-	}
-
-	if err := kicad.RestoreAngle(footprint, c.prevRaw, c.hadAngle); err != nil {
-		return nil, err
-	}
-	return restoreAngleCommand{prevRaw: curRaw, hadAngle: curHad}, nil
+func (c restoreRotateCommand) Apply(_ kicad.Node) (Command, error) {
+	return restoreRotateCommand{edits: kicad.RestoreFlipEdits(c.edits)}, nil
 }
 
 // FlipCommand is the user-initiated form of FLIP_COMPONENT (see

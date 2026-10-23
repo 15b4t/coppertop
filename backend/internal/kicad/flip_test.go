@@ -340,3 +340,62 @@ func TestFlipDiffScopedToFootprintSubtree(t *testing.T) {
 		})
 	}
 }
+
+func TestFlipTogglesTextMirrorAndUndoRestoresBytes(t *testing.T) {
+	doc, fp := mustParseFlipBoard(t)
+	before := Serialize(doc)
+
+	edits, err := Flip(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := Serialize(doc)
+	if got := strings.Count(after, "(justify mirror)"); got != 2 {
+		t.Fatalf("flip F->B added %d (justify mirror), want 2 (Reference and Value)\n%s", got, after)
+	}
+
+	// Flipping back removes them again, leaving no empty (justify).
+	if _, err := Flip(fp); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(Serialize(doc), "justify"); got != 0 {
+		t.Errorf("flip back left %d justify mentions, want 0", got)
+	}
+
+	// Undo of the first flip, after the second, is not meaningful; undo a
+	// fresh single flip instead and check the exact bytes.
+	doc2, fp2 := mustParseFlipBoard(t)
+	edits2, _ := Flip(fp2)
+	_ = RestoreFlipEdits(edits2)
+	if got := Serialize(doc2); got != before {
+		t.Errorf("undo did not restore the original bytes:\n%s", got)
+	}
+	_ = edits
+}
+
+func TestFlipRemovesExistingMirrorFromBackText(t *testing.T) {
+	const src = `(kicad_pcb
+  (footprint "Test:Part" (layer "B.Cu")
+    (uuid "11111111-1111-1111-1111-111111111111")
+    (at 10 20 180)
+    (fp_text reference "R1" (at 0 -1.5 180) (layer "B.SilkS")
+      (effects (font (size 1 1) (thickness 0.15)) (justify left mirror)))
+  )
+)`
+	doc, err := ParseAsPCB(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := BuildIndex(doc.Root())["11111111-1111-1111-1111-111111111111"]
+	edits, err := Flip(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := Serialize(doc); strings.Contains(out, "mirror") || !strings.Contains(out, "(justify left)") {
+		t.Errorf("expected (justify left) with mirror dropped, got:\n%s", out)
+	}
+	_ = RestoreFlipEdits(edits)
+	if got := Serialize(doc); got != src {
+		t.Errorf("undo did not restore the original bytes:\n%s", got)
+	}
+}

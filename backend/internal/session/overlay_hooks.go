@@ -2,7 +2,6 @@ package session
 
 import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
-	"github.com/15b4t/pcb_design_ai/backend/internal/overlay"
 )
 
 // atPath is the Path overlay.FieldPatch uses to address a footprint's own
@@ -16,7 +15,7 @@ var atPath = []string{"at"}
 // applyEntryLocked's non-structural branch (their undo/redo), and
 // EditObject. It is called after cmd.Apply has already succeeded and
 // mutated node live, with result being whatever inverse Command that Apply
-// call returned -- every one of restorePositionCommand/restoreAngleCommand/
+// call returned -- every one of restorePositionCommand/restoreRotateCommand/
 // restoreFlipCommand/restoreFieldsCommand is returned identically by both
 // the forward command and by itself (command.go, edit.go), so a single type
 // switch here covers forward, undo, and redo uniformly with no changes to
@@ -51,8 +50,12 @@ func (s *Session) recordFieldOverlayLocked(node kicad.Node, result Command) {
 		at := node.Child("at")
 		s.acc.recordPatch(identity, atPath, 1, at.ChildAt(1).Raw())
 		s.acc.recordPatch(identity, atPath, 2, at.ChildAt(2).Raw())
-	case restoreAngleCommand:
-		s.recordRotateOverlayLocked(identity, node)
+	case restoreRotateCommand:
+		// kicad.Rotate rewrites the footprint's own angle plus every pad's
+		// and text's absolute angle -- the same "arbitrary number of
+		// same-named siblings" situation as FLIP below, so it gets the same
+		// rebase.
+		s.rebaseOverlayLocked()
 	case restoreFlipCommand:
 		// kicad.Flip touches an arbitrary number of same-named sibling
 		// nodes (every pad's/graphic's own at/layers/points) across the
@@ -90,49 +93,6 @@ func (s *Session) recordFieldOverlayLocked(node kicad.Node, result Command) {
 			}
 			s.acc.recordPatch(identity, f.path, f.argIndex, target.ChildAt(f.argIndex).Raw())
 		}
-	}
-}
-
-// recordRotateOverlayLocked handles ROTATE_COMPONENT's one real
-// unaddressable case: kicad.SetAngle appends a brand-new 3rd (at ...)
-// argument the first time a footprint's angle goes from absent/zero to
-// non-zero, and overlay.writePatchedValueList only ever substitutes an
-// argument that already exists in Base's own node -- it can't insert one.
-//
-// The correct check compares the CURRENT live state against BASE's own
-// copy, not merely "did this one call add or remove the argument": a naive
-// per-call check (only looking at whether THIS SetAngle/RestoreAngle call
-// just added the argument) misses the symmetric case where an undo, after
-// an earlier rebase already gave Base the 3rd argument, later truncates the
-// LIVE node back below what Base has -- that transition is just as
-// unaddressable (removing an argument, not substituting one) and would
-// otherwise silently corrupt the overlay's fidelity to live state. Traced
-// through by hand against kicad.SetAngle/RestoreAngle (mutate.go) before
-// writing this, not assumed:
-//
-//   - live has 3+ args, Base has 3+ args  -> patch argIndex 3 (cheap, common case)
-//   - live has <3 args, Base has <3 args  -> both elide angle=0, agree, nothing to record
-//   - live and Base disagree on which side of that line they're on, either
-//     direction -> unaddressable (an insert or a removal, not a
-//     substitution) -> rebase
-func (s *Session) recordRotateOverlayLocked(identity overlay.NodeIdentity, footprint kicad.Node) {
-	at := footprint.Child("at")
-	nowHasAngle := at.NumChildren()-1 >= 3
-
-	baseNode := s.baseSnap.nodeIn(identity)
-	baseHasAngle := false
-	if !baseNode.IsNil() {
-		baseAt := baseNode.Child("at")
-		baseHasAngle = baseAt.NumChildren()-1 >= 3
-	}
-
-	switch {
-	case nowHasAngle != baseHasAngle:
-		s.rebaseOverlayLocked()
-	case nowHasAngle: // both true
-		s.acc.recordPatch(identity, atPath, 3, at.ChildAt(3).Raw())
-	default:
-		// both false: angle elided on both sides, genuinely unchanged
 	}
 }
 
