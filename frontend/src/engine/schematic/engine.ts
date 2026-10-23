@@ -8,6 +8,7 @@ import {
   bakeWires,
   makeFreeText,
   makeLabelText,
+  makeSymbolFieldTexts,
 } from "./bake";
 import { symbolWorldBBox, pointBBox, wireBBox } from "./hitbbox";
 import { SpatialGrid, type HitTestEntry } from "../hittest";
@@ -360,7 +361,9 @@ export class SchematicViewerEngine {
       this.world.addChild(container);
       this.symbolContainers.set(sym.uuid, container);
       this.kindByUuid.set(sym.uuid, "symbol");
-      hitEntries.push({ uuid: sym.uuid, bbox: symbolWorldBBox(sym, def), layerOrder: 2 });
+      const symBBox = symbolWorldBBox(sym, def);
+      hitEntries.push({ uuid: sym.uuid, bbox: symBBox, layerOrder: 2 });
+      for (const t of makeSymbolFieldTexts(sym, symBBox)) this.world.addChild(t);
     }
 
     this.hitGrid = new SpatialGrid(hitEntries, 5);

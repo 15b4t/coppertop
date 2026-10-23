@@ -9,6 +9,7 @@ import type {
 import { pinEndpoint, symbolTransform } from "./transform";
 import { SCH_THEME } from "./theme";
 import { makeCrispText } from "../crispText";
+import type { BBox } from "../hittest";
 
 /** Default label/text font size (mm) -- schview.Label/schview.Text don't
  * carry the real per-node (effects (font (size ..))) value yet (a known
@@ -118,4 +119,26 @@ export function makeFreeText(item: SchText): Text {
   t.rotation = (item.angle * Math.PI) / 180;
   t.anchor.set(0, 0.5);
   return t;
+}
+
+/** Reference + value labels for a placed symbol. The view model doesn't
+ * carry each property's own `(at ...)`, so they sit to the right of the
+ * symbol's world bbox, reference above value -- KiCad's own default
+ * arrangement for a freshly placed two-pin part -- rather than at the
+ * file's exact property positions. */
+export function makeSymbolFieldTexts(sym: SchSymbolInstance, bbox: BBox): Text[] {
+  if (!Number.isFinite(bbox.maxX)) return [];
+  const cy = (bbox.minY + bbox.maxY) / 2;
+  const x = bbox.maxX + DEFAULT_FONT_SIZE * 0.5;
+  const out: Text[] = [];
+  const add = (value: string, y: number) => {
+    if (!value) return;
+    const t = makeCrispText(value, DEFAULT_FONT_SIZE, SCH_THEME.text);
+    t.position.set(x, y);
+    t.anchor.set(0, 0.5);
+    out.push(t);
+  };
+  add(sym.reference, cy - DEFAULT_FONT_SIZE * 0.6);
+  add(sym.value, cy + DEFAULT_FONT_SIZE * 0.6);
+  return out;
 }
