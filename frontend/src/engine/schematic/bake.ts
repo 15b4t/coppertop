@@ -8,6 +8,7 @@ import type {
 } from "../../ui/api";
 import { pinEndpoint, symbolTransform } from "./transform";
 import { SCH_THEME } from "./theme";
+import { makeCrispText } from "../crispText";
 
 /** Default label/text font size (mm) -- schview.Label/schview.Text don't
  * carry the real per-node (effects (font (size ..))) value yet (a known
@@ -100,7 +101,7 @@ export function bakeSymbolInstance(sym: SchSymbolInstance, def: SchSymbolDef): C
 }
 
 export function makeLabelText(l: SchLabel): Text {
-  const t = new Text({ text: l.text, style: { fontSize: DEFAULT_FONT_SIZE, fill: SCH_THEME.label } });
+  const t = makeCrispText(l.text, DEFAULT_FONT_SIZE, SCH_THEME.label);
   t.position.set(l.x, l.y);
   t.rotation = (l.angle * Math.PI) / 180;
   t.anchor.set(0, 0.5);
@@ -108,7 +109,7 @@ export function makeLabelText(l: SchLabel): Text {
 }
 
 export function makeFreeText(item: SchText): Text {
-  const t = new Text({ text: item.value, style: { fontSize: DEFAULT_FONT_SIZE, fill: SCH_THEME.text } });
+  const t = makeCrispText(item.value, DEFAULT_FONT_SIZE, SCH_THEME.text);
   t.position.set(item.x, item.y);
   t.rotation = (item.angle * Math.PI) / 180;
   t.anchor.set(0, 0.5);

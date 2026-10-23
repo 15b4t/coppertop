@@ -10,6 +10,7 @@
  */
 import { Graphics, Text } from "pixi.js";
 import type { DecodedBuffer } from "./protocol";
+import { makeCrispText, TEXT_RASTER_SCALE } from "./crispText";
 import type { FootprintMeta, TextItem } from "../shared/protocol";
 import { localAngleToWorld, localToWorld, type Point } from "./transform";
 import type { BBox } from "./hittest";
@@ -978,8 +979,8 @@ export function computeTextPlacement(item: TextItem, fp?: FootprintMeta): TextPl
  * as everything else, so it needs no separate height-normalizing scale --
  * only the mirror does). */
 function bakeTextItem(p: TextPlacement): Text {
-  const t = new Text({ text: p.text, style: { fontSize: p.fontSize, fill: p.color } });
-  t.scale.set(p.flipX ? -1 : 1, 1);
+  const t = makeCrispText(p.text, p.fontSize, p.color);
+  t.scale.x = (p.flipX ? -1 : 1) / TEXT_RASTER_SCALE;
   t.position.set(p.x, p.y);
   t.rotation = (p.angleDeg * Math.PI) / 180;
   t.anchor.set(0.5);
