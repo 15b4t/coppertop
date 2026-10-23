@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { SchematicViewerEngine } from "../../engine/schematic/engine";
+import { searchFootprints, type FootprintSearchResult } from "../api";
 import { Button } from "../kit";
+import { showToast } from "../toast";
 
 export interface SchInspectorPanelProps {
   engine: SchematicViewerEngine | null;
@@ -57,9 +59,16 @@ export function SchInspectorPanel({ engine }: SchInspectorPanelProps) {
         <span className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-app-accent uppercase">
           {SELECTION_LABELS[selected.kind]}
         </span>
-        <div className="mt-0.5 truncate font-mono text-[10px] text-app-faint" title={selected.uuid}>
-          {selected.uuid}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(selected.uuid).then(() => showToast("ID copied"));
+          }}
+          title={`Copy object ID (${selected.uuid})`}
+          className="mt-0.5 cursor-pointer text-[10.5px] text-app-dim hover:text-app-text"
+        >
+          Copy ID
+        </button>
       </div>
       <div className="p-2.5">
         <div className="flex flex-col gap-1">
@@ -156,22 +165,9 @@ function SymbolFields({
           className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
         />
       </label>
-      <label className="flex h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
-        Footprint
-        <input
-          type="text"
-          defaultValue={footprint}
-          disabled={!writeAccess}
-          placeholder="e.g. Resistor_SMD:R_0805_2012Metric"
-          onBlur={(e) => {
-            if (e.target.value !== footprint) onCommitFootprint(e.target.value);
-          }}
-          className="w-40 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
-        />
-      </label>
+      <FootprintPicker footprint={footprint} writeAccess={writeAccess} onCommit={onCommitFootprint} />
       <p className="mt-2 text-[11px] text-app-faint">
-        R (rotate), X/Y (mirror), drag to move. Set Footprint here to a hosted-library ID (search it in the PCB
-        editor&rsquo;s own Footprint panel first) so Update PCB from Schematic can place it.
+        R rotates, X/Y mirror, drag to move. Pick a footprint so Update PCB from Schematic can place this part.
       </p>
     </>
   );
@@ -197,5 +193,89 @@ function LabelFields({ text, writeAccess, onCommitText }: LabelFieldsProps) {
         className="w-28 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
       />
     </label>
+  );
+}
+
+/** Footprint field with a search-as-you-type picker over the hosted library,
+ * so a part's footprint is chosen from real library entries instead of
+ * hand-typed from another panel. Typing an exact ID and blurring still works
+ * (an ID from a library this server doesn't host is legal), the dropdown
+ * just makes the common case a click. */
+function FootprintPicker({
+  footprint,
+  writeAccess,
+  onCommit,
+}: {
+  footprint: string;
+  writeAccess: boolean;
+  onCommit: (footprint: string) => void;
+}) {
+  const [text, setText] = useState(footprint);
+  const [results, setResults] = useState<FootprintSearchResult[]>([]);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchFootprints(text.trim())
+        .then((r) => {
+          if (!cancelled) setResults(r.slice(0, 40));
+        })
+        .catch(() => {
+          if (!cancelled) setResults([]);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [text, open]);
+
+  const choose = (id: string) => {
+    setText(id);
+    setOpen(false);
+    if (id !== footprint) onCommit(id);
+  };
+
+  return (
+    <div className="relative">
+      <label className="flex min-h-6 items-center justify-between gap-2 text-[11.5px] text-app-dim">
+        Footprint
+        <input
+          type="text"
+          value={text}
+          disabled={!writeAccess}
+          placeholder="Search, e.g. 0805"
+          onFocus={() => setOpen(true)}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            // Delay so a click on a result registers before the list closes.
+            setTimeout(() => setOpen(false), 150);
+            if (text !== footprint) onCommit(text);
+          }}
+          className="w-40 border border-app-line bg-app-sunk px-1.5 py-0.5 text-right font-mono text-app-text disabled:opacity-40"
+        />
+      </label>
+      {open && results.length > 0 && (
+        <ul className="absolute right-0 z-20 mt-0.5 max-h-56 w-full overflow-y-auto border border-app-line bg-app-panel shadow-lg">
+          {results.map((r) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(r.id)}
+                className="block w-full cursor-pointer px-2 py-1 text-left hover:bg-app-hover"
+              >
+                <span className="block truncate font-mono text-[11px] text-app-text">{r.name}</span>
+                <span className="block truncate text-[10px] text-app-dim">
+                  {r.library} · {r.pad_count} pads
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

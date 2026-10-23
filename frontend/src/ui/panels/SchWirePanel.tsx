@@ -8,7 +8,7 @@ export interface SchWirePanelProps {
 
 const TOOLS: { mode: SchToolMode; label: string; hint: string }[] = [
   { mode: "select", label: "Select", hint: "Click to select, drag to move" },
-  { mode: "wire", label: "Draw Wire", hint: "Click start, click end (chains)" },
+  { mode: "wire", label: "Draw Wire", hint: "Click to start, click again for each corner; the wire keeps chaining" },
   { mode: "junction", label: "Place Junction", hint: "Click to place" },
   { mode: "no_connect", label: "No-Connect Flag", hint: "Click a dangling pin" },
   { mode: "label", label: "Place Label", hint: "Click, then type the net name" },
@@ -57,7 +57,7 @@ export function SchWirePanel({ engine }: SchWirePanelProps) {
             {t.label}
           </button>
         ))}
-        {mode !== "select" && <p className="text-[11px] text-app-faint">{TOOLS.find((t) => t.mode === mode)?.hint} — Esc to stop.</p>}
+        {mode !== "select" && <p className="text-[11px] text-app-faint">{TOOLS.find((t) => t.mode === mode)?.hint}. Press Esc to finish.</p>}
       </div>
     </PanelSection>
   );
