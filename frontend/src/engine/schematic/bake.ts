@@ -28,22 +28,26 @@ export function bakeWires(g: Graphics, wires: Schematic["wires"]): void {
   }
 }
 
+/** Radius of KiCad's default 36 mil junction dot, so a junction reads as a
+ * clear dot against a 0.15mm wire instead of a speck. */
+const JUNCTION_RADIUS_MM = 0.4572;
+
 export function bakeJunctions(g: Graphics, junctions: Schematic["junctions"]): void {
   for (const j of junctions ?? []) {
-    g.circle(j.x, j.y, 0.3).fill({ color: SCH_THEME.junction });
+    g.circle(j.x, j.y, JUNCTION_RADIUS_MM).fill({ color: SCH_THEME.junction });
   }
 }
 
 /** KiCad draws a no-connect marker as a real "X" -- this is the actual
  * shape (two crossed diagonal lines), not a placeholder dot. */
 export function bakeNoConnects(g: Graphics, noConnects: Schematic["no_connects"]): void {
-  const r = 0.6;
+  const r = 0.8;
   for (const nc of noConnects ?? []) {
     g.moveTo(nc.x - r, nc.y - r)
       .lineTo(nc.x + r, nc.y + r)
       .moveTo(nc.x - r, nc.y + r)
       .lineTo(nc.x + r, nc.y - r)
-      .stroke({ width: 0.15, color: SCH_THEME.noConnect });
+      .stroke({ width: 0.2, color: SCH_THEME.noConnect });
   }
 }
 
