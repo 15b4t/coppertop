@@ -35,7 +35,8 @@ recomputed from its *current* position/angle/flip on every hit test, never read 
 stale means a moved footprint becomes unclickable at its new location. `engine.ts`'s `buildHitGrid`
 calls `bake.ts`'s `computeFootprintBBox` fresh, for exactly this reason.
 
-**Back-side rendering** (`scale.x = -1`, inverting rotation sense and mirroring text) and
+**Back-side rendering** (no extra mirror: KiCad stores a flipped footprint's coordinates already
+flipped, so `transform.ts` only rotates CCW and translates; text carries its own mirror flag) and
 **through-hole pads rendering on both copper layers** are both named blocking tests (T-10, T-11) —
 acceptance items, not polish, because getting either wrong draws half of any two-sided real board
 incorrectly.
