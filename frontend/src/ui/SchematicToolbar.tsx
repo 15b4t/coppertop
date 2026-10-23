@@ -121,7 +121,7 @@ export function SchematicToolbar({
         <SearchIcon width={12} height={12} />
         Command palette
       </Button>
-      <IconButton title="Project settings" onClick={onOpenSettings}>
+      <IconButton title="Settings (theme, shortcuts)" onClick={onOpenSettings}>
         <SettingsIcon width={13} height={13} />
       </IconButton>
 

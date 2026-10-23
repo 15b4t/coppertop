@@ -10,6 +10,7 @@ export function IconButton({ active = false, className = "", disabled, ...props 
     <button
       type="button"
       disabled={disabled}
+      aria-label={props.title}
       className={`inline-flex size-[23px] shrink-0 cursor-pointer items-center justify-center border disabled:cursor-not-allowed disabled:opacity-45 ${
         active
           ? "border-app-accent bg-app-accent-soft text-app-accent"

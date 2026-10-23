@@ -12,6 +12,7 @@ import {
   type ProjectSummary,
   type UploadResponse,
 } from "./api";
+import { SettingsIcon } from "./icons";
 import { Blueprint, Button, ConfirmModal, Divider, IconButton, Tag } from "./kit";
 import type { Theme } from "./theme";
 import { showError, showToast } from "./toast";
@@ -34,6 +35,8 @@ export interface ProjectDashboardProps {
    * there now; every other CAD format is a "not implemented" preview) --
    * this component no longer owns an upload flow itself. */
   onOpenImport: () => void;
+  /** Opens the app-wide Settings screen (theme, keyboard shortcuts). */
+  onOpenSettings: () => void;
   /** The session's bearer token is invalid/expired (a 401 from any call
    * here) -- the caller (App.tsx) resets to the auth screen. */
   onUnauthorized: () => void;
@@ -71,6 +74,7 @@ export function ProjectDashboard({
   onOpenSchematic,
   onOpenManufacturing,
   onOpenImport,
+  onOpenSettings,
   onUnauthorized,
   theme,
   onToggleTheme,
@@ -279,6 +283,9 @@ export function ProjectDashboard({
             onClick={onToggleTheme}
           >
             {theme === "light" ? "☾" : "☀"}
+          </IconButton>
+          <IconButton title="Settings (theme, shortcuts)" onClick={onOpenSettings}>
+            <SettingsIcon width={13} height={13} />
           </IconButton>
           <Divider />
           <button type="button" onClick={handleLogout} className="cursor-pointer px-2 py-1.5 text-xs text-app-dim hover:text-app-text">

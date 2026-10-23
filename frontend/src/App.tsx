@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isAuthed, runDRC, runERC, runNetlist, saveProject, saveSchematic, UnauthorizedError, type UploadResponse } from "./ui/api";
+import { isAuthed, listProjects, runDRC, runERC, runNetlist, saveProject, saveSchematic, UnauthorizedError, type UploadResponse } from "./ui/api";
 import { AuthScreen } from "./ui/auth/AuthScreen";
 import { CommandPalette, type Command } from "./ui/CommandPalette";
 import type { PCBViewerEngine } from "./engine/engine";
@@ -11,6 +11,7 @@ import { PCBEditor } from "./ui/PCBEditor";
 import { ProjectDashboard } from "./ui/ProjectDashboard";
 import { SchematicViewer } from "./ui/SchematicViewer";
 import { SettingsScreen } from "./ui/SettingsScreen";
+import { parseRoute, pathFor, type RouteDescriptor } from "./ui/routes";
 import { useTheme } from "./ui/theme";
 import { showError, showToast } from "./ui/toast";
 
@@ -22,7 +23,7 @@ type View =
   | { name: "editor"; project: UploadResponse }
   | { name: "schematic"; project: UploadResponse }
   | { name: "manufacturing"; project: UploadResponse; from: EditorOrigin | "dashboard" }
-  | { name: "settings"; project: UploadResponse; from: EditorOrigin }
+  | { name: "settings"; project?: UploadResponse; from: EditorOrigin | "dashboard" }
   // QA-7: reachable from inside an already-open project too, not just the
   // dashboard -- `back` carries where to return to on exit/cancel (the
   // dashboard's own "Import existing design" button omits it, since there
@@ -47,8 +48,68 @@ type View =
  * honestly toasts "not implemented" rather than faking a response) -- see
  * each screen's own doc comment for exactly what is and isn't real there.
  */
+/** The URL-facing identity of a view (see ./ui/routes.ts). */
+function routeOf(view: View): RouteDescriptor {
+  switch (view.name) {
+    case "editor":
+    case "schematic":
+    case "manufacturing":
+      return { name: view.name, projectId: view.project.id };
+    default:
+      return { name: view.name };
+  }
+}
+
 function App() {
   const [view, setView] = useState<View>(() => (isAuthed() ? { name: "dashboard" } : { name: "auth" }));
+
+  // Browser URL <-> view. The URL is only ever derived from `view` (pushState
+  // when it changes); popstate and the first load go the other way, resolving
+  // a project id from the deep link back into the project object a view
+  // needs. A restore never pushes its own entry because the location already
+  // equals the restored view's path by the time the push effect compares them.
+  useEffect(() => {
+    const restore = async (pathname: string) => {
+      const route = parseRoute(pathname);
+      if (!isAuthed()) {
+        setView({ name: "auth" });
+        return;
+      }
+      if ("projectId" in route) {
+        try {
+          const p = (await listProjects(true)).find((x) => x.id === route.projectId);
+          if (p) {
+            const project: UploadResponse = { id: p.id, kicad_version: p.kicad_version, generator: p.generator, write_access: p.write_access };
+            setView(
+              route.name === "manufacturing"
+                ? { name: "manufacturing", project, from: "dashboard" }
+                : route.name === "schematic"
+                  ? { name: "schematic", project }
+                  : { name: "editor", project },
+            );
+            return;
+          }
+          showError("That project doesn't exist or you don't have access to it.");
+        } catch (err) {
+          if (!(err instanceof UnauthorizedError)) showError(err instanceof Error ? err.message : String(err));
+        }
+        window.history.replaceState(null, "", "/");
+        setView({ name: "dashboard" });
+        return;
+      }
+      setView(route.name === "auth" ? { name: "dashboard" } : route.name === "settings" ? { name: "settings", from: "dashboard" } : route.name === "import" ? { name: "import" } : { name: "dashboard" });
+    };
+    const onPop = () => void restore(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    // Deep link on first load.
+    if (parseRoute(window.location.pathname).name !== "dashboard") void restore(window.location.pathname);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    const target = pathFor(routeOf(view));
+    if (window.location.pathname !== target) window.history.pushState(null, "", target);
+  }, [view]);
   // Applying the theme lives here regardless of view (it's a document-level
   // [data-theme] attribute -- see src/ui/theme.ts), but the visible toggle
   // control is placed inline in each screen's own header/toolbar as that
@@ -293,7 +354,13 @@ function App() {
 
   if (view.name === "settings") {
     const back = () =>
-      setView(view.from === "schematic" ? { name: "schematic", project: view.project } : { name: "editor", project: view.project });
+      setView(
+        !view.project || view.from === "dashboard"
+          ? { name: "dashboard" }
+          : view.from === "schematic"
+            ? { name: "schematic", project: view.project }
+            : { name: "editor", project: view.project },
+      );
     return (
       <>
         <SettingsScreen onExit={back} theme={theme} onSetTheme={setTheme} from={view.from} />
@@ -335,6 +402,7 @@ function App() {
         onOpenSchematic={(project) => setView({ name: "schematic", project })}
         onOpenManufacturing={(project) => setView({ name: "manufacturing", project, from: "dashboard" })}
         onOpenImport={() => setView({ name: "import" })}
+        onOpenSettings={() => setView({ name: "settings", from: "dashboard" })}
         onUnauthorized={() => setView({ name: "auth" })}
       />
       {palette}

@@ -120,14 +120,14 @@ export function Toolbar({
         disabled={!engine || !writeAccess || !hasSelection}
         onClick={() => engine?.rotateSelected(-90)}
       >
-        <RotateCwIcon width={13} height={13} />
+        <RotateCwIcon width={15} height={15} />
       </IconButton>
       <IconButton
         title="Rotate counter-clockwise (R)"
         disabled={!engine || !writeAccess || !hasSelection}
         onClick={() => engine?.rotateSelected(90)}
       >
-        <RotateCcwIcon width={13} height={13} />
+        <RotateCcwIcon width={15} height={15} />
       </IconButton>
       <IconButton title="Flip (F)" disabled={!engine || !writeAccess || !hasSelection} onClick={() => engine?.flipSelected()}>
         <FlipIcon width={13} height={13} />
@@ -145,7 +145,7 @@ export function Toolbar({
         <SearchIcon width={12} height={12} />
         Command palette
       </Button>
-      <IconButton title="Project settings" onClick={onOpenSettings}>
+      <IconButton title="Settings (theme, shortcuts)" onClick={onOpenSettings}>
         <SettingsIcon width={13} height={13} />
       </IconButton>
 

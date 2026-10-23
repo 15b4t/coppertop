@@ -1,6 +1,5 @@
 import { Button } from "./kit";
 import type { Theme } from "./theme";
-import { notImplemented } from "./toast";
 
 export interface SettingsScreenProps {
   onExit: () => void;
@@ -11,7 +10,7 @@ export interface SettingsScreenProps {
    * every Ctrl/Cmd combo; schematic/engine.ts's own onKeyDown is the only
    * one of the two that binds Ctrl/Cmd+Z/Y), so this picks the accurate
    * list rather than showing one that's half wrong. */
-  from: "editor" | "schematic";
+  from: "editor" | "schematic" | "dashboard";
 }
 
 const EDITOR_ROWS: { label: string; value: string }[] = [
@@ -47,6 +46,7 @@ const SCHEMATIC_SHORTCUTS: { key: string; label: string }[] = [
  * exist yet. */
 export function SettingsScreen({ onExit, theme, onSetTheme, from }: SettingsScreenProps) {
   const shortcuts = from === "schematic" ? SCHEMATIC_SHORTCUTS : PCB_SHORTCUTS;
+  const heading = from === "dashboard" ? "Keyboard shortcuts" : `Keyboard (${from === "schematic" ? "schematic" : "PCB"} editor)`;
 
   return (
     <div className="flex h-screen w-screen flex-col bg-app-bg text-app-text">
@@ -73,23 +73,6 @@ export function SettingsScreen({ onExit, theme, onSetTheme, from }: SettingsScre
                   </span>
                 </div>
               ))}
-              <button
-                type="button"
-                onClick={() => notImplemented("Zen mode")}
-                className="flex h-[34px] w-full cursor-pointer items-center gap-3 border-b border-app-line-soft text-left hover:bg-app-hover"
-              >
-                <span className="flex-1 text-[12.5px]">Zen mode (hide panels)</span>
-                <span className="font-mono text-[11px] text-app-faint">not implemented</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => notImplemented("Auto-save")}
-                className="flex h-[34px] w-full cursor-pointer items-center gap-3 border-b border-app-line-soft text-left hover:bg-app-hover"
-              >
-                <span className="flex-1 text-[12.5px]">Auto-save</span>
-                <span className="font-mono text-[11px] text-app-faint">not implemented</span>
-              </button>
-
               <div className="mt-3 flex h-10 items-center gap-3">
                 <span className="flex-1 text-[12.5px]">Theme</span>
                 <Button variant={theme === "light" ? "solid" : "ghost"} size="md" onClick={() => onSetTheme("light")}>
@@ -103,7 +86,7 @@ export function SettingsScreen({ onExit, theme, onSetTheme, from }: SettingsScre
 
             <div>
               <div className="mb-2 font-heading text-[10.5px] font-semibold tracking-[.11em] text-app-dim uppercase">
-                Keyboard ({from === "schematic" ? "schematic" : "PCB"} editor)
+                {heading}
               </div>
               {shortcuts.map((s) => (
                 <div key={s.key} className="flex h-[26px] items-center gap-3 border-b border-app-line-soft">
