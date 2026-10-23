@@ -12,7 +12,7 @@ import { ProjectDashboard } from "./ui/ProjectDashboard";
 import { SchematicViewer } from "./ui/SchematicViewer";
 import { SettingsScreen } from "./ui/SettingsScreen";
 import { useTheme } from "./ui/theme";
-import { showToast } from "./ui/toast";
+import { showError, showToast } from "./ui/toast";
 
 type EditorOrigin = "editor" | "schematic";
 
@@ -74,7 +74,7 @@ function App() {
       setView({ name: "auth" });
       return;
     }
-    showToast(err instanceof Error ? err.message : String(err));
+    showError(err instanceof Error ? err.message : String(err));
   };
 
   useEffect(() => {

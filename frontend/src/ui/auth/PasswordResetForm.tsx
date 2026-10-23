@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { confirmPasswordReset, requestPasswordReset } from "../api";
 import { Button } from "../kit";
+import { showError } from "../toast";
 
 export interface PasswordResetFormProps {
   onSwitchToLogin: () => void;
@@ -28,18 +29,16 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     setSubmitting(true);
     try {
       await requestPasswordReset(email);
       setStep("confirm");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -47,13 +46,12 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     setSubmitting(true);
     try {
       await confirmPasswordReset(token.trim(), newPassword);
       setStep("done");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -101,7 +99,6 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
             className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
           />
         </label>
-        {error && <p className="text-xs text-err">{error}</p>}
         <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
           {submitting ? "Resetting..." : "Set new password"}
         </Button>
@@ -126,7 +123,6 @@ export function PasswordResetForm({ onSwitchToLogin }: PasswordResetFormProps) {
           className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-err">{error}</p>}
       <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Sending..." : "Send reset link"}
       </Button>

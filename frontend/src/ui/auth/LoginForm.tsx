@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { login } from "../api";
 import { Button } from "../kit";
-import { showToast } from "../toast";
+import { showError } from "../toast";
 
 export interface LoginFormProps {
   onLoggedIn: () => void;
@@ -24,7 +24,7 @@ export function LoginForm({ onLoggedIn, onSwitchToSignup, onSwitchToForgotPasswo
       await login(email, password);
       onLoggedIn();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }

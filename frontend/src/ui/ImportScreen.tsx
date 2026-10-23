@@ -10,7 +10,7 @@ import {
   type UploadResponse,
 } from "./api";
 import { Blueprint, Button, ConfirmModal } from "./kit";
-import { notImplemented, showToast } from "./toast";
+import { notImplemented, showError } from "./toast";
 
 export interface ImportScreenProps {
   onExit: () => void;
@@ -89,7 +89,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
         onUnauthorized();
         return;
       }
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
       resetFileInput();
@@ -125,7 +125,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
         onUnauthorized();
         return;
       }
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
       resetFileInput();
@@ -187,7 +187,7 @@ export function ImportScreen({ onExit, onImported, onUnauthorized }: ImportScree
                     if (!file) return;
                     void wrongKicadFileKind(file, "kicad_pcb").then((problem) => {
                       if (problem) {
-                        showToast(problem);
+                        showError(problem);
                         resetFileInput();
                         return;
                       }

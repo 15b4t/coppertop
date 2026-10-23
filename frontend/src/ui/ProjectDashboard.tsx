@@ -14,7 +14,7 @@ import {
 } from "./api";
 import { Blueprint, Button, ConfirmModal, Divider, IconButton, Tag } from "./kit";
 import type { Theme } from "./theme";
-import { showToast } from "./toast";
+import { showError } from "./toast";
 
 export interface ProjectDashboardProps {
   /** Opens the placement editor against an already-created project --
@@ -181,7 +181,7 @@ export function ProjectDashboard({
       // archived" checkbox -- unlike `error`, which is refresh()'s own "the
       // whole list failed to load" state, genuinely worth showing inline
       // where the list would otherwise be.
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyId(null);
     }

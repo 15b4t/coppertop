@@ -12,7 +12,7 @@ import {
 } from "./api";
 import { Button, IconButton } from "./kit";
 import type { Theme } from "./theme";
-import { showToast } from "./toast";
+import { showError } from "./toast";
 
 export interface ManufacturingScreenProps {
   project: UploadResponse;
@@ -73,7 +73,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
     try {
       await o.download(project.id);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setDownloading(null);
     }
@@ -89,7 +89,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
       const result = await getManufacturingReadiness(project.id);
       setReadiness(result);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setCheckingGates(false);
     }
@@ -100,7 +100,7 @@ export function ManufacturingScreen({ project, onExit, theme, onToggleTheme }: M
     try {
       await downloadPackage(project.id);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setDownloading(null);
     }

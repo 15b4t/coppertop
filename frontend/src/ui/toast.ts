@@ -1,4 +1,11 @@
-type Listener = (message: string) => void;
+export type ToastKind = "info" | "error";
+
+export interface ToastMessage {
+  text: string;
+  kind: ToastKind;
+}
+
+type Listener = (toast: ToastMessage) => void;
 
 let listener: Listener | null = null;
 
@@ -7,7 +14,12 @@ let listener: Listener | null = null;
  * need a callback threaded down from App.tsx -- one <ToastHost/> mounted
  * once is the only subscriber. */
 export function showToast(message: string): void {
-  listener?.(message);
+  listener?.({ text: message, kind: "info" });
+}
+
+/** Same as showToast, but styled as a failure and kept on screen longer. */
+export function showError(message: string): void {
+  listener?.({ text: message, kind: "error" });
 }
 
 export function setToastListener(l: Listener | null): void {

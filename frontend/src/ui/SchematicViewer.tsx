@@ -15,7 +15,7 @@ import {
   type UploadResponse,
 } from "./api";
 import { Button } from "./kit";
-import { showToast } from "./toast";
+import { showError } from "./toast";
 import { SchStatusBar } from "./SchStatusBar";
 
 export interface SchematicViewerProps {
@@ -151,7 +151,7 @@ export function SchematicViewer({
   const handleUpload = async (file: File) => {
     const wrongKind = await wrongKicadFileKind(file, "kicad_sch");
     if (wrongKind) {
-      showToast(wrongKind);
+      showError(wrongKind);
       return;
     }
     setUploading(true);
@@ -163,7 +163,7 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }
@@ -179,7 +179,7 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }
@@ -196,7 +196,7 @@ export function SchematicViewer({
         onUnauthorized();
         return;
       }
-      showToast(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
     }

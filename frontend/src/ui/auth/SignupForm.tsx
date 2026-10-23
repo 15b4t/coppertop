@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { signup } from "../api";
 import { Button } from "../kit";
+import { showError } from "../toast";
 
 export interface SignupFormProps {
   /** Signup only creates the account (internal/auth.Signup's own doc
@@ -14,18 +15,16 @@ export interface SignupFormProps {
 export function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     setSubmitting(true);
     try {
       await signup(email, password);
       onSignedUp();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -57,7 +56,6 @@ export function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
           className="border border-app-line bg-app-sunk px-2 py-1.5 text-sm text-app-text"
         />
       </label>
-      {error && <p className="text-xs text-err">{error}</p>}
       <Button type="submit" variant="solid" size="md" disabled={submitting} className="w-full">
         {submitting ? "Creating account..." : "Create account"}
       </Button>
