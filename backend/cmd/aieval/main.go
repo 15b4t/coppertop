@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/drc"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/eval"
@@ -27,11 +28,15 @@ func main() {
 	seeds := flag.Int("seeds", 3, "cases per board (seeds 1..N, each retried until real DRC shows a new error)")
 	out := flag.String("out", "", "report path (default tmp/ai_eval_<date>_<model>.json)")
 	iters := flag.Int("iters", 0, "override the per-proposal model round-trip ceiling (0 = default)")
+	verbose := flag.Bool("verbose", false, "log every model tool call (with arguments) and tool result to stderr")
 	flag.Parse()
 
 	model, err := provider.ModelFromEnv()
 	if err != nil {
 		log.Fatalf("aieval: %v", err)
+	}
+	if *verbose {
+		model = tracingModel{model}
 	}
 	prices, err := provider.PricesFromEnv()
 	if err != nil {
@@ -82,4 +87,26 @@ func main() {
 	m := rep.Metrics
 	fmt.Printf("model=%s cases=%d solved=%.2f presented=%d presented_with_new_errors=%d hallucinated=%d cost_usd=%.4f (known=%v)\nreport: %s\n",
 		rep.Model, m.Cases, m.SolvedFraction, m.Presented, m.PresentedWithNewErrors, m.HallucinatedIDs, m.CostUSD, m.CostKnown, path)
+}
+
+// tracingModel logs each tool call the model makes and the last tool result it was shown.
+type tracingModel struct{ assistant.Model }
+
+func (t tracingModel) Generate(ctx context.Context, req assistant.Request) (assistant.Response, error) {
+	if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == assistant.RoleTool {
+		m := req.Messages[n-1]
+		c := m.Content
+		if len(c) > 400 {
+			c = c[:400] + "..."
+		}
+		log.Printf("  result %s: %s", m.ToolName, c)
+	}
+	resp, err := t.Model.Generate(ctx, req)
+	for _, tc := range resp.Message.ToolCalls {
+		log.Printf("  call %s %s", tc.Name, tc.Args)
+	}
+	if len(resp.Message.ToolCalls) == 0 && resp.Message.Content != "" {
+		log.Printf("  says: %s", resp.Message.Content)
+	}
+	return resp, err
 }
