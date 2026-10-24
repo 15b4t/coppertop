@@ -22,9 +22,11 @@ file needs fixing.
 drifted from reality more than once, so it now lives only in `docs/ROADMAP.md`'s phase table and each
 `docs/plan/phase_0N.md` status line — read those, do not trust any summary here): **Phases 1-5 done**
 (Ingestion & Placement MVP; Platform Foundations & PCB Core Editor incl. EasyEDA import; Schematic
-Editor; UI/UX Redesign "coppertop"; Manufacturing Output). **Phases 6-8 planned, not started** (AI-Assisted
-Design; Live DRC & Tier-2 Routing; Sourcing). As of 2026-09-16 Product reordered so **Phase 7 is built before
-Phase 6** — a sequencing decision, not a technical dependency; verify against `docs/ROADMAP.md`.
+Editor; UI/UX Redesign "coppertop"; Manufacturing Output). **Phase 6 (AI-Assisted Design) is in progress on a
+separate long-lived branch, `feat/ai-assistant`, and is not on `main`** (its branch rules live in that branch's
+`CLAUDE.md`). **Phase 7 (Live DRC & Tier-2 Routing) is in progress, not exit-gated**; **Phase 8 (Sourcing) is
+planned, not started**. As of 2026-09-16 Product reordered so Phase 7 is built before Phase 6 — a sequencing
+decision, not a technical dependency; verify against `docs/ROADMAP.md` and each plan's status line.
 
 Do not treat a later phase's plan as built, or as unstarted, without checking its own status line.
 Known open exit gates and bugs (verify in the plan docs before citing): Phase 3's S3-5 usability check and
@@ -110,9 +112,10 @@ the fastest way to desync the canvas from the AST.
 
 Phases 1-5 (placement editing, object creation/`kicad-cli`/DRC, schematic editing, the UI redesign,
 manufacturing export) are **implemented** — check `docs/ROADMAP.md`'s phase table for current status
-rather than assuming otherwise. Phases 6-8 (AI-assisted design, live tier-2 routing, sourcing) remain
-**planned but not yet implemented** — a plan document existing is not the same as a green light to
-start building unimplemented scope against `main`. Sourcing (Phase 8) specifically is blocked on an
+rather than assuming otherwise. Phases 6-8 (AI-assisted design, live tier-2 routing, sourcing) are **not complete**
+(Phase 6 is built only on `feat/ai-assistant`; Phase 7 is partly built; Phase 8 is not started) — a plan
+document existing is not the same as a green light to start building unimplemented scope against `main`.
+Phase 6 code does not go on `main` until that branch's merge gate passes. Sourcing (Phase 8) specifically is blocked on an
 open legal question (which distributor API, ToS/caching terms), not an engineering one. If a task
 implies scope from an unimplemented phase (or scope no phase document describes at all — see
 `docs/plan/phase_02.md`'s section on cross-platform import for a real example of scope that shipped

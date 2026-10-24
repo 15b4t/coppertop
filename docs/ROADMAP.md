@@ -65,8 +65,8 @@ sequencing call, not a re-ranking of the pitches themselves; see Sequencing rati
 | 3 | Schematic Editor | **Done** — own usability exit gate (S3-5) never formally run; see plan doc | [plan](plan/phase_03.md) |
 | 4 | UI/UX Redesign ("coppertop") | **Done** | [plan](plan/phase_04.md) |
 | 5 | Manufacturing Output | **Done** | [plan](plan/phase_05.md) |
-| 6 | AI-Assisted Design | **Planned, not started** — one of the product's two main pitches; no technical dependency on Phase 7, but reordered 2026-09-16 to build **after** it | [plan](plan/phase_06.md) |
-| 7 | Live DRC & Tier-2 Routing | **Planned, not started** — the tier-2 latency spike (2026-08-13) already reports favorably; reordered 2026-09-16 to build **before** Phase 6 (Product decision) | [plan](plan/phase_07.md) |
+| 6 | AI-Assisted Design | **In progress, not exit-gated; developed on the long-lived branch `feat/ai-assistant`, not on `main`** (2026-10-24). R-AI-1 (corpus) partly done, R-AI-2 (formatting spike) passed 2026-09-02, R-AI-3 (overlay dual-write) done and corpus-verified 2026-09-10; R-AI-4/R-AI-5 not started. Pre-Phase-6 housekeeping: [findings](spikes/pre_phase_6_findings.md). One of the product's two main pitches; no technical dependency on Phase 7 | [plan](plan/phase_06.md) |
+| 7 | Live DRC & Tier-2 Routing | **In progress, not exit-gated** — the tier-2 latency spike (2026-08-13) reports favorably; snap-to-pad, net inheritance and live clearance checking shipped 2026-09-16; hard-refuse/walkaround (R-PCB-12) and the escape hatch (R-PCB-13) not built; S7-1..S7-3 not run | [plan](plan/phase_07.md) |
 | 8 | Sourcing & Distributor Integration | **Planned, not started** — blocked on an open legal/ToS question (which distributor API), not engineering | [plan](plan/phase_08.md) |
 
 Phases 1-5 are recorded in the order they actually shipped, not a re-derived "ideal" order — several

@@ -52,6 +52,19 @@ schematic side. `MirrorSymbol` supports both of real KiCad's independent mirror 
 or `""` to clear) — real eeschema toggles the same axis off on a second press, which the frontend
 implements by sending `Axis: ""`, not something the command itself enforces.
 
+## Object addressing for non-UI clients (agents)
+
+Any client that is not the human canvas (the Phase 6 assistant, an MCP wrapper) addresses a board object only by
+the identity string the server gives it, treated as opaque and round-tripped exactly:
+
+- A node's own `(uuid ...)`/`(tstamp ...)` value when present and unique among **all** of root's children.
+- Otherwise a derived-path key (`\x00path:<ordinal>`; the NUL prefix cannot collide with a real uuid).
+- Never `ref` (non-negotiable 3).
+
+As of 2026-10-24 a derived-path key is **not stable across `DELETE_OBJECT`** (see
+`docs/spikes/pre_phase_6_findings.md`), so a non-UI client must not target a derived-key node until that is fixed.
+Audit coverage: `internal/kicad/identity_audit_test.go`.
+
 ## The envelope, and the closed NACK set
 
 Every WS message carries `seq` and `doc_version` (`backend/internal/ws/envelope.go`) — there is no

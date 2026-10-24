@@ -636,7 +636,7 @@ completeness, not because it happened.)
 | Question | Blocks | Status |
 |---|---|---|
 | Can generated whitespace be a pure function of converged state, meeting both criteria? | The whole Phase 6 design | **Resolved: PASS, 2026-09-02** (Part IX) |
-| Does every editable base node kind have stable identity? | Field patch keying | **Fixed, 2026-09-14 — `kicad.ResolveTopLevelIdentities`'s derived-path fallback** (§3.3), closing a gap corpus-measured at 21/72 boards missing identity and 6/72 with a real collision, not just the one file this row originally cited |
+| Does every editable base node kind have stable identity? | Field patch keying | **Fixed for addressability 2026-09-14; derived keys are not stable across deletes, OPEN as of 2026-10-24 (`docs/spikes/pre_phase_6_findings.md`) — `kicad.ResolveTopLevelIdentities`'s derived-path fallback** (§3.3), closing a gap corpus-measured at 21/72 boards missing identity and 6/72 with a real collision, not just the one file this row originally cited |
 | Multi-sheet instance-path identity | Schematic↔PCB sync under hierarchy | Open since Phase 3; R-SCH-8 not built, and whether it's even required was never formally decided (`docs/plan/phase_03.md`) |
 | BOM identity under hierarchy: definition or instance? | Quantity correctness | Open, currently moot (no hierarchy exists) |
 | Yjs performance for edit-set-shaped data at real volumes | The (unphased) CRDT swap library choice | Unmeasured |
