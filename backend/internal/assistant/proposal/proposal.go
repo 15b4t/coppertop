@@ -63,10 +63,10 @@ type Conflict struct {
 
 // Diff is the structured change a proposal makes, derived from its ops (the only possible writers).
 type Diff struct {
-	Created  []string // server-assigned ids of created objects
-	Deleted  []string
-	Modified []string // targets of move/rotate/flip/edit, deduplicated, excluding created/deleted ids
-	Ops      int
+	Created  []string `json:"created"` // server-assigned ids of created objects
+	Deleted  []string `json:"deleted"`
+	Modified []string `json:"modified"` // targets of move/rotate/flip/edit, deduplicated, excluding created/deleted ids
+	Ops      int      `json:"ops"`
 }
 
 // Proposal is one candidate change set.

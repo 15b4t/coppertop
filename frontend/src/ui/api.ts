@@ -7,7 +7,7 @@
 // verification, login/logout session tokens, password reset --
 // docs/plan/phase_02.md) -- this module now speaks that
 // protocol instead.
-import { SseParser, type AssistantEvent } from "./assistantStream";
+import { SseParser, type AssistantEvent, type ProposalView } from "./assistantStream";
 import type { Violation, ViolationItem } from "../shared/violations";
 export type { Violation, ViolationItem } from "../shared/violations";
 
@@ -987,6 +987,10 @@ export async function askAssistant(
     signal: opts.signal,
   });
   await throwIfNotOk(resp, "ask the assistant");
+  await readSse(resp, onEvent);
+}
+
+async function readSse(resp: Response, onEvent: (e: AssistantEvent) => void): Promise<void> {
   if (!resp.body) throw new Error("the assistant returned no stream");
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
@@ -996,6 +1000,49 @@ export async function askAssistant(
     if (done) break;
     for (const ev of parser.push(decoder.decode(value, { stream: true }))) onEvent(ev);
   }
+}
+
+/** Asks the assistant to propose fixes for DRC errors (runs real DRC server-side; can take a while). Empty
+ * violationIds means "the largest auto-fixable group". The result arrives as a "proposal" event. */
+export async function proposeFixes(
+  projectId: string,
+  violationIds: string[],
+  onEvent: (e: AssistantEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}/assistant/propose`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ violation_ids: violationIds }),
+    signal,
+  });
+  await throwIfNotOk(resp, "propose fixes");
+  await readSse(resp, onEvent);
+}
+
+export async function getProposal(projectId: string, proposalId: string): Promise<ProposalView> {
+  const resp = await authedFetch(`/api/projects/${projectId}/assistant/proposals/${proposalId}`);
+  await throwIfNotOk(resp, "load the proposal");
+  return (await resp.json()) as ProposalView;
+}
+
+export type MergeOutcome = { merged: true; docVersion: number } | { merged: false; reason: "stale" | "failed" };
+
+/** Merges a proposal into the live board as ordinary undoable commands. */
+export async function mergeProposal(projectId: string, proposalId: string): Promise<MergeOutcome> {
+  const resp = await authedFetch(`/api/projects/${projectId}/assistant/proposals/${proposalId}/merge`, { method: "POST" });
+  if (resp.status === 409) {
+    const body = (await resp.json().catch(() => ({}))) as { code?: string };
+    return { merged: false, reason: body.code === "STALE_PROPOSAL" ? "stale" : "failed" };
+  }
+  await throwIfNotOk(resp, "merge the proposal");
+  const body = (await resp.json()) as { doc_version: number };
+  return { merged: true, docVersion: body.doc_version };
+}
+
+export async function rejectProposal(projectId: string, proposalId: string): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}/assistant/proposals/${proposalId}/reject`, { method: "POST" });
+  await throwIfNotOk(resp, "discard the proposal");
 }
 
 // --- Netlist / ERC (backend/cmd/server/netlist.go, Phase 3 slice 4) ----

@@ -221,7 +221,24 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 - G5: `internal/assistant/nowritepath_test.go` statically fails the build if any assistant package calls a session mutation outside a reviewed allowlist, or imports the WS router or the store.
 - Track X: `internal/assistant/eval` seeded `nudge_footprint` perturbation, labelled by real DRC (a seed is kept only if real DRC shows a new error), with the exact inverse as the human-known fix; `RunCase`, `Aggregate` (solved fraction, presented-with-new-errors, hallucinated ids, tokens, DRC runs, wall time, cost, cost per solved violation) and a dated `Report`. `ScriptedModel` validates the harness and gates deterministically in CI; it is not an AI and results from it must never be reported as AI quality. `make ai-eval` (`cmd/aieval`) runs the real model and real DRC and writes `tmp/ai_eval_<date>_<model>.json`; it needs `GEMINI_API_KEY` and `ASSISTANT_MODEL`. **No real-model eval has been run: no API key was available.** Only one perturbation kind exists; the merge gate needs more kinds and a larger case set (plan section 8).
 
-**Not yet built:** review UI for proposals (Track E frontend), MCP (M), real-model eval numbers.
+- Track E frontend (`VITE_ENABLE_AI_ASSISTANT` + `VITE_ENABLE_AI_PROPOSALS`): "Propose fixes for DRC errors" in the assistant tab streams the propose endpoint; `AiProposalCard` shows the outcome, the real-DRC error counts and cleared/introduced/unchanged delta table, the edit summary (with "Select modified parts" using `engine.selectFootprints`), the `.kicad_pcb` text diff, the reasoning summary with verified citations (unverifiable ids struck through), the "not attempted, and why" list, and Merge / Reject. Merge is never offered for an outcome that was not presented; a stale merge is reported, not claimed; there is no auto-apply. Component tests cover each of those. **Gaps:** the canvas does not yet draw a before/after overlay (only selecting modified footprints; created/deleted traces and vias are listed, not drawn), proposals are not grouped by root cause with per-op accept/reject, and nothing here has been exercised in a real browser by a human (S6-5).
+- Track M (MCP server) is deliberately not built: the plan gates it on Track D's permission model being proven against a real model, which has not happened.
+
+**Merge-gate status (2026-10-24; gate text in `tmp/planning/phase_06_ai_integration_plan.md` section 11).** The branch must stay out of `main`.
+
+| # | Gate | Status |
+| --- | --- | --- |
+| 1 | `make verify` green, flags off = no user-visible change | Green. Flags off: no assistant route exists (tested), UI tabs hidden; migration 0014 adds an unused table. |
+| 2 | G5 no write path / G6 agent edits undoable | Met and tested (`nowritepath_test.go`; merge undo restores bytes exactly, end to end). |
+| 3 | Real `kicad-cli` DRC gates every presented proposal | Met in code and tests (real DRC, version-routed by the project's format). Never mocked. |
+| 4 | Eval: ~0 introduced violations among presented, documented solved fraction, cost per solved violation | **Not met: no real-model run exists** (no API key). Harness validated with a scripted oracle only; one perturbation kind. |
+| 5 | Ceilings, backpressure, kill switch, `assistant_runs` before exposure | Built and tested. Limits are single-process in memory (daily account spend also checked in the DB). |
+| 6 | Review surface complete (items 1-6) and exercised by a human on 3 real boards | **Not met**: no canvas diff overlay, no grouping/per-op accept, no human trial. |
+| 7 | Data policy decided and visible in UI copy | **Not met** (deferred by Product until before real-user exposure). |
+| 8 | Docs updated with code | This file; `docs/architecture.md` Part IV and ROADMAP row still to update at merge time. |
+| 9 | Flags default off | Yes. |
+
+**Not yet built / not yet true:** real-model eval numbers, per-op accept/reject and root-cause grouping, canvas diff overlay, MCP, human review on 3 real boards, data policy, corpus growth.
 
 ## 5. Non-Functional Requirements
 

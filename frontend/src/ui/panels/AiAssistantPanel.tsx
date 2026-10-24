@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
 import type { PCBViewerEngine } from "../../engine/engine";
-import { askAssistant } from "../api";
-import { segmentAnswer, type AssistantAnswer } from "../assistantStream";
+import { askAssistant, proposeFixes } from "../api";
+import { FEATURES } from "../features";
+import { Button } from "../kit";
+import { AiProposalCard } from "./AiProposalCard";
+import { segmentAnswer, type AssistantAnswer, type ProposalResult } from "../assistantStream";
 
 const SUGGESTIONS = [
   "Why does DRC fail on this board?",
@@ -14,6 +17,7 @@ interface Turn {
   question: string;
   progress: string[];
   answer?: AssistantAnswer;
+  proposal?: ProposalResult;
   error?: string;
 }
 
@@ -52,9 +56,37 @@ export function AiAssistantPanel({ engine = null, projectId }: AiAssistantPanelP
         (e) => {
           if (e.type === "status") update(idx, (t) => ({ ...t, progress: [...t.progress, e.stage] }));
           else if (e.type === "tool") update(idx, (t) => ({ ...t, progress: [...t.progress, `checked ${e.name}`] }));
-          else update(idx, (t) => ({ ...t, answer: e.answer }));
+          else if (e.type === "answer") update(idx, (t) => ({ ...t, answer: e.answer }));
         },
         { signal: abort.current.signal },
+      );
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        update(idx, (t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }));
+      }
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  }
+
+  async function propose() {
+    if (busy || !projectId) return;
+    const idx = turns.length;
+    setTurns((ts) => [...ts, { question: "Propose fixes for DRC errors", progress: [] }]);
+    setBusy(true);
+    abort.current = new AbortController();
+    try {
+      await proposeFixes(
+        projectId,
+        [],
+        (e) => {
+          if (e.type === "status") update(idx, (t) => ({ ...t, progress: [...t.progress, e.stage] }));
+          else if (e.type === "tool") update(idx, (t) => ({ ...t, progress: [...t.progress, `used ${e.name}`] }));
+          else if (e.type === "proposal") update(idx, (t) => ({ ...t, proposal: e.result }));
+          else if (e.type === "error") update(idx, (t) => ({ ...t, error: e.code === "DRC_UNAVAILABLE" ? "DRC is unavailable right now." : e.code }));
+        },
+        abort.current.signal,
       );
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) {
@@ -78,6 +110,13 @@ export function AiAssistantPanel({ engine = null, projectId }: AiAssistantPanelP
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5">
+        {FEATURES.aiProposals && (
+          <div className="mb-2">
+            <Button size="sm" variant="solid" disabled={busy || !projectId} onClick={() => void propose()}>
+              Propose fixes for DRC errors
+            </Button>
+          </div>
+        )}
         {turns.length === 0 && (
           <div className="flex flex-col gap-1.5">
             {SUGGESTIONS.map((s) => (
@@ -96,7 +135,8 @@ export function AiAssistantPanel({ engine = null, projectId }: AiAssistantPanelP
         {turns.map((t, i) => (
           <div key={i} className="mb-3">
             <div className="mb-1 text-[12px] font-semibold text-app-text">{t.question}</div>
-            {!t.answer && !t.error && (
+            {t.proposal && projectId && <AiProposalCard engine={engine} projectId={projectId} result={t.proposal} />}
+            {!t.answer && !t.proposal && !t.error && (
               <div className="font-mono text-[11px] text-app-dim">{t.progress.at(-1) ?? "starting…"}</div>
             )}
             {t.error && <div className="text-[12px] text-err">{t.error}</div>}

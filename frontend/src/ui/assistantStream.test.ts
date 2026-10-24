@@ -46,3 +46,12 @@ describe("segmentAnswer", () => {
     expect(segs[1]).toEqual({ kind: "cite", cite: "id", id: "q", valid: false });
   });
 });
+
+describe("proposal events", () => {
+  it("parses proposal and error events", () => {
+    const p = new SseParser();
+    const evs = p.push('event: proposal\ndata: {"outcome":"cleared","proposal_id":"prop-1"}\n\nevent: error\ndata: {"code":"DRC_UNAVAILABLE"}\n\n');
+    expect(evs[0]).toMatchObject({ type: "proposal", result: { outcome: "cleared" } });
+    expect(evs[1]).toEqual({ type: "error", code: "DRC_UNAVAILABLE" });
+  });
+});

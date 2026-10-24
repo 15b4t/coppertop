@@ -54,9 +54,9 @@ type Message struct {
 
 // Usage is what one Generate call cost. CachedIn is zero for providers without caching.
 type Usage struct {
-	TokensIn  int
-	TokensOut int
-	CachedIn  int
+	TokensIn  int `json:"tokens_in"`
+	TokensOut int `json:"tokens_out"`
+	CachedIn  int `json:"cached_in"`
 }
 
 // Add returns the sum of u and o.

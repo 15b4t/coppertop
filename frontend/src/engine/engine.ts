@@ -1823,6 +1823,20 @@ export class PCBViewerEngine {
     this.updateGrid();
   }
 
+  /** Review surface: selects every footprint in uuids that exists on this board (multi-select is footprint-only),
+   * so "show me what this proposal changes" highlights them. Returns how many were selected. */
+  selectFootprints(uuids: readonly string[]): number {
+    if (!this.meta) return 0;
+    const have = new Set(this.meta.footprints.map((f) => f.uuid));
+    const hit = uuids.filter((u) => have.has(u));
+    this.selectedUuids = new Map(hit.map((u) => [u, "footprint" as SelectedKind]));
+    this.selectedUuid = hit.at(-1) ?? null;
+    this.selectedKind = hit.length ? "footprint" : null;
+    this.events.emit("selectionChanged", [...this.selectedUuids.keys()]);
+    this.rebakeSelectionHighlight();
+    return hit.length;
+  }
+
   /** Assistant citation click: selects a footprint by id and pans to it. Returns false (and does nothing) for
    * an id that is not a footprint on this board -- traces/vias have no position lookup here. */
   focusFootprint(uuid: string): boolean {
