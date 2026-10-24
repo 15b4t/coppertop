@@ -158,6 +158,9 @@ func TestLive(t *testing.T) {
 	}
 	model := os.Getenv("GEMINI_MODEL")
 	if model == "" {
+		model = os.Getenv("ASSISTANT_MODEL")
+	}
+	if model == "" {
 		t.Skip("set GEMINI_MODEL to a current model id")
 	}
 	c := &Client{APIKey: key, ModelName: model}

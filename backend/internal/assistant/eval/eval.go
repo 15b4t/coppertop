@@ -110,10 +110,17 @@ func Generate(ctx context.Context, runner drc.Runner, name, boardText string, fo
 			continue
 		}
 		c := Case{Name: name, Kind: kind, Seed: s, Board: text, BoardSHA: sha(text), FormatVersion: formatVersion, Perturbation: pert, Truth: truth, Report: rep}
+		fixable := false
 		for _, v := range rep.Violations {
 			if v.Severity == "error" && introduced[v.Fingerprint] {
 				c.Targets = append(c.Targets, v.ID)
+				if v.Category == drc.CatClearance || v.Category == drc.CatShort {
+					fixable = true
+				}
 			}
+		}
+		if !fixable {
+			continue // nothing the proposer is allowed to attempt; not a valid case
 		}
 		return c, nil
 	}
@@ -177,6 +184,7 @@ type CaseResult struct {
 	Seed    int64                `json:"seed"`
 	Result  agent.ProposalResult `json:"result"`
 	Verdict string               `json:"verdict"`
+	Trace   []string             `json:"trace,omitempty"` // tool calls in order
 }
 
 // RunCase runs the proposer on c against a fresh live session of the perturbed board. The model is whatever
@@ -189,8 +197,10 @@ func RunCase(ctx context.Context, c Case, model assistant.Model, runner drc.Runn
 	reg := ops.Default()
 	pr := &agent.Proposer{Model: model, Ceilings: ceil, Registry: reg, Manager: proposal.NewManager(live, reg, 1),
 		DRC: runner, FormatVersion: c.FormatVersion, RetryBackoff: time.Millisecond}
+	var trace []string
+	pr.OnEvent = func(kind, detail string) { trace = append(trace, kind+":"+detail) }
 	res := pr.Propose(ctx, c.Report, live.CurrentDocVersion(), c.Targets)
-	return CaseResult{Case: c.Name, Seed: c.Seed, Result: res, Verdict: string(res.Outcome)}, nil
+	return CaseResult{Case: c.Name, Seed: c.Seed, Result: res, Verdict: string(res.Outcome), Trace: trace}, nil
 }
 
 // Metrics aggregates case results into the merge-gate numbers. Presented counts proposals a human would see.

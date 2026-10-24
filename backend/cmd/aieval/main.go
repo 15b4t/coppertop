@@ -26,6 +26,7 @@ func main() {
 	corpus := flag.String("corpus", "testdata/boards", "corpus directory")
 	seeds := flag.Int("seeds", 3, "cases per board (seeds 1..N, each retried until real DRC shows a new error)")
 	out := flag.String("out", "", "report path (default tmp/ai_eval_<date>_<model>.json)")
+	iters := flag.Int("iters", 0, "override the per-proposal model round-trip ceiling (0 = default)")
 	flag.Parse()
 
 	model, err := provider.ModelFromEnv()
@@ -39,6 +40,9 @@ func main() {
 	b := batch.KiCadBuild{Name: "kicad-9.0-docker", DockerImage: "kicad/kicad:9.0", Supports: map[batch.Operation]bool{batch.OpDRC: true}, MaxOpenableFormatVersion: 20241229}
 	runner := drc.SandboxRunner{Sandbox: batch.NewSandbox([]batch.KiCadBuild{b}, os.TempDir(), 2, 5*time.Minute, 2_000_000)}
 	ceil := budget.DefaultCeilings()
+	if *iters > 0 {
+		ceil.MaxIterations = *iters
+	}
 	ctx := context.Background()
 
 	var cases []eval.Case
