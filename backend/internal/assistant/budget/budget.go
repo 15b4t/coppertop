@@ -25,9 +25,9 @@ type Ceilings struct {
 	WallClock     time.Duration
 }
 
-// DefaultCeilings are the v1 per-proposal limits (agent contract 3.8, iterations default 5).
+// DefaultCeilings are the v1 per-proposal limits (agent contract 3.8, iterations default 12).
 func DefaultCeilings() Ceilings {
-	return Ceilings{MaxTokens: 200_000, MaxToolCalls: 40, MaxIterations: 5, MaxDRCRuns: 3, WallClock: 5 * time.Minute}
+	return Ceilings{MaxTokens: 200_000, MaxToolCalls: 40, MaxIterations: 12, MaxDRCRuns: 3, WallClock: 5 * time.Minute}
 }
 
 func (c Ceilings) withDefaults() Ceilings {
