@@ -192,6 +192,17 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
   immediately useful even before any placement or routing capability exists. **Autorouting and
   auto-placement suggestions are not this phase's starting scope** — same substrate, explicitly later.
 
+## 4a. Track A status: agent contract and foundations (in progress, `feat/ai-assistant`)
+
+**Built so far (2026-10-24):**
+- `internal/assistant`: provider-agnostic `Model` interface (generate with tools, usage report, closed `ErrorClass` set) plus a scripted `FakeModel` for CI. Gemini is the first adapter (only API access available); no core logic may rely on one vendor's caching, thinking modes or strict schemas, and tool args are always re-validated server-side.
+- `internal/assistant/ops`: the closed agent vocabulary (`move/rotate/flip_component`, `create_trace/via/footprint/zone/graphic/text`, `delete_object`, `edit_object`). Deliberately absent: `SET_LOCKED`, `DUPLICATE_OBJECT`, `UNDO`/`REDO`. Schemas are reflected from the `session.*Params` structs; decoding is strict (unknown/missing/mistyped fields, trailing data refused) and params are re-marshalled before reaching the command log. Targets must be an existing UUID/derived-path identity (a `ref` never resolves); locked footprints, `gr_line` (possible outline) and `Edge.Cuts` creation are refused. `Registry.Validate` yields a `session.ReplayEntry`, so applying an op is the ordinary session command path.
+- `session.NodeInfo` lets the validator check a target without exposing the tree.
+
+**Contract rules** (tracked in `tmp/planning/phase_06_ai_integration_plan.md` §3): no privileged write path; real `kicad-cli` DRC is the authority; context is queried not dumped; connectivity comes from DRC/netlist not the client ratsnest; hard per-proposal ceilings; LLM calls never inside a session lock; API key server-side only.
+
+**Not yet built:** proposal mechanism (A2), context query layer (A3), budget/accounting (A4), Gemini adapter.
+
 ## 5. Non-Functional Requirements
 
 | Metric | Target |
