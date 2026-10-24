@@ -211,7 +211,9 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 - `internal/assistant/agent` (Track B): the analyst loop. Read-only tools only (test asserts none look like writes), ceilings from the `Meter`, one retry-with-backoff pair for retryable provider errors only, tool errors returned to the model as data. Answers cite `[id:...]`/`[v:...]`; each cited id is checked against the snapshot and DRC report, hallucinated ids are counted, and an answer with no valid citation is flagged `unsourced`.
 - `POST /api/projects/{id}/assistant/ask` (`cmd/server/assistant.go`): SSE (status/tool/answer events; SSE chosen over a WS message type so the board protocol is untouched). Auth + ownership like every endpoint, then kill switch / rate / spend admission (DB-backed daily account cap so a restart cannot reset it), real DRC on the project's serialized board (opt out with `skip_drc`), net-class rules from `.kicad_pro`, the run, settlement, and an `assistant_runs` row. Route exists only when `ASSISTANT_ENABLED=true` and fully configured (fail closed); see `backend/.env.example`. Not streamed token-by-token: `Model` has no streaming yet.
 
-**Not yet built:** frontend panel wiring, Track V spike, Track D/E/X/M.
+- Frontend (`VITE_ENABLE_AI_ASSISTANT`): `AiAssistantPanel` is now real on the PCB right sidebar (removed from the schematic sidebar; PCB-only in v1). It streams the SSE endpoint via `askAssistant` (fetch + `SseParser`, since the request needs the bearer token), shows progress, and renders each answer with clickable verified citations (`engine.focusFootprint` selects and centres a cited component), struck-through unverifiable ids, an "unsourced" warning, and a "stopped early" notice on ceilings. Traces/vias are cited but cannot yet be jumped to.
+
+**Not yet built:** Track V spike, Track D/E/X/M.
 
 ## 5. Non-Functional Requirements
 

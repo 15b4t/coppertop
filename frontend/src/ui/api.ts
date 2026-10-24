@@ -7,6 +7,7 @@
 // verification, login/logout session tokens, password reset --
 // docs/plan/phase_02.md) -- this module now speaks that
 // protocol instead.
+import { SseParser, type AssistantEvent } from "./assistantStream";
 import type { Violation, ViolationItem } from "../shared/violations";
 export type { Violation, ViolationItem } from "../shared/violations";
 
@@ -103,6 +104,11 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
 const FRIENDLY_MESSAGES: Record<string, string> = {
   BATCH_FAILED: "That operation failed while running. Try again.",
   INVALID_PARAMS: "That request wasn't valid. Try again.",
+  ASSISTANT_DISABLED: "The assistant is switched off right now.",
+  ASSISTANT_RATE_LIMITED: "The assistant is busy. Try again in a minute.",
+  ASSISTANT_SPEND_CAP: "You've reached today's assistant usage limit.",
+  ASSISTANT_MISCONFIGURED: "The assistant isn't set up correctly. Contact support.",
+  INVALID_QUESTION: "Ask a shorter question (up to 4000 characters).",
   UNSUPPORTED_IMPORT_FORMAT: "That file format isn't supported for import.",
   NET_CLASS_EXISTS: "A net class with that name already exists.",
   SCHEMATIC_ALREADY_EXISTS: "This project already has a schematic.",
@@ -961,6 +967,35 @@ export async function runDRC(projectId: string): Promise<DrcResponse> {
   const resp = await authedFetch(`/api/projects/${projectId}/drc`, { method: "POST" });
   await throwIfNotOk(resp, "run DRC");
   return (await resp.json()) as DrcResponse;
+}
+
+// --- AI assistant (backend/cmd/server/assistant.go, Phase 6 Track B) ------
+
+/** Asks the analysis-only assistant a question; progress and the final answer arrive as SSE events through
+ * onEvent. The stream is read with fetch (not EventSource) because the request needs the bearer token. The LLM
+ * key never leaves the server; this only talks to our own endpoint. */
+export async function askAssistant(
+  projectId: string,
+  question: string,
+  onEvent: (e: AssistantEvent) => void,
+  opts: { skipDrc?: boolean; signal?: AbortSignal } = {},
+): Promise<void> {
+  const resp = await authedFetch(`/api/projects/${projectId}/assistant/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, skip_drc: opts.skipDrc ?? false }),
+    signal: opts.signal,
+  });
+  await throwIfNotOk(resp, "ask the assistant");
+  if (!resp.body) throw new Error("the assistant returned no stream");
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = new SseParser();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    for (const ev of parser.push(decoder.decode(value, { stream: true }))) onEvent(ev);
+  }
 }
 
 // --- Netlist / ERC (backend/cmd/server/netlist.go, Phase 3 slice 4) ----

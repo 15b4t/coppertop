@@ -1,70 +1,180 @@
-import { notImplemented } from "../toast";
+import { useRef, useState } from "react";
+import type { PCBViewerEngine } from "../../engine/engine";
+import { askAssistant } from "../api";
+import { segmentAnswer, type AssistantAnswer } from "../assistantStream";
 
 const SUGGESTIONS = [
-  "Explain the selected object's connectivity",
-  "Suggest a placement to clear the nearest DRC violation",
-  "Summarize open DRC/ERC violations",
-  "Why is this net still incomplete?",
+  "Why does DRC fail on this board?",
+  "Review this board before fab",
+  "Summarize the open DRC violations by category",
+  "Which nets are still unrouted?",
 ];
 
+interface Turn {
+  question: string;
+  progress: string[];
+  answer?: AssistantAnswer;
+  error?: string;
+}
+
+export interface AiAssistantPanelProps {
+  /** Null on the schematic sidebar (no PCB engine): citations then render but cannot jump. */
+  engine?: PCBViewerEngine | null;
+  projectId?: string;
+}
+
 /**
- * A preview of where the engineering assistant will live (planned, not
- * built — no AI backend exists in this project yet). Mirrors the ORTHO
- * mockup's "idle" state exactly: real assistant behavior (reading live
- * selection/DRC state, proposing an explicit undoable operation, never
- * editing the board directly) is a real future design constraint worth
- * previewing, but nothing here is wired to an actual model. Every control
- * shows "not implemented" rather than faking a response. Shared between
- * the PCB and schematic right sidebars -- deliberately engine-agnostic
- * (no selection-context wiring) to avoid duck-typing across the two
- * different engine classes for a panel that does nothing real yet.
+ * The analysis-only assistant (Phase 6 Track B). It reads the board through server-side queries and real DRC
+ * and answers in text; it cannot change the board (no write path exists for it). Every answer shows its
+ * evidence: cited objects are clickable, citations the server could not find are shown struck-through, and an
+ * answer with no valid citation carries an "unsourced" warning. Behind VITE_ENABLE_AI_ASSISTANT.
  */
-export function AiAssistantPanel() {
+export function AiAssistantPanel({ engine = null, projectId }: AiAssistantPanelProps) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+
+  const update = (i: number, f: (t: Turn) => Turn) => setTurns((ts) => ts.map((t, j) => (j === i ? f(t) : t)));
+
+  async function ask(question: string) {
+    const q = question.trim();
+    if (!q || busy || !projectId) return;
+    const idx = turns.length;
+    setTurns((ts) => [...ts, { question: q, progress: [] }]);
+    setInput("");
+    setBusy(true);
+    abort.current = new AbortController();
+    try {
+      await askAssistant(
+        projectId,
+        q,
+        (e) => {
+          if (e.type === "status") update(idx, (t) => ({ ...t, progress: [...t.progress, e.stage] }));
+          else if (e.type === "tool") update(idx, (t) => ({ ...t, progress: [...t.progress, `checked ${e.name}`] }));
+          else update(idx, (t) => ({ ...t, answer: e.answer }));
+        },
+        { signal: abort.current.signal },
+      );
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        update(idx, (t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }));
+      }
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  }
+
+  const jump = (id: string) => engine?.focusFootprint(id);
+
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-app-line bg-ai-soft px-2.5 py-2">
-        <div className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-ai uppercase">Context</div>
+        <div className="font-heading text-[10.5px] font-semibold tracking-[.12em] text-ai uppercase">Analysis</div>
         <div className="mt-0.5 font-mono text-[11px] leading-snug">
-          Not implemented — no assistant backend exists yet.
+          Read-only. Answers cite evidence; DRC results come from real kicad-cli.
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5">
-        <p className="text-[12.5px] leading-relaxed text-app-dim">
-          The assistant will read the current selection, layer and DRC state and propose explicit EDA operations —
-          it will never edit the board directly. Applying a proposal will be one undoable transaction, the same as
-          any other change here.
-        </p>
-        <div className="mt-3 flex flex-col gap-1.5">
-          {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => notImplemented("Engineering assistant")}
-              className="cursor-pointer border border-app-line px-2 py-1.5 text-left text-[12px] text-app-text hover:bg-app-hover"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
+        {turns.length === 0 && (
+          <div className="flex flex-col gap-1.5">
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={busy || !projectId}
+                onClick={() => void ask(s)}
+                className="cursor-pointer border border-app-line px-2 py-1.5 text-left text-[12px] text-app-text hover:bg-app-hover disabled:opacity-50"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} className="mb-3">
+            <div className="mb-1 text-[12px] font-semibold text-app-text">{t.question}</div>
+            {!t.answer && !t.error && (
+              <div className="font-mono text-[11px] text-app-dim">{t.progress.at(-1) ?? "starting…"}</div>
+            )}
+            {t.error && <div className="text-[12px] text-err">{t.error}</div>}
+            {t.answer && (
+              <div>
+                {t.answer.outcome !== "answered" && (
+                  <div className="mb-1 text-[11.5px] text-warn">
+                    Stopped early ({t.answer.stop_reason ?? t.answer.outcome}); this answer may be incomplete.
+                  </div>
+                )}
+                {t.answer.unsourced && t.answer.outcome === "answered" && (
+                  <div className="mb-1 text-[11.5px] text-warn">Unsourced: this answer cites no verified object.</div>
+                )}
+                {!t.answer.drc_ran && (
+                  <div className="mb-1 text-[11.5px] text-app-dim">DRC was not available for this answer.</div>
+                )}
+                <p className="text-[12.5px] leading-relaxed whitespace-pre-wrap text-app-text">
+                  {segmentAnswer(t.answer.text, t.answer.citations).map((seg, k) =>
+                    seg.kind === "text" ? (
+                      <span key={k}>{seg.text}</span>
+                    ) : seg.valid ? (
+                      <button
+                        key={k}
+                        type="button"
+                        title={seg.cite === "id" ? `Jump to ${seg.id}` : `DRC violation ${seg.id}`}
+                        onClick={() => seg.cite === "id" && jump(seg.id)}
+                        className="mx-0.5 cursor-pointer border border-ai px-1 font-mono text-[10.5px] text-ai"
+                      >
+                        {seg.cite === "id" ? seg.id.slice(0, 8) : seg.id}
+                      </button>
+                    ) : (
+                      <span key={k} title="Not found on this board" className="mx-0.5 font-mono text-[10.5px] text-err line-through">
+                        {seg.id.slice(0, 8)}
+                      </span>
+                    ),
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+        ))}
       </div>
 
-      <div className="sticky bottom-0 border-t border-app-line bg-app-panel px-2.5 py-2">
+      <form
+        className="sticky bottom-0 border-t border-app-line bg-app-panel px-2.5 py-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(input);
+        }}
+      >
         <div className="flex gap-1.5">
           <input
-            placeholder="Ask about the selection…"
-            disabled
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask about this board…"
+            maxLength={4000}
+            disabled={busy || !projectId}
             className="h-[27px] flex-1 border border-app-line bg-app-sunk px-2 text-[12px] text-app-text disabled:opacity-50"
           />
-          <button
-            type="button"
-            onClick={() => notImplemented("Engineering assistant")}
-            className="flex h-[27px] w-[27px] shrink-0 cursor-pointer items-center justify-center border border-ai bg-ai text-app-panel"
-          >
-            →
-          </button>
+          {busy ? (
+            <button
+              type="button"
+              onClick={() => abort.current?.abort()}
+              className="h-[27px] shrink-0 cursor-pointer border border-app-line px-2 text-[12px] text-app-text"
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim() || !projectId}
+              className="flex h-[27px] w-[27px] shrink-0 cursor-pointer items-center justify-center border border-ai bg-ai text-app-panel disabled:opacity-50"
+            >
+              →
+            </button>
+          )}
         </div>
-      </div>
+      </form>
     </div>
   );
 }

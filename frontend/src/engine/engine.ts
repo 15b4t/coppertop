@@ -1823,6 +1823,20 @@ export class PCBViewerEngine {
     this.updateGrid();
   }
 
+  /** Assistant citation click: selects a footprint by id and pans to it. Returns false (and does nothing) for
+   * an id that is not a footprint on this board -- traces/vias have no position lookup here. */
+  focusFootprint(uuid: string): boolean {
+    const fp = this.meta?.footprints.find((f) => f.uuid === uuid);
+    if (!fp) return false;
+    this.selectedUuids = new Map([[uuid, "footprint" as SelectedKind]]);
+    this.selectedUuid = uuid;
+    this.selectedKind = "footprint";
+    this.events.emit("selectionChanged", [uuid]);
+    this.rebakeSelectionHighlight();
+    this.centerOn(fp.pos[0], fp.pos[1]);
+    return true;
+  }
+
   /** Resolves which kind of object a hit-test uuid refers to. Footprints
    * are the fallback: everything the hit grid can return is a session-
    * tracked segment/via/graphic/text or a footprint (buildHitGrid's own

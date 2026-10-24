@@ -24,7 +24,7 @@ export function RightSidebar({ engine, projectId }: RightSidebarProps) {
       tabs={[
         { id: "properties", label: "Properties", content: <InspectorPanel engine={engine} /> },
         { id: "drc", label: "DRC", content: <DrcPanel engine={engine} projectId={projectId} /> },
-        ...(FEATURES.aiAssistant ? [{ id: "assistant", label: "Assistant", content: <AiAssistantPanel /> }] : []),
+        ...(FEATURES.aiAssistant ? [{ id: "assistant", label: "Assistant", content: <AiAssistantPanel engine={engine} projectId={projectId} /> }] : []),
       ]}
     />
   );
