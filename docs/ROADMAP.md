@@ -105,6 +105,10 @@ Not specific to one phase — cross-cutting, easy to lose track of inside a per-
   one of the two claims (alongside cross-platform import, already substantially shipped in Phase 2)
   the product is actually being sold on — see Positioning above — which is why it had been sequenced
   ahead of routing polish in the first place.
+- **2026-10-24 refinement of the reorder above:** Phase 6 now proceeds in parallel on the long-lived branch
+  `feat/ai-assistant` (not merged to `main` until its merge gate passes). Phase 7's live-DRC work is completed when the
+  agent actually needs it as its inner verification loop, then Phase 6 resumes. Until then Phase 6 relies on real
+  `kicad-cli` DRC alone.
 - **Phase 7 (Live DRC & Tier-2 Routing) before Phase 8 (Sourcing)**: unchanged by the reorder above.
   Routing is real, both a differentiator and this arc's load-bearing latency risk (its own plan doc's
   RK-3); sourcing is comparatively low-risk API integration blocked on a legal decision, not a
