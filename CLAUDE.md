@@ -18,100 +18,19 @@ old, superseded per-phase mechanism doc set — frozen, historical, never cite a
 per phase, 1 through 8. These are the contract; if this file disagrees with them, they win and this
 file needs fixing.
 
-**Current implementation phase (rewritten 2026-09-09 as part of a full docs restructure — the old
-phase sequence had drifted badly from reality, see `docs/ROADMAP.md`'s restructure note; verify
-against that file's phase table directly if this paragraph is ever in doubt again rather than trusting
-it blindly): Phases 1-5 done** (Ingestion & Placement MVP; Platform Foundations & PCB Core Editor,
-including cross-platform/EasyEDA import; Schematic Editor, own usability exit gate never formally run;
-UI/UX Redesign "coppertop"; Manufacturing Output) **— Phases 6-8 planned, not started** (AI-Assisted
-Design; Live DRC & Tier-2 Routing; Sourcing & Distributor Integration). Phase 6 is one of the
-product's two main pitches (alongside cross-platform import, already substantially shipped in Phase
-2); it was originally sequenced ahead of Phases 7-8 for that reason, but **as of 2026-09-16, Product
-has reordered this: Phase 7 (Live DRC & Tier-2 Routing) is now built before Phase 6.** This is a
-sequencing decision, not a discovery of a technical dependency — verify against `docs/ROADMAP.md`'s
-phase table and Sequencing rationale section for the current order rather than trusting this
-paragraph blindly.
+**Current implementation phase** (condensed 2026-10-24; the per-phase narrative that used to live here
+drifted from reality more than once, so it now lives only in `docs/ROADMAP.md`'s phase table and each
+`docs/plan/phase_0N.md` status line — read those, do not trust any summary here): **Phases 1-5 done**
+(Ingestion & Placement MVP; Platform Foundations & PCB Core Editor incl. EasyEDA import; Schematic
+Editor; UI/UX Redesign "coppertop"; Manufacturing Output). **Phases 6-8 planned, not started** (AI-Assisted
+Design; Live DRC & Tier-2 Routing; Sourcing). As of 2026-09-16 Product reordered so **Phase 7 is built before
+Phase 6** — a sequencing decision, not a technical dependency; verify against `docs/ROADMAP.md`.
 
-**Phase 2**, backend: real accounts/sessions/password reset (`internal/auth`, dev-stub email via
-`internal/mail`), per-account storage quotas and two-tier rate limiting
-(`internal/store.QuotaStore`, `internal/ratelimit`, S2-7), content-addressed storage with
-event-sourced revision reconstruction (`internal/store.BlobStore`, architecture Δ2), project CRUD
-(list/rename/archive/delete/duplicate), a lossless `.kicad_pro` JSON reader/writer
-(`internal/kicadpro`, resolving OQ-11) driving **net-class/design-rules editing**
-(`GET/POST/PATCH/DELETE /api/projects/{id}/net-classes[/{name}]`, `/net-class-patterns[/{index}]`,
-`/design-rule-presets` — the rules *model* only; live enforcement is Phase 7), a `kicad-cli`
-batch-tooling sandbox with a version-capability model (`internal/batch`, architecture Δ3 — real KiCad
-7.0.11 export operations plus a Docker-backed KiCad 9.0 build for real DRC/ERC), the object lifecycle
-protocol (architecture Δ1 — `CREATE_TRACE`/`CREATE_VIA`/`CREATE_FOOTPRINT`/`CREATE_ZONE`/
-`CREATE_GRAPHIC`/`CREATE_TEXT`/`DELETE_OBJECT`/`EDIT_OBJECT` with server-assigned identity and undo
-across creation, `internal/session`), an in-house zone-fill algorithm (`internal/zonefill`,
-resolving OQ-3), and a hosted footprint library (`internal/footprintlib`, R-LIB-1/2/4). Both
-end-of-phase spikes have reported (`docs/spikes/phase02_kicad_sch_spike.md`,
-`docs/spikes/phase02_tier2_latency_spike.md` — the latter resolved Phase 7's Δ1 obstacle-index
-question in Candidate A's favor). Frontend has a browser tool for every object type the protocol
-supports (trace/via, zone drawing, footprint search-and-place F.Cu-only, board-outline/silkscreen-text,
-net-class/design-rules editor panel) and a real DRC panel wired to on-canvas jump-to-location. A real
-bug (footprint sub-element UUIDs non-deterministic on replay, breaking revision-download
-reconstruction) was found and fixed 2026-09-01. **Disclosed gaps, not blocking**: CSRF, the
-multi-file `project_revisions` manifest, R-LIB-3 (per-project local footprint library), layer stack
-configuration, curved board-level graphics (`gr_arc`/`gr_rect`/`gr_circle`), zone canvas
-hit-test/selection, and `CREATE_ZONE`'s fill not yet treating footprint pads as obstacles (mitigated
-by the DRC panel). The Track 1 overlay-formatting spike (`docs/spikes/track1_overlay_formatting_spike.md`)
-originally found `NewVia`/`NewSegment`/`NewGraphic`/`NewText`/`NewZone` (`internal/kicad/create.go`)
-always emitting the pre-8.0 single-line node shape, reading as machine-authored on any real KiCad
-8.0+-format board — **this has since been fixed** (commits `538ea07`, `0ee0e99`; verify
-`create.go`'s current branching before citing this either way again, per this project's own
-verify-don't-guess rule). **Also added to this phase, later than its original scope: cross-platform
-(EasyEDA) PCB import** (`internal/convert`, `POST /api/projects/import`, real Docker/`pcbnew`-based,
-verified against a real sourced fixture) — this directly contradicts `docs/ROADMAP.md`'s own
-"multi-EDA import deferred beyond this arc" line, flagged there as an open Product question, not
-resolved by folding it into this phase. See `docs/plan/phase_02.md` and `docs/architecture/
-storage-and-revisions.md`/`manufacturing-and-batch-tooling.md`/`session-and-protocol.md` for the
-fully cited version of all of the above.
-
-**Phase 3** (built 2026-08-30 through 2026-09-01 — a real schematic editor exists and is wired end
-to end; do not repeat the earlier mistake of assuming it's unstarted): a second, independent WS
-session type (`internal/schsession`) with `CREATE_SYMBOL`/`CREATE_WIRE`/`CREATE_JUNCTION`/
-`CREATE_LABEL`/`CREATE_NO_CONNECT` + `MOVE`/`ROTATE`/`MIRROR`/`EDIT_OBJECT`/`UNDO`/`REDO`, a hosted
-schematic symbol library (`internal/symbollib`, embedded-`lib_symbols`-cache resolution only, no live
-`sym-lib-table` lookup), real netlist generation and ERC delegated to `kicad-cli`
-(`internal/netlist`), update-PCB-from-schematic (`cmd/server/syncpcb.go`, **forward-instantiation
-only** — adds new footprints, does **not** update net assignments on already-placed pads or flag
-removed parts), a full authoring frontend (symbol/wire/junction/label/no-connect placement,
-undo/redo), and real KiCad 9/10 schematic format support. **Disclosed gaps, real and not yet
-closed**: no `CREATE_BUS` (bus wires unsupported), R-SCH-8/multi-sheet hierarchy not built (and never
-formally decided as a recorded product call — implementation just assumed single-sheet), R-LIB-8
-(per-project local symbol library) not built, and S3-3's byte-exact round-trip is tested piecemeal
-but not wired into a blocking T-1-style gate for `.kicad_sch`. **S3-5 (the 5-user timed usability
-check) has never been run** — see `docs/plan/phase_03.md`'s status line and exit gate before treating
-this phase as closed.
-
-**Phase 4** (UI/UX Redesign, "coppertop," shipped 2026-09-01 — this phase had no plan document at all
-until the 2026-09-09 restructure gave it one retroactively, `docs/plan/phase_04.md`): design tokens,
-a theme toggle, restyled auth/dashboard/PCB-editor/schematic-editor screens, a global command palette
-(`frontend/src/ui/CommandPalette.tsx`, real `implemented: boolean` per command with an honest
-"not implemented" toast for stubs — every currently-registered command is genuinely wired, not a
-mockup), connectivity-aware ratsnest, adaptive grid spacing. **Two real bugs found during this work,
-still open, explicitly out of that phase's own scope**: a `this.app.screen` TypeError race in the
-schematic engine, and a 10+ second pan-gesture stall on the `large` corpus board. **Checked directly,
-not assumed**: object-level multi-select, lock, copy/paste/duplicate, and an alignment tool do **not**
-exist anywhere in the frontend, despite reading as basic editor table-stakes.
-
-**Phase 5** (Manufacturing Output, shipped 2026-09-01 through 09-02, ahead of Phase 3 formally
-closing and well ahead of Phase 7 — manufacturing export needs a finished board, not live routing,
-`docs/plan/phase_05.md`): Gerbers, drill, pick-and-place, BOM, fabrication-drawing PDF, a real
-**6**-gate pre-flight readiness check (`manufacturing_readiness.go`'s actual struct: DRC clean, ERC
-clean, footprints assigned, zones filled, zones **not degraded**, schematic-PCB in sync — not 5 gates
-as some earlier drafts of this file said), and a "Generate package" combined download, each verified
-against real kicad-cli output and real-browser-tested end to end. **S5-1, this phase's own exit
-gate — a real board fabricated by a real vendor and confirmed working — has never been run.** Sourcing
-(distributor pricing/stock/BOM part numbers) was split out to Phase 8, blocked on an open legal/ToS
-question, not engineering.
-
-Do not treat a later phase's plan document as already built, or as not yet started, without checking
-its own status line — that mistake (in both directions) is exactly what made this paragraph wrong
-before this update. The project's central risk remains silently corrupting a user's board file.
-Correctness beats features, always, in every phase.
+Do not treat a later phase's plan as built, or as unstarted, without checking its own status line.
+Known open exit gates and bugs (verify in the plan docs before citing): Phase 3's S3-5 usability check and
+Phase 5's S5-1 real-fabrication check have never been run; the schematic engine `this.app.screen` race and the
+10+ second pan stall on the `large` board are real, unfixed, and out of scope unless a task targets them.
+The project's central risk remains silently corrupting a user's board file. Correctness beats features, always.
 
 **The real competitor is Flux.ai, not KiCad or EasyEDA** (see `docs/ROADMAP.md`'s Positioning
 section). KiCad feature parity is explicitly not the goal in any phase; do not add scope on that
@@ -146,47 +65,6 @@ Violating any of these should fail review regardless of how well the code works.
    Phases 6-8, `docs/ROADMAP.md`) — "scope is four commands" describes what was *originally* built,
    not a permanent ceiling. See "Scope guard" below for what that means for any given task.
 
-## Layout
-
-```
-/backend
-  cmd/server/            entrypoint
-  internal/kicad/        lexer, parser, serializer, versions.go  <- highest-risk package
-  internal/session/      Session, AST index, doc_version, undo stacks, write lease
-  internal/ws/           hub, read-pump, write-pump, envelope codec
-  internal/view/         AST -> flat view model / binary buffer encoding
-  internal/store/        Postgres (projects, revisions, session_commands), object storage
-  testdata/boards/       benchmark corpus, pinned by SHA-256
-/frontend
-  src/engine/            PURE TypeScript + PixiJS. No React imports, ever.
-    bake.ts              layer batching
-    lift.ts              drag lift / re-bake
-    hittest.ts           spatial grid
-    zones.ts             chunked earcut
-    protocol.ts          envelope, ACK/NACK/RESYNC handling
-  src/ui/                React + Tailwind shell. No PixiJS imports.
-  src/shared/            protocol types shared by both
-/docs
-  ROADMAP.md                    8-phase index; start here (rewritten 2026-09-09, see its own
-                                 restructure note)
-  architecture.md                single current-state whole-system overview; not phase-organized.
-                                 Includes the proposed AI/overlay design (Phase 6), clearly marked
-                                 as proposed, not built
-  architecture/<topic>.md        topical depth docs: kicad-format-and-parsing, session-and-protocol,
-                                 storage-and-revisions, schematic-editor, manufacturing-and-batch-
-                                 tooling, frontend-rendering-and-ui
-  architecture/archive/phase_0N.md   old per-phase mechanism docs, superseded 2026-09-09. Frozen;
-                                 never cite as current
-  plan/phase_0N.md              goals/requirements/open-questions, one per phase, 1 through 8,
-                                 self-contained. Done phases (1-5) are as-built records, not
-                                 original-intent snapshots
-/tmp/                        scratch/temporary files (gitignored). Use this for anything
-                              transient during work on this project -- notes, one-off scripts,
-                              downloaded artifacts -- rather than the OS temp dir or the repo root.
-```
-
-`src/engine/` importing React, or `src/ui/` importing PixiJS, is a lint error. Keep it that way.
-
 ## Commands
 
 ```bash
@@ -218,50 +96,6 @@ make verify
   branch, rebase it onto latest `main`, then fast-forward `main` to the rebased branch tip (`git
   merge --ff-only`) — not squash-and-merge, not a PR. Delete the branch after merging. `main` must
   always pass `make verify` at every commit, same as before.
-
-## Backend conventions
-
-- **Parser:** hand-written recursive descent. Enforce max depth 128, max size 64MB, token cap,
-  10s parse timeout with `context` cancellation. Adversarial input must not panic or OOM (T-9).
-- **First token must be `kicad_pcb`.** Extension and content-type checks are advisory only.
-- **`(version …)` / `(generator …)` are preserved verbatim.** Never rewrite them to claim the file
-  was produced by KiCad. Unknown version → load read-only with a warning, never write.
-- **Node lookup is O(1)** via the UUID→node index built during the ingest walk. Do not add tree
-  walks on the mutation path.
-- **Mutation order is fixed:** validate → capture inverse → patch → `doc_version++` → append to
-  `session_commands` → *then* ACK. Never ACK before the log write; that's how work gets lost.
-- **One write-pump goroutine per connection.** `gorilla/websocket` panics on concurrent writes.
-  All senders push to the buffered outbound channel; overflow closes with 1013.
-- **Authorize before upgrade,** not after. Set `CheckOrigin` explicitly — the default is permissive.
-- Patched numbers use KiCad's formatting (mm, trailing zeros trimmed, ≤6 decimals) so a patched
-  line is indistinguishable from a KiCad-authored one.
-- **Comment why and how, not what** — good naming should already say what the code does. The
-  exception is types/DTOs/schemas (`Node`, `Document`, wire-protocol structs, ...), which do need a
-  clear statement of what they are, alongside why they're shaped that way. Don't narrate a value's
-  edit history (specific corpus board names, one-time measured numbers, "raised from X to Y") in the
-  comment itself — keep the durable invariant and its rationale there, and let the commit message or
-  an architecture doc carry the measurement/provenance trail.
-
-## Frontend conventions
-
-- **Steady state is baked:** one `Graphics` per layer holding all traces/vias/pads/silk in world
-  coordinates. Zones are `Mesh` per layer. **No per-footprint display object exists at rest.**
-- **Drag is a lift:** remove the footprint's geometry from the layer buffers, re-emit into
-  `HotContainer` in local coords, transform only, re-bake on ACK. Never recompute geometry during
-  a drag.
-- **One mutation per gesture,** emitted on `pointerup`. Never per `pointermove`.
-- **Geometry buffers are float32 — display precision only.** Never feed a float32 render value back
-  into a mutation. Mutation coordinates come from authoritative state, snapped in float64.
-- **`eventMode = 'none'` on children.** Hit testing goes through the spatial grid in `hittest.ts`.
-- **Back-side footprints are not mirrored again at render time.** KiCad stores a flipped footprint's
-  pad/graphic coordinates already flipped (`flip.go`), so `pos + R(angle) * local` is the world
-  position; file angles are CCW on screen (Y down) and pad/text angles are absolute board
-  orientations. Only text carries a mirror flag (`(justify mirror)`). Verified against `kicad-cli`
-  drill/SVG output on real corpus boards (`transform.ts`) -- an earlier `scale.x = -1` rule here was
-  wrong. Getting this wrong draws half of any two-sided board incorrectly (T-10).
-- **Through-hole pads** (`drill_d > 0`, THT layer bit) render on both copper layers (T-11).
-- `earcut` runs client-side at hydrate, chunked at ≤4ms so first paint isn't blocked.
-- Y axis is **down**, matching the file format. No axis flip anywhere.
 
 ## Protocol changes
 
