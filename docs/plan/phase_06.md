@@ -201,7 +201,9 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 
 **Contract rules** (tracked in `tmp/planning/phase_06_ai_integration_plan.md` §3): no privileged write path; real `kicad-cli` DRC is the authority; context is queried not dumped; connectivity comes from DRC/netlist not the client ratsnest; hard per-proposal ceilings; LLM calls never inside a session lock; API key server-side only.
 
-**Not yet built:** proposal mechanism (A2), context query layer (A3), budget/accounting (A4), Gemini adapter.
+- `internal/assistant/proposal` (A2): a proposal is a `session.Fork()` (independent copy, same ids, same `doc_version`) plus the ops added to it, bound to its `BaseDocVersion`. Ops replay on the fork through ordinary session commands, so `Serialize()` yields the exact bytes real DRC will see, and merging replays the same entries on a `Target` (router path in production), which makes the live board byte-equal to the checked fork. Merge is all-or-nothing (rollback by undo), refuses with `StaleError` if the live board moved, and `Rebase()` replays against the current board returning per-op conflicts. A cap limits open proposals per project. **Deviation from the plan:** the fork is an O(document) arena copy, not the O(1) overlay-over-Base fork; revisit if fork cost on `large` matters. Undo of a rolled-back merge advances `doc_version` (monotonic) even though bytes are restored.
+
+**Not yet built:** context query layer (A3), budget/accounting (A4), Gemini adapter.
 
 ## 5. Non-Functional Requirements
 
