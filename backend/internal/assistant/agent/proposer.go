@@ -90,6 +90,7 @@ const ProposerSystemPrompt = `You fix design-rule (DRC) violations on a PCB by p
 
 How to work:
 - Query with the read tools. The violation list and positions describe the board BEFORE your edits.
+- For a clearance violation, violation_detail gives gap.shortfall_mm (how much more clearance is needed). If it also gives a unit vector, moving the first item along it by a little more than the shortfall widens the gap; otherwise work out the direction from the nearby objects. Do not repeat a move that already failed.
 - Make edits with the edit tools (move_component, create_trace, delete_object, ...). Address objects only by the ids the tools return, never by reference designator.
 - Call check_drc to run the real design-rule check on your current edits. It reports which target violations are cleared and whether you introduced new errors. Only real DRC decides if a fix worked; do not claim success without it.
 - You have a small, hard budget of DRC checks. Make a considered edit, then check.

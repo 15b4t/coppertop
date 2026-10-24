@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant"
@@ -377,7 +380,41 @@ func (c *Context) DRCViolations(category, severity string, offset, limit int) ([
 // ViolationDetail is one violation plus the objects near it.
 type ViolationDetail struct {
 	ViolationRow
+	Gap    *Gap   `json:"gap,omitempty"`
 	Nearby Region `json:"nearby"`
+}
+
+// Gap is the clearance shortfall parsed from kicad-cli's own description, so the model does not have to
+// infer how far to move. Direction is set only when both items are pads (their positions are pad centres);
+// a zone's or track's reported position is not its nearest point, so no direction is offered for those.
+type Gap struct {
+	RequiredMM  float64     `json:"required_mm"`
+	ActualMM    float64     `json:"actual_mm"`
+	ShortfallMM float64     `json:"shortfall_mm"`
+	AwayFrom    *[2]float64 `json:"unit_vector_from_second_item_to_first,omitempty"`
+}
+
+var gapRe = regexp.MustCompile(`clearance ([0-9.]+) mm; actual ([0-9.]+) mm`)
+
+// gapOf returns the shortfall for a clearance violation, or nil when the description has no figures.
+func gapOf(v drc.Violation) *Gap {
+	m := gapRe.FindStringSubmatch(v.Description)
+	if m == nil {
+		return nil
+	}
+	req, err1 := strconv.ParseFloat(m[1], 64)
+	act, err2 := strconv.ParseFloat(m[2], 64)
+	if err1 != nil || err2 != nil || act >= req {
+		return nil
+	}
+	g := &Gap{RequiredMM: req, ActualMM: act, ShortfallMM: math.Round((req-act)*1e4) / 1e4}
+	if len(v.Items) == 2 && strings.HasPrefix(v.Items[0].Description, "Pad ") && strings.HasPrefix(v.Items[1].Description, "Pad ") {
+		dx, dy := v.Items[0].X-v.Items[1].X, v.Items[0].Y-v.Items[1].Y
+		if n := math.Hypot(dx, dy); n > 0 {
+			g.AwayFrom = &[2]float64{math.Round(dx/n*1e3) / 1e3, math.Round(dy/n*1e3) / 1e3}
+		}
+	}
+	return g
 }
 
 // NeighborhoodMM is the half-width of the box around each violation item used for "nearby".
@@ -392,7 +429,7 @@ func (c *Context) ViolationDetail(id string) (ViolationDetail, error) {
 		if v.ID != id {
 			continue
 		}
-		out := ViolationDetail{ViolationRow: ViolationRow{Violation: v, Hint: drc.FixHint(v.Category)}}
+		out := ViolationDetail{ViolationRow: ViolationRow{Violation: v, Hint: drc.FixHint(v.Category)}, Gap: gapOf(v)}
 		seen := map[string]bool{}
 		for _, it := range v.Items {
 			box := [4]float64{it.X - NeighborhoodMM, it.Y - NeighborhoodMM, it.X + NeighborhoodMM, it.Y + NeighborhoodMM}
