@@ -22,11 +22,12 @@ file needs fixing.
 drifted from reality more than once, so it now lives only in `docs/ROADMAP.md`'s phase table and each
 `docs/plan/phase_0N.md` status line — read those, do not trust any summary here): **Phases 1-5 done**
 (Ingestion & Placement MVP; Platform Foundations & PCB Core Editor incl. EasyEDA import; Schematic
-Editor; UI/UX Redesign "coppertop"; Manufacturing Output). **Phase 6 (AI-Assisted Design) is in progress on a
-separate long-lived branch, `feat/ai-assistant`, and is not on `main`** (its branch rules live in that branch's
-`CLAUDE.md`). **Phase 7 (Live DRC & Tier-2 Routing) is in progress, not exit-gated**; **Phase 8 (Sourcing) is
-planned, not started**. As of 2026-09-16 Product reordered so Phase 7 is built before Phase 6 — a sequencing
-decision, not a technical dependency; verify against `docs/ROADMAP.md` and each plan's status line.
+Editor; UI/UX Redesign "coppertop"; Manufacturing Output). **Phase 6 (AI-Assisted Design) is in
+progress on the long-lived branch `feat/ai-assistant`, not on `main`** (R-AI-1..3 partly/fully done; R-AI-4/5 not
+started; see "Phase 6 branch rules" below). **Phase 7 (Live DRC & Tier-2 Routing) is in progress, not exit-gated**
+(snap-to-pad and live clearance shipped); **Phase 8 (Sourcing) is planned, not started**. As of 2026-09-16 Product
+reordered so Phase 7 is built before Phase 6 — a sequencing decision, not a technical dependency; Phase 6 now
+proceeds on its own branch in parallel. Verify against `docs/ROADMAP.md` and each plan's status line.
 
 Do not treat a later phase's plan as built, or as unstarted, without checking its own status line.
 Known open exit gates and bugs (verify in the plan docs before citing): Phase 3's S3-5 usability check and
@@ -99,6 +100,42 @@ make verify
   merge --ff-only`) — not squash-and-merge, not a PR. Delete the branch after merging. `main` must
   always pass `make verify` at every commit, same as before.
 
+## Phase 6 branch rules (AI integration)
+
+Phase 6 work lives on **`feat/ai-assistant`**, a deliberately **long-lived** branch. It is **not** merged to
+`main` until the merge gate in `tmp/planning/phase_06_ai_integration_plan.md` §11 is met; "short-lived branch,
+no PR" above does not apply to it. Rules:
+
+- Everything for the AI goes to this branch (sub-branches `ai/<topic>` rebase-merge into it). Fixes that are not
+  AI-specific (docs truth, env, bug fixes) go to `main` via a normal short branch first, then `feat/ai-assistant`
+  is rebased onto `main`. Rebase onto `main` at least weekly; no merge commits.
+- `make verify` must pass at every commit on `feat/ai-assistant`, same as `main`. Same one-line commit and
+  no-attribution rules.
+- AI surfaces are off by default: backend `ASSISTANT_ENABLED`, frontend `VITE_ENABLE_AI_ASSISTANT`. With both off,
+  behavior must be identical to `main` (S6-3).
+- Keep AI code in new packages (`backend/internal/assistant/...`) where possible to limit rebase conflicts.
+- Update `docs/plan/phase_06.md` / `docs/architecture.md` in the same commit as the feature, not later.
+
+AI rules that are non-negotiable (violating any fails review, same weight as the list above):
+
+1. **The agent has no privileged write path.** It produces proposals (an overlay over the frozen base); applying
+   one replays ordinary commands through validate → capture-inverse → patch → `doc_version++` → log → ACK, and is
+   undoable by the normal undo stack. Never write a looser AI-only mutation path.
+2. **Real `kicad-cli` DRC is the authority.** A proposal is only presented after it passes real DRC on its
+   serialized fork. A client/Go inner check may prune attempts but must never false-positive vs `kicad-cli`
+   and never uses hardcoded stand-ins for unmodeled rules. Never mock DRC in an eval or a demo.
+3. **Agents address objects by UUID (or the derived-path identity), never by `ref`.** Ambiguous/unaddressable
+   nodes are non-targetable.
+4. **Closed typed operation vocabulary with per-operation permissions;** no raw field writes, no board outline,
+   no locked items.
+5. **Context is queried, never dumped.** Connectivity/"unrouted" comes from DRC/netlist, not the client ratsnest
+   (it ignores zone fills).
+6. **LLM calls never run inside a session lock or on the WS hot path;** per-proposal cost/iteration ceilings are
+   enforced, not just monitored; the LLM key is server-side only.
+7. **No customer designs in training; board data goes to the LLM provider only under the decided data policy**
+   (RK-7). Do not ship real-user exposure before that decision exists.
+8. **Report AI quality only from the eval harness** (real model, real DRC, seeded, dated). No cherry-picked demos.
+
 ## Protocol changes
 
 Adding or changing a message type requires, in one commit: the Go encoder, the TS decoder, the
@@ -113,9 +150,9 @@ the fastest way to desync the canvas from the AST.
 Phases 1-5 (placement editing, object creation/`kicad-cli`/DRC, schematic editing, the UI redesign,
 manufacturing export) are **implemented** — check `docs/ROADMAP.md`'s phase table for current status
 rather than assuming otherwise. Phases 6-8 (AI-assisted design, live tier-2 routing, sourcing) are **not complete**
-(Phase 6 is built only on `feat/ai-assistant`; Phase 7 is partly built; Phase 8 is not started) — a plan
+(Phase 6 is being built on `feat/ai-assistant` only; Phase 7 is partly built; Phase 8 is not started) — a plan
 document existing is not the same as a green light to start building unimplemented scope against `main`.
-Phase 6 code does not go on `main` until that branch's merge gate passes. Sourcing (Phase 8) specifically is blocked on an
+Phase 6 code on `feat/ai-assistant` is authorized; Phase 6 code on `main` is not until the branch's merge gate passes. Sourcing (Phase 8) specifically is blocked on an
 open legal question (which distributor API, ToS/caching terms), not an engineering one. If a task
 implies scope from an unimplemented phase (or scope no phase document describes at all — see
 `docs/plan/phase_02.md`'s section on cross-platform import for a real example of scope that shipped
