@@ -1,0 +1,81 @@
+// Command aieval is `make ai-eval`: it runs the Track X eval against the REAL configured model and REAL
+// kicad-cli DRC (Docker, kicad/kicad:9.0) and writes a dated JSON report. It costs money and takes minutes, so
+// it is never part of `make verify`. Results are the only sanctioned source for AI quality claims.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/drc"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/eval"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/provider"
+	"github.com/15b4t/pcb_design_ai/backend/internal/batch"
+)
+
+func main() {
+	boards := flag.String("boards", "small,medium", "comma-separated corpus board names (without extension)")
+	corpus := flag.String("corpus", "testdata/boards", "corpus directory")
+	seeds := flag.Int("seeds", 3, "cases per board (seeds 1..N, each retried until real DRC shows a new error)")
+	out := flag.String("out", "", "report path (default tmp/ai_eval_<date>_<model>.json)")
+	flag.Parse()
+
+	model, err := provider.ModelFromEnv()
+	if err != nil {
+		log.Fatalf("aieval: %v", err)
+	}
+	prices, err := provider.PricesFromEnv()
+	if err != nil {
+		log.Fatalf("aieval: %v", err)
+	}
+	b := batch.KiCadBuild{Name: "kicad-9.0-docker", DockerImage: "kicad/kicad:9.0", Supports: map[batch.Operation]bool{batch.OpDRC: true}, MaxOpenableFormatVersion: 20241229}
+	runner := drc.SandboxRunner{Sandbox: batch.NewSandbox([]batch.KiCadBuild{b}, os.TempDir(), 2, 5*time.Minute, 2_000_000)}
+	ceil := budget.DefaultCeilings()
+	ctx := context.Background()
+
+	var cases []eval.Case
+	var results []eval.CaseResult
+	for _, name := range strings.Split(*boards, ",") {
+		raw, err := os.ReadFile(filepath.Join(*corpus, name+".kicad_pcb"))
+		if err != nil {
+			log.Fatalf("aieval: %v", err)
+		}
+		for s := int64(1); s <= int64(*seeds); s++ {
+			c, err := eval.Generate(ctx, runner, name, string(raw), 20241229, eval.NudgeFootprint, s*100, 12)
+			if err != nil {
+				log.Printf("aieval: skipping %s seed %d: %v", name, s, err)
+				continue
+			}
+			res, err := eval.RunCase(ctx, c, model, runner, ceil)
+			if err != nil {
+				log.Fatalf("aieval: %v", err)
+			}
+			cases = append(cases, c)
+			results = append(results, res)
+			log.Printf("%s seed %d: %s (cleared %d/%d)", name, c.Seed, res.Verdict, res.Result.Cleared, res.Result.Targeted)
+		}
+	}
+	rep := eval.NewReport(model.ID(), cases, results, ceil, prices)
+	path := *out
+	if path == "" {
+		path = filepath.Join("..", "tmp", fmt.Sprintf("ai_eval_%s_%s.json", rep.Date, strings.ReplaceAll(model.ID(), "/", "_")))
+	}
+	data, _ := json.MarshalIndent(rep, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		log.Fatal(err)
+	}
+	m := rep.Metrics
+	fmt.Printf("model=%s cases=%d solved=%.2f presented=%d presented_with_new_errors=%d hallucinated=%d cost_usd=%.4f (known=%v)\nreport: %s\n",
+		rep.Model, m.Cases, m.SolvedFraction, m.Presented, m.PresentedWithNewErrors, m.HallucinatedIDs, m.CostUSD, m.CostKnown, path)
+}

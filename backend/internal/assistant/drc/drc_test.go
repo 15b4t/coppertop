@@ -67,3 +67,30 @@ func TestParseRejectsGarbage(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestUnroutedFingerprintIsPerNetNotPerPairing(t *testing.T) {
+	mk := func(typ string, items ...Item) Violation { return Violation{Type: typ, Unrouted: true, Items: items} }
+	a := mk("unconnected_items", Item{UUID: "p1", Description: "Pad 2 [/GRN+] of Q2 on F.Cu"}, Item{UUID: "t1", Description: "Track [/GRN+] on F.Cu, length 1.5 mm"})
+	b := mk("unconnected_items", Item{UUID: "p9", Description: "Pad 5 [/GRN+] of Q7 on F.Cu"}, Item{UUID: "t9", Description: "Track [/GRN+] on F.Cu, length 3 mm"})
+	c := mk("unconnected_items", Item{UUID: "p1", Description: "Pad 2 [/RED+] of Q2 on F.Cu"}, Item{UUID: "t1", Description: "Track [/RED+] on F.Cu, length 1.5 mm"})
+	if fingerprint(a) != fingerprint(b) {
+		t.Error("the same net's gap with a different pad pairing must fingerprint equal")
+	}
+	if fingerprint(a) == fingerprint(c) {
+		t.Error("a different net must differ")
+	}
+	// A second gap on the same net still shows up as introduced (multiset count).
+	for _, v := range []*Violation{&a, &b} {
+		v.Fingerprint = fingerprint(*v)
+	}
+	d := Compare(Report{Violations: []Violation{a}}, Report{Violations: []Violation{a, b}})
+	if len(d.Introduced) != 1 || len(d.Unchanged) != 1 {
+		t.Fatalf("a second gap on the same net must be introduced: %+v", d)
+	}
+	// No net in the descriptions: fall back to the uuid pair rather than collapsing everything.
+	x := mk("unconnected_items", Item{UUID: "a"}, Item{UUID: "b"})
+	y := mk("unconnected_items", Item{UUID: "a"}, Item{UUID: "c"})
+	if fingerprint(x) == fingerprint(y) {
+		t.Error("without net names the fingerprint must still distinguish uuid pairs")
+	}
+}

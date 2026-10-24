@@ -24,7 +24,7 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/boardctx"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/drc"
-	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/gemini"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/provider"
 	"github.com/15b4t/pcb_design_ai/backend/internal/auth"
 	"github.com/15b4t/pcb_design_ai/backend/internal/batch"
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicadpro"
@@ -41,6 +41,9 @@ type assistantDeps struct {
 	runs      *store.AssistantRunStore
 	// estTokens is reserved against rate windows at admission.
 	estTokens int
+	// proposals is non-nil only when ASSISTANT_PROPOSALS_ENABLED=true: the write-capable (proposal) mode is a
+	// separate switch from analysis so Track B can run on its own first (plan section 6 checkpoint).
+	proposals *proposalStore
 
 	pool      *pgxpool.Pool
 	registry  *ProjectRegistry
@@ -48,12 +51,6 @@ type assistantDeps struct {
 	blobStore *store.BlobStore
 	sandbox   *batch.Sandbox
 	limits    *Limits
-}
-
-type priceJSON struct {
-	InPerM       float64 `json:"in_per_m"`
-	OutPerM      float64 `json:"out_per_m"`
-	CachedInPerM float64 `json:"cached_in_per_m"`
 }
 
 func envInt(key string) int {
@@ -71,40 +68,27 @@ func assistantFromEnv(pool *pgxpool.Pool) *assistantDeps {
 	if os.Getenv("ASSISTANT_ENABLED") != "true" {
 		return nil
 	}
-	provider := os.Getenv("ASSISTANT_PROVIDER")
-	if provider == "" {
-		provider = "gemini"
-	}
-	var model assistant.Model
-	switch provider {
-	case "gemini":
-		key, name := os.Getenv("GEMINI_API_KEY"), os.Getenv("ASSISTANT_MODEL")
-		if key == "" || name == "" {
-			log.Printf("assistant: ASSISTANT_ENABLED but GEMINI_API_KEY/ASSISTANT_MODEL missing; assistant stays off")
-			return nil
-		}
-		model = &gemini.Client{APIKey: key, ModelName: name}
-	default:
-		log.Printf("assistant: unknown ASSISTANT_PROVIDER %q; assistant stays off", provider)
+	model, err := provider.ModelFromEnv()
+	if err != nil {
+		log.Printf("assistant: %v; assistant stays off", err)
 		return nil
 	}
-	prices := budget.Prices{}
-	if raw := os.Getenv("ASSISTANT_PRICES"); raw != "" {
-		var m map[string]priceJSON
-		if err := json.Unmarshal([]byte(raw), &m); err != nil {
-			log.Printf("assistant: bad ASSISTANT_PRICES: %v; assistant stays off", err)
-			return nil
-		}
-		for id, p := range m {
-			prices[id] = budget.Price{InPerM: p.InPerM, OutPerM: p.OutPerM, CachedInPerM: p.CachedInPerM}
-		}
+	prices, err := provider.PricesFromEnv()
+	if err != nil {
+		log.Printf("assistant: %v; assistant stays off", err)
+		return nil
 	}
 	lim := budget.Limits{
 		AccountTokensPerMinute: envInt("ASSISTANT_ACCOUNT_TPM"), GlobalTokensPerMinute: envInt("ASSISTANT_GLOBAL_TPM"),
 		AccountDailyUSD: envFloat("ASSISTANT_ACCOUNT_DAILY_USD"), GlobalDailyUSD: envFloat("ASSISTANT_GLOBAL_DAILY_USD"),
 	}
+	var ps *proposalStore
+	if os.Getenv("ASSISTANT_PROPOSALS_ENABLED") == "true" {
+		ps = newProposalStore()
+	}
 	return &assistantDeps{
-		model: model, ceilings: budget.DefaultCeilings(), prices: prices, limitsCfg: lim,
+		proposals: ps,
+		model:     model, ceilings: budget.DefaultCeilings(), prices: prices, limitsCfg: lim,
 		gate:      budget.NewGate(lim, prices, os.Getenv("ASSISTANT_KILL_SWITCH") == "true"),
 		runs:      store.NewAssistantRunStore(pool),
 		estTokens: 20_000,
@@ -137,6 +121,38 @@ func (s *sseWriter) send(event string, v any) {
 	}
 }
 
+// admit runs pre-run admission: the DB-backed daily account spend cap (so a restart cannot reset it), then the
+// kill switch, token-rate backpressure and in-memory spend caps. On refusal it has already written the
+// response and returns false.
+func (ad *assistantDeps) admit(w http.ResponseWriter, r *http.Request, accountID string) bool {
+	if ad.limitsCfg.AccountDailyUSD > 0 {
+		now := time.Now().UTC()
+		spent, _, err := ad.runs.SpendSince(r.Context(), accountID, time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			log.Printf("assistant: spend lookup: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return false
+		}
+		if spent >= ad.limitsCfg.AccountDailyUSD {
+			writeError(w, http.StatusTooManyRequests, "ASSISTANT_SPEND_CAP")
+			return false
+		}
+	}
+	if err := ad.gate.Admit(accountID, ad.model.ID(), ad.estTokens); err != nil {
+		switch {
+		case errors.Is(err, budget.ErrKilled):
+			writeError(w, http.StatusServiceUnavailable, "ASSISTANT_DISABLED")
+		case errors.Is(err, budget.ErrSpendUnpriced):
+			log.Printf("assistant: %v", err)
+			writeError(w, http.StatusServiceUnavailable, "ASSISTANT_MISCONFIGURED")
+		default:
+			writeError(w, http.StatusTooManyRequests, "ASSISTANT_RATE_LIMITED")
+		}
+		return false
+	}
+	return true
+}
+
 func handleAssistantAsk(ad *assistantDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID, ok := ad.authSvc.FromRequest(r)
@@ -155,31 +171,7 @@ func handleAssistantAsk(ad *assistantDeps) http.HandlerFunc {
 			return
 		}
 
-		// Admission: kill switch, rate backpressure, spend caps. The DB check backs the in-memory daily cap so a
-		// restart cannot reset an account's spend.
-		if ad.limitsCfg.AccountDailyUSD > 0 {
-			now := time.Now().UTC()
-			spent, _, err := ad.runs.SpendSince(r.Context(), accountID, time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC))
-			if err != nil {
-				log.Printf("assistant: spend lookup: %v", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
-			}
-			if spent >= ad.limitsCfg.AccountDailyUSD {
-				writeError(w, http.StatusTooManyRequests, "ASSISTANT_SPEND_CAP")
-				return
-			}
-		}
-		if err := ad.gate.Admit(accountID, ad.model.ID(), ad.estTokens); err != nil {
-			switch {
-			case errors.Is(err, budget.ErrKilled):
-				writeError(w, http.StatusServiceUnavailable, "ASSISTANT_DISABLED")
-			case errors.Is(err, budget.ErrSpendUnpriced):
-				log.Printf("assistant: %v", err)
-				writeError(w, http.StatusServiceUnavailable, "ASSISTANT_MISCONFIGURED")
-			default:
-				writeError(w, http.StatusTooManyRequests, "ASSISTANT_RATE_LIMITED")
-			}
+		if !ad.admit(w, r, accountID) {
 			return
 		}
 		var settled bool

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/boardctx"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/ops"
 	"github.com/15b4t/pcb_design_ai/backend/internal/session"
 )
@@ -45,6 +46,12 @@ type Target interface {
 	Apply(session.ReplayEntry) error
 	// Undo reverts the most recent Apply (used to roll back a half-merged proposal).
 	Undo() error
+}
+
+// Atomic is an optional Target extension: WithLock runs fn while no other writer can touch the target, so a
+// merge cannot interleave with a human's edit. Merge uses it when present.
+type Atomic interface {
+	WithLock(fn func() error) error
 }
 
 // Conflict is one op that no longer applies to the current board.
@@ -248,18 +255,30 @@ func (p *Proposal) Merge(t Target) error {
 	if len(p.entries) == 0 {
 		return ErrEmpty
 	}
-	if live := t.DocVersion(); live != p.BaseDocVersion {
-		return &StaleError{BaseDocVersion: p.BaseDocVersion, LiveDocVersion: live}
-	}
-	for i, e := range p.entries {
-		if err := t.Apply(e); err != nil {
-			for j := 0; j < i; j++ {
-				if uerr := t.Undo(); uerr != nil {
-					return fmt.Errorf("proposal: op %d failed (%v) and rollback failed: %w", i, err, uerr)
-				}
-			}
-			return fmt.Errorf("proposal: op %d (%s) failed on merge, rolled back: %w", i, e.Action, err)
+	run := func() error {
+		if live := t.DocVersion(); live != p.BaseDocVersion {
+			return &StaleError{BaseDocVersion: p.BaseDocVersion, LiveDocVersion: live}
 		}
+		for i, e := range p.entries {
+			if err := t.Apply(e); err != nil {
+				for j := 0; j < i; j++ {
+					if uerr := t.Undo(); uerr != nil {
+						return fmt.Errorf("proposal: op %d failed (%v) and rollback failed: %w", i, err, uerr)
+					}
+				}
+				return fmt.Errorf("proposal: op %d (%s) failed on merge, rolled back: %w", i, e.Action, err)
+			}
+		}
+		return nil
+	}
+	var err error
+	if a, ok := t.(Atomic); ok {
+		err = a.WithLock(run)
+	} else {
+		err = run()
+	}
+	if err != nil {
+		return err
 	}
 	p.status = StatusMerged
 	p.fork = nil
@@ -309,3 +328,16 @@ func (t SessionTarget) Apply(e session.ReplayEntry) error {
 
 // Undo implements Target.
 func (t SessionTarget) Undo() error { _, _, _, err := t.S.Undo(); return err }
+
+// Snapshot returns a read-only snapshot of the forked board's current state (for the agent's context
+// queries). The fork itself is never exposed: ops added through Add are its only writers, so Diff and the
+// serialized bytes always agree with the recorded op list.
+func (p *Proposal) Snapshot() *boardctx.Snapshot {
+	p.mu.Lock()
+	f := p.fork
+	p.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	return boardctx.Take(f)
+}

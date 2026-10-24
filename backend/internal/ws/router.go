@@ -110,6 +110,8 @@ type SessionRouter struct {
 	sess  *session.Session
 	lease *store.LeaseStore
 	log   *store.CommandLog
+	// forcedIdentity is set only by ServerApply (under r.mu) for the one create command it is about to run.
+	forcedIdentity string
 
 	mu    sync.Mutex
 	conns map[*Conn]*connState
@@ -194,6 +196,18 @@ func (r *SessionRouter) LogSyncedMutation(ctx context.Context, seq uint64, actio
 // since it would otherwise fail an already-committed mutation over a
 // billing-visibility counter (QuotaStore.IncrementCommandRows's own doc
 // comment). No-op if Quota was never wired up for this router.
+// newIdentityLocked returns the identity a CREATE_* command in applyLocked should use: normally a fresh
+// server-assigned UUID, but when a server-initiated merge (ServerApply) replays an assistant proposal it is
+// that proposal's pre-assigned id, so the merged board is byte-identical to the fork real DRC checked.
+func (r *SessionRouter) newIdentityLocked() string {
+	if r.forcedIdentity != "" {
+		id := r.forcedIdentity
+		r.forcedIdentity = ""
+		return id
+	}
+	return session.NewUUID()
+}
+
 func (r *SessionRouter) incrementCommandRows(ctx context.Context) {
 	if r.Quota == nil {
 		return
@@ -625,7 +639,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		if err := r.sess.CreateSegment(newUUID, session.CreateSegmentParams{
 			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer, Net: p.Net,
 		}); err != nil {
@@ -638,7 +652,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		if err := r.sess.CreateVia(newUUID, session.CreateViaParams{
 			X: p.X, Y: p.Y, Size: p.Size, Drill: p.Drill, Layer1: p.Layer1, Layer2: p.Layer2, Net: p.Net,
 		}); err != nil {
@@ -651,7 +665,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		if err := r.sess.CreateFootprint(newUUID, session.CreateFootprintParams{
 			FootprintID: p.FootprintID, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer,
 		}); err != nil {
@@ -668,7 +682,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		for i, pt := range p.Outline {
 			outline[i] = session.ZonePoint{X: pt.X, Y: pt.Y}
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		result, err := r.sess.CreateZoneWithFillResult(newUUID, session.CreateZoneParams{
 			Layer: p.Layer, Net: p.Net, NetName: p.NetName, Outline: outline,
 			ConnectPadsSolid: p.ConnectPadsSolid, Clearance: p.Clearance, MinThickness: p.MinThickness,
@@ -724,7 +738,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		if err := r.sess.CreateGraphic(newUUID, session.CreateGraphicParams{
 			StartX: p.StartX, StartY: p.StartY, EndX: p.EndX, EndY: p.EndY, Width: p.Width, Layer: p.Layer,
 		}); err != nil {
@@ -737,7 +751,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		if err := r.sess.CreateText(newUUID, session.CreateTextParams{
 			Text: p.Text, X: p.X, Y: p.Y, Angle: p.Angle, Layer: p.Layer, Height: p.Height, Thickness: p.Thickness,
 		}); err != nil {
@@ -773,7 +787,7 @@ func (r *SessionRouter) applyLocked(ctx context.Context, env Envelope) (Envelope
 		if err := json.Unmarshal(env.Parameters, &p); err != nil {
 			return Envelope{}, 0, errInvalidParams
 		}
-		newUUID := session.NewUUID()
+		newUUID := r.newIdentityLocked()
 		resultAction, resultParams, err := r.sess.DuplicateObject(newUUID, p.SourceUUID, p.DX, p.DY)
 		if err != nil {
 			return Envelope{}, 0, err
@@ -1021,4 +1035,64 @@ func (r *SessionRouter) sendBlocking(c *Conn, frame any) bool {
 		return false
 	}
 	return c.SendBlocking(b)
+}
+
+// ServerOps is the set of operations available to a server-initiated batch (see WithServerBatch).
+type ServerOps struct {
+	r   *SessionRouter
+	ctx context.Context
+}
+
+// DocVersion returns the live doc_version.
+func (o ServerOps) DocVersion() uint64 { return o.r.sess.DocVersion }
+
+// Apply runs one command through the same applyLocked pipeline a WS command takes (validate, capture inverse,
+// patch, doc_version++, append to session_commands, quota counter) and broadcasts the PATCH to every attached
+// connection, so open editors update live. For create actions e.TargetUUID is honored as the new object's
+// identity. Server-initiated commands take the next free seq (as sync-pcb does) and are undoable through the
+// normal undo stack.
+func (o ServerOps) Apply(e session.ReplayEntry) error {
+	r := o.r
+	maxSeq, err := r.log.MaxSeq(o.ctx, r.ProjectID)
+	if err != nil {
+		return err
+	}
+	env := Envelope{Seq: maxSeq + 1, DocVersion: r.sess.DocVersion, Action: Action(e.Action), TargetUUID: e.TargetUUID, Parameters: e.Params}
+	r.forcedIdentity = ""
+	switch e.Action {
+	case session.ActionCreateTrace, session.ActionCreateVia, session.ActionCreateFootprint, session.ActionCreateZone,
+		session.ActionCreateGraphic, session.ActionCreateText:
+		r.forcedIdentity = e.TargetUUID
+		env.TargetUUID = ""
+	}
+	resolved, commandID, err := r.applyLocked(o.ctx, env)
+	r.forcedIdentity = ""
+	if err != nil {
+		return err
+	}
+	r.broadcastPatchLocked(nil, resolved, commandID)
+	return nil
+}
+
+// Undo reverts the most recent command through the normal undo path, logged and broadcast like any UNDO.
+func (o ServerOps) Undo() error {
+	r := o.r
+	maxSeq, err := r.log.MaxSeq(o.ctx, r.ProjectID)
+	if err != nil {
+		return err
+	}
+	resolved, commandID, err := r.applyLocked(o.ctx, Envelope{Seq: maxSeq + 1, DocVersion: r.sess.DocVersion, Action: ActionUndo})
+	if err != nil {
+		return err
+	}
+	r.broadcastPatchLocked(nil, resolved, commandID)
+	return nil
+}
+
+// WithServerBatch runs fn holding the router lock, so no WS command can interleave with a multi-command
+// server-initiated change such as merging an assistant proposal.
+func (r *SessionRouter) WithServerBatch(ctx context.Context, fn func(ServerOps) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fn(ServerOps{r: r, ctx: ctx})
 }

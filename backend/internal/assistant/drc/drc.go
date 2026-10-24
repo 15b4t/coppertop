@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -107,10 +108,33 @@ func Parse(data []byte, buildUsed string) (Report, error) {
 	return rep, nil
 }
 
+// netRe pulls the net name out of an item description as kicad-cli prints it, e.g. "Pad 2 [/GRN+] of Q2 on
+// F.Cu" or "Track [/RED+] on F.Cu, length 5.2320 mm" (observed in real reports).
+var netRe = regexp.MustCompile(`\[([^\]]*)\]`)
+
 // fingerprint identifies a violation across runs: its type plus the sorted uuids of the objects it names.
 // Position is deliberately excluded so moving an offender slightly does not look like a new violation, but
 // it also means two violations between the same pair of objects collapse -- Delta counts them as a multiset.
+//
+// Unrouted items are keyed by the net(s) named in their item descriptions instead of by uuid: kicad-cli picks
+// WHICH two items to name for a missing connection, and that pairing differs between otherwise-equivalent
+// boards (found in testing: an exact undo of a perturbation "introduced" a missing connection that was the
+// same gap with a different pad pairing). A gap on the same net is the same gap; a genuinely new gap raises
+// that net's count, which the multiset comparison still catches.
 func fingerprint(v Violation) string {
+	if v.Unrouted {
+		var nets []string
+		for _, it := range v.Items {
+			if m := netRe.FindStringSubmatch(it.Description); m != nil {
+				nets = append(nets, m[1])
+			}
+		}
+		if len(nets) > 0 {
+			sort.Strings(nets)
+			sum := sha256.Sum256([]byte(v.Type + "|unrouted|" + strings.Join(nets, ",")))
+			return hex.EncodeToString(sum[:8])
+		}
+	}
 	ids := make([]string, 0, len(v.Items))
 	for _, it := range v.Items {
 		ids = append(ids, it.UUID)

@@ -149,6 +149,12 @@ func newMuxWithAssistant(pool *pgxpool.Pool, objStore store.ObjectStore, origins
 		ad.sandbox, ad.pool, ad.registry, ad.authSvc, ad.blobStore = sandbox, pool, registry, authSvc, blobStore
 		ad.limits = limits
 		mux.HandleFunc("POST /api/projects/{id}/assistant/ask", handleAssistantAsk(ad))
+		if ad.proposals != nil {
+			mux.HandleFunc("POST /api/projects/{id}/assistant/propose", handleAssistantPropose(ad))
+			mux.HandleFunc("GET /api/projects/{id}/assistant/proposals/{pid}", handleAssistantProposal(ad))
+			mux.HandleFunc("POST /api/projects/{id}/assistant/proposals/{pid}/merge", handleAssistantMerge(ad))
+			mux.HandleFunc("POST /api/projects/{id}/assistant/proposals/{pid}/reject", handleAssistantReject(ad))
+		}
 	}
 	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
 	mux.HandleFunc("GET /api/symbols/search", handleSearchSymbols(authSvc))

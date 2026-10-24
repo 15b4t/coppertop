@@ -15,6 +15,7 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/boardctx"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/drc"
 )
 
 // Outcome of a run.
@@ -173,22 +174,26 @@ func (a *Analyst) generate(ctx context.Context, req assistant.Request) (assistan
 // checkCitations extracts [id:..]/[v:..] citations (deduplicated, in order of first appearance) and checks
 // each against the snapshot and DRC report. The second result counts cited ids that do not exist.
 func checkCitations(text string, bc *boardctx.Context) ([]Citation, int) {
+	return checkCitationsIn(text, bc.Snap, bc.DRC)
+}
+
+func checkCitationsIn(text string, snap *boardctx.Snapshot, report *drc.Report) ([]Citation, int) {
 	known := map[string]bool{}
-	for _, c := range bc.Snap.Components {
+	for _, c := range snap.Components {
 		known[c.ID] = true
 	}
-	for _, x := range bc.Snap.Segments {
+	for _, x := range snap.Segments {
 		known[x.ID] = true
 	}
-	for _, x := range bc.Snap.Vias {
+	for _, x := range snap.Vias {
 		known[x.ID] = true
 	}
-	for _, x := range bc.Snap.Zones {
+	for _, x := range snap.Zones {
 		known[x.ID] = true
 	}
 	viol := map[string]bool{}
-	if bc.DRC != nil {
-		for _, v := range bc.DRC.Violations {
+	if report != nil {
+		for _, v := range report.Violations {
 			viol[v.ID] = true
 		}
 	}
