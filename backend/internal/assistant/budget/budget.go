@@ -92,6 +92,13 @@ func NewMeter(ctx context.Context, c Ceilings) (*Meter, context.Context, context
 	return m, ctx, cancel
 }
 
+// Expired reports whether the wall-clock ceiling has passed.
+func (m *Meter) Expired() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.expired()
+}
+
 func (m *Meter) expired() bool { return !m.now().Before(m.deadline) }
 
 // Iteration charges one model round trip; call before each Generate.

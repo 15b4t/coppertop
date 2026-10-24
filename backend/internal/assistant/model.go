@@ -44,6 +44,12 @@ type Message struct {
 	Content    string
 	ToolCalls  []ToolCall
 	ToolCallID string
+	// ToolName names the tool a RoleTool message answers (some providers key results by name).
+	ToolName string
+	// ProviderData is an opaque blob an adapter attached to a model turn that it needs echoed back verbatim on
+	// the next request (e.g. a provider's reasoning signatures). Core code must carry it unchanged and never
+	// read it.
+	ProviderData json.RawMessage
 }
 
 // Usage is what one Generate call cost. CachedIn is zero for providers without caching.

@@ -75,6 +75,12 @@ func main() {
 // newMux wires every route. Factored out of main so tests can build the
 // exact same server against a test Postgres and a temp-dir object store.
 func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string, retentionCfg RetentionConfig, evictionCfg EvictionConfig) http.Handler {
+	return newMuxWithAssistant(pool, objStore, origins, authSvc, batchWorkDir, retentionCfg, evictionCfg, assistantFromEnv(pool))
+}
+
+// newMuxWithAssistant is newMux with the assistant wiring supplied by the caller (nil = feature off), so tests
+// can inject a fake model. With ad == nil no assistant route exists and behavior is identical to main.
+func newMuxWithAssistant(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, authSvc *auth.Service, batchWorkDir string, retentionCfg RetentionConfig, evictionCfg EvictionConfig, ad *assistantDeps) http.Handler {
 	registry := newProjectRegistry(pool, objStore, evictionCfg)
 	hub := ws.NewHub(origins, registry, authSvc)
 	limits := newLimits(pool)
@@ -139,6 +145,11 @@ func newMux(pool *pgxpool.Pool, objStore store.ObjectStore, origins []string, au
 	mux.HandleFunc("POST /api/projects/{id}/erc", handleERC(sandbox, pool, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/sync-pcb/preview", handleSyncPreview(sandbox, pool, registry, schRegistry, authSvc, limits))
 	mux.HandleFunc("POST /api/projects/{id}/sync-pcb/apply", handleSyncApply(sandbox, pool, registry, schRegistry, authSvc, limits))
+	if ad != nil {
+		ad.sandbox, ad.pool, ad.registry, ad.authSvc, ad.blobStore = sandbox, pool, registry, authSvc, blobStore
+		ad.limits = limits
+		mux.HandleFunc("POST /api/projects/{id}/assistant/ask", handleAssistantAsk(ad))
+	}
 	mux.HandleFunc("GET /api/footprints/search", handleSearchFootprints(authSvc))
 	mux.HandleFunc("GET /api/symbols/search", handleSearchSymbols(authSvc))
 	mux.HandleFunc("GET /ws/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
