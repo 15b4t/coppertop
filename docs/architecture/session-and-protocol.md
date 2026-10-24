@@ -61,9 +61,11 @@ the identity string the server gives it, treated as opaque and round-tripped exa
 - Otherwise a derived-path key (`\x00path:<ordinal>`; the NUL prefix cannot collide with a real uuid).
 - Never `ref` (non-negotiable 3).
 
-As of 2026-10-24 a derived-path key is **not stable across `DELETE_OBJECT`** (see
-`docs/spikes/pre_phase_6_findings.md`), so a non-UI client must not target a derived-key node until that is fixed.
-Audit coverage: `internal/kicad/identity_audit_test.go`.
+A derived-path key is assigned once per session (at load) and carried across `DELETE_OBJECT`, undo and `Compact`
+(`Session.NodeIdentities`); it is never re-derived from the live document, because the pure function
+`kicad.ResolveTopLevelIdentities` is positional and would shift after a delete (fixed 2026-10-24, see
+`docs/spikes/pre_phase_6_findings.md`). Audit coverage: `internal/kicad/identity_audit_test.go`,
+`internal/session/identity_drift_test.go`.
 
 ## The envelope, and the closed NACK set
 

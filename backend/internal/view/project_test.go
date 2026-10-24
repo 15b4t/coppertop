@@ -577,3 +577,27 @@ func TestFootprintBBoxRotatesCCWWithoutMirroring(t *testing.T) {
 		}
 	}
 }
+
+// A live session supplies its own ids (stable across deletes); the view must
+// send exactly those, not re-derive them from the document's current shape.
+func TestProjectIdentifiedUsesSuppliedIDs(t *testing.T) {
+	doc := loadCorpusBoard(t, "small.kicad_pcb")
+	nt := kicad.BuildNetTable(doc.Root())
+	ids := map[kicad.Node]string{}
+	i := 0
+	for c := range doc.Root().Children() {
+		if c.Kind() == kicad.KindList && c.Head() == "footprint" {
+			ids[c] = "supplied-" + string(rune('a'+i%26))
+			i++
+		}
+	}
+	if i == 0 {
+		t.Skip("no footprints")
+	}
+	meta, _ := ProjectIdentified(doc, nt, ids)
+	for j, fm := range meta.Footprints {
+		if want := "supplied-" + string(rune('a'+j%26)); fm.UUID != want {
+			t.Fatalf("footprint %d: UUID = %q, want supplied %q", j, fm.UUID, want)
+		}
+	}
+}

@@ -29,6 +29,15 @@ type GeometryBuffers struct {
 // the caller owns buffer-id assignment for the whole BOARD_LOAD (see
 // ws/router.go).
 func Project(doc *kicad.Document, nt *kicad.NetTable) (BoardLoadMeta, GeometryBuffers) {
+	return ProjectIdentified(doc, nt, nil)
+}
+
+// ProjectIdentified is Project with the footprints' wire identities
+// supplied by the caller (a live session's own id map, so derived-path ids
+// stay stable across deletes -- see session.Session.NodeIdentities). A nil
+// ids derives them from the document's current shape, which is only safe
+// for a document that has never had a child removed.
+func ProjectIdentified(doc *kicad.Document, nt *kicad.NetTable, ids map[kicad.Node]string) (BoardLoadMeta, GeometryBuffers) {
 	root := doc.Root()
 
 	meta := BoardLoadMeta{
@@ -52,9 +61,12 @@ func Project(doc *kicad.Document, nt *kicad.NetTable) (BoardLoadMeta, GeometryBu
 	// nothing valid to send back in a MOVE_COMPONENT/EDIT_OBJECT/
 	// DELETE_OBJECT command. Computed once per Project call, not per
 	// footprint, to stay O(n) over root's children rather than O(n²).
-	_, byNode := kicad.ResolveTopLevelIdentities(root, func(n kicad.Node) bool {
-		return n.Kind() == kicad.KindList && n.Head() == "footprint"
-	})
+	byNode := ids
+	if byNode == nil {
+		_, byNode = kicad.ResolveTopLevelIdentities(root, func(n kicad.Node) bool {
+			return n.Kind() == kicad.KindList && n.Head() == "footprint"
+		})
+	}
 
 	refCounts := map[string]int{}
 	for c := range root.Children() {

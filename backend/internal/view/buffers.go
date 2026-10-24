@@ -71,7 +71,18 @@ func segmentLayerMask(c kicad.Node) int {
 // whether the document uses KiCad's pre-v10 numeric convention or v10's
 // name-only one (see kicad.NetTable).
 func Traces(root kicad.Node, nt *kicad.NetTable) (values []float32, uuids []string) {
-	ids := topLevelIdentities(root, "segment")
+	return TracesIdentified(root, nt, nil)
+}
+
+// TracesIdentified is Traces with the wire identities supplied by the
+// caller (a live session's own id map, so derived-path ids stay stable
+// across deletes -- see session.Session.NodeIdentities). A nil ids derives
+// them from root's current shape, which is only safe for a document that
+// has never had a child removed (a freshly parsed one).
+func TracesIdentified(root kicad.Node, nt *kicad.NetTable, ids map[kicad.Node]string) (values []float32, uuids []string) {
+	if ids == nil {
+		ids = topLevelIdentities(root, "segment")
+	}
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "segment" {
 			continue
@@ -138,7 +149,15 @@ func viaLayerMask(c kicad.Node) int {
 // [x,y,diameter,drill,net_id,layer_mask] per record, plus a parallel,
 // index-aligned identity slice (see topLevelIdentities and Traces).
 func Vias(root kicad.Node, nt *kicad.NetTable) (values []float32, uuids []string) {
-	ids := topLevelIdentities(root, "via")
+	return ViasIdentified(root, nt, nil)
+}
+
+// ViasIdentified is Vias with caller-supplied wire identities; see
+// TracesIdentified.
+func ViasIdentified(root kicad.Node, nt *kicad.NetTable, ids map[kicad.Node]string) (values []float32, uuids []string) {
+	if ids == nil {
+		ids = topLevelIdentities(root, "via")
+	}
 	for c := range root.Children() {
 		if c.Kind() != kicad.KindList || c.Head() != "via" {
 			continue

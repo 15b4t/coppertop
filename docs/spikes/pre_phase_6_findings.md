@@ -46,7 +46,9 @@ Result: **72 boards, 192,180 addressable nodes: 146,168 with a native uuid/tstam
 key.** No aliasing or omission anywhere. The earlier claim (OQ-10) that nodes lacking identity are now addressable
 is confirmed.
 
-### New finding: derived-path keys are not stable across deletes (OPEN, real, user-facing)
+### New finding: derived-path keys were not stable across deletes (FOUND 2026-10-24, FIXED the same day)
+
+**Fix:** `session.Session` now owns node ids: assigned once at `New` and carried across `Compact` (`carryIdentitiesLocked`, old and re-parsed roots correspond child-for-child), exposed as `Session.NodeIdentities()`. `ws.SessionRouter.sendBoardLoad` sends those ids via `view.ProjectIdentified`/`TracesIdentified`/`ViasIdentified` instead of re-deriving from the live document. Tests: `internal/session/identity_drift_test.go` (ids stable across delete, restored by undo, stable across Compact), `internal/view` `TestProjectIdentifiedUsesSuppliedIDs`, and `internal/kicad` `TestDerivedIdentityStabilityUnderDelete` (pins that the pure function stays positional). The description below is the original finding.
 
 A derived key is the node's ordinal position among root's children. The doc comment on
 `ResolveTopLevelIdentities` says children are never spliced. `DELETE_OBJECT` unlinks a child
@@ -61,10 +63,9 @@ A derived key is the node's ordinal position among root's children. The doc comm
   live document. A client that re-derives ids after a delete (reconnect, `RESYNC`, a second tab) can send a mutation
   whose id maps to the wrong node. For a human this is a wrong-target edit risk on old-format boards (the 21/72
   boards without per-object uuids); for an agent it is the exact failure survey §5.2 warned about.
-- Not fixed in this pass: it needs a design choice (see "Decisions needed"). Both tests above currently *log* the gap
-  and pass; flip them to assert once fixed.
-- Interim rule for Phase 6 (also in `docs/architecture/session-and-protocol.md`): derived-path-keyed nodes are not
-  agent-targetable until this is fixed.
+- Resolved by the fix above (option (a) of the original decision). Both original probe tests were converted to assertions.
+- Related, separate, still open: undoing the delete of a `gr_line` on `teensy_cv_frontpanel.kicad_pcb` returns
+  `kicad: gr_line missing a required field` (found while writing the test; not investigated).
 
 ### Agent-facing address format (pre6-9)
 
@@ -107,8 +108,5 @@ about the missing test.
 
 ## Decisions needed
 
-1. **Derived-key drift fix.** Options: (a) make the session own a stable `Node -> id` map assigned at load and
-   extended on create, used by both `s.Index` and `internal/view`, so ids never re-derive; (b) derive keys from a
-   content hash plus disambiguator (unstable under edits to the node itself); (c) disclose only and exclude derived
-   nodes from agent targeting. Recommendation: (a).
-2. **"DRC clean" definition** (pre6-7): errors only, or errors plus warnings; today the export gate counts both.
+1. ~~Derived-key drift fix~~ — decided and done (session-owned stable ids).
+2. **"DRC clean" definition** (pre6-7) — decided 2026-10-24: **errors only; warnings are still shown** (not counted toward "clean"). Today's export gate still counts both; changing it is a follow-up (not part of this pass).

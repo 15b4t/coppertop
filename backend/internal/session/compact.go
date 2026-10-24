@@ -73,8 +73,14 @@ func (s *Session) Compact(ctx context.Context) error {
 		return fmt.Errorf("session: compact: reparsing serialized document: %w", err)
 	}
 
+	// Carry every node's existing id across the re-parse. A derived-path id
+	// is a position among root's children, and the old document may have
+	// had children removed (DELETE_OBJECT), so re-deriving here would shift
+	// every later one and strand a client still holding the old ids.
+	newIndex := s.carryIdentitiesLocked(doc.Root())
+
 	s.Doc = doc
-	s.Index = kicad.BuildFullIndex(doc.Root())
+	s.Index = newIndex
 	s.NetTable = kicad.BuildNetTable(doc.Root())
 	// See this method's own doc comment ("UX tradeoff") for why this is not
 	// optional: both stacks hold cursors into the document just replaced
@@ -88,4 +94,57 @@ func (s *Session) Compact(ctx context.Context) error {
 	// rebaseOverlayLocked), not a second one duplicated here.
 	s.rebaseOverlayLocked()
 	return nil
+}
+
+// NodeIdentities returns the reverse of s.Index: every indexed node's wire
+// identity, keyed by node. This -- not kicad.ResolveTopLevelIdentities run
+// against the live document -- is what a view of this session must send,
+// because a derived-path id is assigned once (at New, or carried across
+// Compact) and must not change when a sibling is later deleted.
+func (s *Session) NodeIdentities() map[kicad.Node]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nodeIdentitiesLocked()
+}
+
+func (s *Session) nodeIdentitiesLocked() map[kicad.Node]string {
+	byNode := make(map[kicad.Node]string, len(s.Index))
+	for id, n := range s.Index {
+		byNode[n] = id
+	}
+	return byNode
+}
+
+// carryIdentitiesLocked builds the Index for newRoot, a freshly re-parsed
+// copy of the current document, keeping each surviving node's existing id.
+// Serialize emits only linked children, in order, so the old and new roots'
+// children correspond one to one by position.
+func (s *Session) carryIdentitiesLocked(newRoot kicad.Node) kicad.Index {
+	oldByNode := s.nodeIdentitiesLocked()
+	fresh := kicad.BuildFullIndex(newRoot)
+	freshRev := make(map[kicad.Node]string, len(fresh))
+	for id, n := range fresh {
+		freshRev[n] = id
+	}
+	var oldKids, newKids []kicad.Node
+	for c := range s.Doc.Root().Children() {
+		oldKids = append(oldKids, c)
+	}
+	for c := range newRoot.Children() {
+		newKids = append(newKids, c)
+	}
+	if len(oldKids) != len(newKids) {
+		return fresh // unreachable unless serialize/parse stopped round-tripping; fall back to re-derived ids
+	}
+	carried := map[string]kicad.Node{}
+	for i, oc := range oldKids {
+		if id, ok := oldByNode[oc]; ok {
+			carried[id] = newKids[i]
+			delete(fresh, freshRev[newKids[i]])
+		}
+	}
+	for id, n := range carried {
+		fresh[id] = n
+	}
+	return fresh
 }

@@ -62,13 +62,14 @@ func TestIdentityAuditAcrossCorpus(t *testing.T) {
 	t.Logf("boards=%d addressable nodes=%d native=%d derived-path=%d", boards, nodes, native, derived)
 }
 
-// TestDerivedIdentityStabilityUnderDelete records an OPEN gap (see
-// docs/spikes/pre_phase_6_findings.md, pre6-8); it logs, not fails, until
-// the gap is fixed. It probes whether a derived-path
-// key (ordinal position among root's children) survives deleting an
-// EARLIER sibling. The doc comment on ResolveTopLevelIdentities claims
-// children are never spliced; DELETE_OBJECT unlinks via RemoveChild, so
-// this checks the claim against every corpus board with a derived key.
+// TestDerivedIdentityStabilityUnderDelete documents that the PURE function
+// ResolveTopLevelIdentities is positional: re-running it after an earlier
+// sibling is removed shifts a derived key. That is why a live session must
+// never re-derive ids from its document -- session.Session owns them,
+// assigns them once and carries them across Compact (see
+// internal/session/identity_drift_test.go and
+// docs/spikes/pre_phase_6_findings.md, pre6-8). It also asserts the shift
+// is exactly the positional one, so any change to this behavior is noticed.
 func TestDerivedIdentityStabilityUnderDelete(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/boards")
 	if err != nil {
@@ -116,8 +117,12 @@ func TestDerivedIdentityStabilityUnderDelete(t *testing.T) {
 		_, after := ResolveTopLevelIdentities(root, keep)
 		if after[derivedNode] != old {
 			shifted++
-			t.Logf("%s: derived key for a node shifted %q -> %q after deleting an earlier sibling", e.Name(), old, after[derivedNode])
 		}
 	}
-	t.Logf("boards with a derived key after a native one: %d; key shifted on delete: %d", checked, shifted)
+	if checked == 0 {
+		t.Skip("no corpus board has a derived key after a native one")
+	}
+	if shifted != checked {
+		t.Errorf("ResolveTopLevelIdentities stopped being positional (%d of %d shifted): revisit session id ownership", shifted, checked)
+	}
 }

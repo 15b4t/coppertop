@@ -9,20 +9,19 @@ import (
 	"github.com/15b4t/pcb_design_ai/backend/internal/kicad"
 )
 
-// TestKnownGapDerivedKeyDriftAfterDelete records an OPEN gap found by the
-// pre-Phase-6 identity audit (docs/spikes/pre_phase_6_findings.md, pre6-8);
-// it logs, it does not fail, until the gap is fixed.
-//
-// A node with no native uuid/tstamp is keyed by its ordinal position among
-// root's children (kicad.ResolveTopLevelIdentities). s.Index is built once
-// at load, but internal/view re-derives ids from the live document, and
-// DELETE_OBJECT unlinks a child, so every later no-identity sibling's
-// freshly derived id shifts by one while s.Index keeps the old numbering.
-// A client that re-derives ids (reconnect/RESYNC/second tab) then sends an
-// id that resolves server-side to a DIFFERENT node. Once fixed, flip the
-// logging below into a t.Errorf.
-func TestKnownGapDerivedKeyDriftAfterDelete(t *testing.T) {
-	src, err := os.ReadFile("../../testdata/boards/teensy_cv_frontpanel.kicad_pcb")
+// A node with no native uuid/tstamp is keyed by its position among root's
+// children at load (kicad.ResolveTopLevelIdentities). Deleting a sibling
+// used to shift every later such key in anything re-deriving ids from the
+// live document, while s.Index kept the old numbering -- so a client that
+// re-derived ids could address a different node (pre6-8,
+// docs/spikes/pre_phase_6_findings.md). The session now owns the ids:
+// they are assigned once and carried across Compact.
+
+const driftBoard = "../../testdata/boards/teensy_cv_frontpanel.kicad_pcb"
+
+func loadDriftSession(t *testing.T) *Session {
+	t.Helper()
+	src, err := os.ReadFile(driftBoard)
 	if err != nil {
 		t.Skip("corpus board not on disk")
 	}
@@ -30,38 +29,104 @@ func TestKnownGapDerivedKeyDriftAfterDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New("drift", "drift", doc)
-	keep := func(n kicad.Node) bool {
-		switch n.Head() {
-		case "footprint", "segment", "via", "zone", "gr_line", "gr_text":
-			return n.Kind() == kicad.KindList
+	return New("drift", "drift", doc)
+}
+
+// firstDeletableID returns the id of the first indexed node, native or derived
+// (not gr_line: undoing the delete of a gr_line on this old-format board
+// errors with "missing a required field", a separate open issue).
+func firstDeletableID(s *Session) string {
+	for c := range s.Doc.Root().Children() {
+		if c.Head() == "gr_line" || c.Kind() != kicad.KindList {
+			continue
 		}
-		return false
-	}
-	_, before := kicad.ResolveTopLevelIdentities(doc.Root(), keep)
-	var del string
-	for c := range doc.Root().Children() {
-		if id, ok := before[c]; ok && !strings.HasPrefix(id, "\x00path:") {
-			del = id
-			break
+		for id, n := range s.Index {
+			if n == c {
+				return id
+			}
 		}
 	}
+	return ""
+}
+
+func countDerived(ids map[kicad.Node]string) int {
+	n := 0
+	for _, id := range ids {
+		if strings.HasPrefix(id, "\x00path:") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestDerivedIdsStableAcrossDelete(t *testing.T) {
+	s := loadDriftSession(t)
+	before := s.NodeIdentities()
+	if countDerived(before) == 0 {
+		t.Skip("board has no derived-path ids")
+	}
+	del := firstDeletableID(s)
 	if del == "" {
-		t.Skip("board has no natively identified node")
+		t.Skip("board has no deletable indexed node")
+	}
+	deleted := s.Index[del]
+	if err := s.DeleteObject(del); err != nil {
+		t.Fatal(err)
+	}
+	after := s.NodeIdentities()
+	for n, id := range before {
+		if n == deleted {
+			if _, still := after[n]; still {
+				t.Errorf("deleted node still has an id")
+			}
+			continue
+		}
+		if after[n] != id {
+			t.Fatalf("id of a surviving node changed after delete: %q -> %q", id, after[n])
+		}
+		if got := s.Index[id]; got != n {
+			t.Fatalf("s.Index[%q] no longer resolves to its node", id)
+		}
+	}
+	if _, _, _, err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if s.NodeIdentities()[deleted] != del {
+		t.Errorf("undo of the delete did not restore the original id")
+	}
+}
+
+func TestDerivedIdsStableAcrossCompact(t *testing.T) {
+	s := loadDriftSession(t)
+	del := firstDeletableID(s)
+	if del == "" {
+		t.Skip("board has no deletable indexed node")
 	}
 	if err := s.DeleteObject(del); err != nil {
 		t.Fatal(err)
 	}
-	_, after := kicad.ResolveTopLevelIdentities(doc.Root(), keep)
-	mismatch, total := 0, 0
-	for n, viewID := range after {
-		if !strings.HasPrefix(viewID, "\x00path:") {
-			continue
-		}
-		total++
-		if got, ok := s.Index[viewID]; !ok || got != n {
-			mismatch++
-		}
+	// Order-independent view of the ids before compaction, keyed by the
+	// node's position among the children that survive the re-parse.
+	var oldIDs []string
+	byNode := s.NodeIdentities()
+	for c := range s.Doc.Root().Children() {
+		oldIDs = append(oldIDs, byNode[c]) // "" for unindexed kinds
 	}
-	t.Logf("KNOWN GAP: after one DeleteObject, %d/%d derived-key nodes have a freshly derived id that no longer matches s.Index", mismatch, total)
+	if err := s.Compact(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	byNode = s.NodeIdentities()
+	i := 0
+	for c := range s.Doc.Root().Children() {
+		if byNode[c] != oldIDs[i] {
+			t.Fatalf("child %d: id %q changed to %q across Compact", i, oldIDs[i], byNode[c])
+		}
+		if id := oldIDs[i]; id != "" && s.Index[id] != c {
+			t.Fatalf("child %d: s.Index[%q] does not resolve to it after Compact", i, id)
+		}
+		i++
+	}
+	if i != len(oldIDs) {
+		t.Fatalf("child count changed across Compact: %d -> %d", len(oldIDs), i)
+	}
 }

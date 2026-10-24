@@ -322,9 +322,13 @@ func (r *SessionRouter) renewLeaseUntilClosed(c *Conn) {
 // other's buffer_id.
 func (r *SessionRouter) sendBoardLoad(c *Conn, writable bool) {
 	r.mu.Lock()
-	meta, geo := view.Project(r.sess.Doc, r.sess.NetTable)
-	traces, traceUUIDs := view.Traces(r.sess.Doc.Root(), r.sess.NetTable)
-	vias, viaUUIDs := view.Vias(r.sess.Doc.Root(), r.sess.NetTable)
+	// The session's own id map, not ids re-derived from the live document:
+	// a derived-path id is a load-time position, and a delete would shift
+	// every later one (docs/spikes/pre_phase_6_findings.md, pre6-8).
+	ids := r.sess.NodeIdentities()
+	meta, geo := view.ProjectIdentified(r.sess.Doc, r.sess.NetTable, ids)
+	traces, traceUUIDs := view.TracesIdentified(r.sess.Doc.Root(), r.sess.NetTable, ids)
+	vias, viaUUIDs := view.ViasIdentified(r.sess.Doc.Root(), r.sess.NetTable, ids)
 	arcs := view.Arcs(r.sess.Doc.Root(), r.sess.NetTable)
 	graphics := view.Graphics(r.sess.Doc.Root())
 	zonePolys := view.ZoneFills(r.sess.Doc.Root(), r.sess.NetTable)
