@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant"
+	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/agent"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/drc"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/eval"
@@ -29,13 +30,18 @@ func main() {
 	out := flag.String("out", "", "report path (default tmp/ai_eval_<date>_<model>.json)")
 	iters := flag.Int("iters", 0, "override the per-proposal model round-trip ceiling (0 = default)")
 	verbose := flag.Bool("verbose", false, "log every model tool call (with arguments) and tool result to stderr")
+	useSolver := flag.Bool("solver", false, "run the deterministic nudge solver instead of the model (no API calls)")
+	drcRuns := flag.Int("drc", 0, "override the per-proposal real-DRC run ceiling (0 = default)")
 	flag.Parse()
 
-	model, err := provider.ModelFromEnv()
-	if err != nil {
-		log.Fatalf("aieval: %v", err)
+	var model assistant.Model
+	if !*useSolver {
+		var err error
+		if model, err = provider.ModelFromEnv(); err != nil {
+			log.Fatalf("aieval: %v", err)
+		}
 	}
-	if *verbose {
+	if *verbose && model != nil {
 		model = tracingModel{model}
 	}
 	prices, err := provider.PricesFromEnv()
@@ -45,6 +51,12 @@ func main() {
 	b := batch.KiCadBuild{Name: "kicad-9.0-docker", DockerImage: "kicad/kicad:9.0", Supports: map[batch.Operation]bool{batch.OpDRC: true}, MaxOpenableFormatVersion: 20241229}
 	runner := drc.SandboxRunner{Sandbox: batch.NewSandbox([]batch.KiCadBuild{b}, os.TempDir(), 2, 5*time.Minute, 2_000_000)}
 	ceil := budget.DefaultCeilings()
+	if *useSolver {
+		ceil.MaxIterations, ceil.MaxDRCRuns, ceil.WallClock = 500, 40, 20*time.Minute
+	}
+	if *drcRuns > 0 {
+		ceil.MaxDRCRuns = *drcRuns
+	}
 	if *iters > 0 {
 		ceil.MaxIterations = *iters
 	}
@@ -63,7 +75,12 @@ func main() {
 				log.Printf("aieval: skipping %s seed %d: %v", name, s, err)
 				continue
 			}
-			res, err := eval.RunCase(ctx, c, model, runner, ceil)
+			var res eval.CaseResult
+			if *useSolver {
+				res, err = eval.RunCaseSolver(ctx, c, runner, ceil)
+			} else {
+				res, err = eval.RunCase(ctx, c, model, runner, ceil)
+			}
 			if err != nil {
 				log.Fatalf("aieval: %v", err)
 			}
@@ -72,10 +89,14 @@ func main() {
 			log.Printf("%s seed %d: %s (cleared %d/%d)", name, c.Seed, res.Verdict, res.Result.Cleared, res.Result.Targeted)
 		}
 	}
-	rep := eval.NewReport(model.ID(), cases, results, ceil, prices)
+	modelID := agent.SolverModelID
+	if model != nil {
+		modelID = model.ID()
+	}
+	rep := eval.NewReport(modelID, cases, results, ceil, prices)
 	path := *out
 	if path == "" {
-		path = filepath.Join("..", "tmp", fmt.Sprintf("ai_eval_%s_%s.json", rep.Date, strings.ReplaceAll(model.ID(), "/", "_")))
+		path = filepath.Join("..", "tmp", fmt.Sprintf("ai_eval_%s_%s.json", rep.Date, strings.ReplaceAll(modelID, "/", "_")))
 	}
 	data, _ := json.MarshalIndent(rep, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -15,7 +15,7 @@ func TestGapOf(t *testing.T) {
 			{Description: "Zone [GLV-] on F.Cu, priority 0", X: 90, Y: 50},
 		},
 	}
-	g := gapOf(v)
+	g := GapOf(v)
 	if g == nil || g.ShortfallMM != 0.2958 || g.RequiredMM != 0.508 || g.ActualMM != 0.2122 {
 		t.Fatalf("gap = %+v", g)
 	}
@@ -24,12 +24,12 @@ func TestGapOf(t *testing.T) {
 	}
 
 	v.Items[1] = drc.Item{Description: "Pad 1 of R1 on F.Cu", X: 97.322, Y: 50.535}
-	if g = gapOf(v); g == nil || g.AwayFrom == nil || *g.AwayFrom != [2]float64{0, 1} {
+	if g = GapOf(v); g == nil || g.AwayFrom == nil || *g.AwayFrom != [2]float64{0, 1} {
 		t.Fatalf("pad-pad gap = %+v", g)
 	}
 
 	for _, d := range []string{"Items shorting two nets", "Clearance violation (zone clearance 0.2 mm; actual 0.3 mm)"} {
-		if gapOf(drc.Violation{Description: d}) != nil {
+		if GapOf(drc.Violation{Description: d}) != nil {
 			t.Errorf("%q should give no gap", d)
 		}
 	}

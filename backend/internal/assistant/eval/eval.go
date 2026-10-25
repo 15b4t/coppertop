@@ -190,6 +190,15 @@ type CaseResult struct {
 // RunCase runs the proposer on c against a fresh live session of the perturbed board. The model is whatever
 // the caller supplies (real, or scripted for harness plumbing tests); DRC is always the runner given.
 func RunCase(ctx context.Context, c Case, model assistant.Model, runner drc.Runner, ceil budget.Ceilings) (CaseResult, error) {
+	return runCase(ctx, c, model, runner, ceil, false)
+}
+
+// RunCaseSolver runs the deterministic solver (no model) on c under the same gate and DRC as RunCase.
+func RunCaseSolver(ctx context.Context, c Case, runner drc.Runner, ceil budget.Ceilings) (CaseResult, error) {
+	return runCase(ctx, c, nil, runner, ceil, true)
+}
+
+func runCase(ctx context.Context, c Case, model assistant.Model, runner drc.Runner, ceil budget.Ceilings, solver bool) (CaseResult, error) {
 	live, err := load(c.Board)
 	if err != nil {
 		return CaseResult{}, err
@@ -199,7 +208,12 @@ func RunCase(ctx context.Context, c Case, model assistant.Model, runner drc.Runn
 		DRC: runner, FormatVersion: c.FormatVersion, RetryBackoff: time.Millisecond}
 	var trace []string
 	pr.OnEvent = func(kind, detail string) { trace = append(trace, kind+":"+detail) }
-	res := pr.Propose(ctx, c.Report, live.CurrentDocVersion(), c.Targets)
+	var res agent.ProposalResult
+	if solver {
+		res = pr.Solve(ctx, c.Report, live.CurrentDocVersion(), c.Targets)
+	} else {
+		res = pr.Propose(ctx, c.Report, live.CurrentDocVersion(), c.Targets)
+	}
 	return CaseResult{Case: c.Name, Seed: c.Seed, Result: res, Verdict: string(res.Outcome), Trace: trace}, nil
 }
 

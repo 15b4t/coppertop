@@ -396,8 +396,8 @@ type Gap struct {
 
 var gapRe = regexp.MustCompile(`clearance ([0-9.]+) mm; actual ([0-9.]+) mm`)
 
-// gapOf returns the shortfall for a clearance violation, or nil when the description has no figures.
-func gapOf(v drc.Violation) *Gap {
+// GapOf returns the shortfall for a clearance violation, or nil when the description has no figures.
+func GapOf(v drc.Violation) *Gap {
 	m := gapRe.FindStringSubmatch(v.Description)
 	if m == nil {
 		return nil
@@ -429,7 +429,7 @@ func (c *Context) ViolationDetail(id string) (ViolationDetail, error) {
 		if v.ID != id {
 			continue
 		}
-		out := ViolationDetail{ViolationRow: ViolationRow{Violation: v, Hint: drc.FixHint(v.Category)}, Gap: gapOf(v)}
+		out := ViolationDetail{ViolationRow: ViolationRow{Violation: v, Hint: drc.FixHint(v.Category)}, Gap: GapOf(v)}
 		seen := map[string]bool{}
 		for _, it := range v.Items {
 			box := [4]float64{it.X - NeighborhoodMM, it.Y - NeighborhoodMM, it.X + NeighborhoodMM, it.Y + NeighborhoodMM}

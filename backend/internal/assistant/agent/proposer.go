@@ -138,10 +138,24 @@ type run struct {
 // report of the live board at baseDocVersion. The proposal is presented (Result.Proposal non-nil) only when a
 // real DRC report of its exact serialized fork shows no new errors and at least one target cleared.
 func (p *Proposer) Propose(ctx context.Context, base drc.Report, baseDocVersion uint64, targets []string) ProposalResult {
-	meter, ctx, cancel := budget.NewMeter(ctx, p.Ceilings)
+	r, accepted, early, cancel := p.start(ctx, base, baseDocVersion, targets)
 	defer cancel()
-	r := &run{p: p, meter: meter, base: base, targetFP: map[string]bool{}}
-	r.res = ProposalResult{Model: p.Model.ID(), BaseDocVersion: baseDocVersion, ErrorsBefore: base.ErrorCount()}
+	if early != nil {
+		return *early
+	}
+	return r.loopAndClean(ctx, func(ctx context.Context) ProposalResult { return r.loop(ctx, accepted) })
+}
+
+// start does the setup both the model loop and the solver share: meter, triage, target selection and the
+// first open proposal. early is non-nil when the run ends before any edit is possible.
+func (p *Proposer) start(ctx context.Context, base drc.Report, baseDocVersion uint64, targets []string) (r *run, accepted []string, early *ProposalResult, cancel context.CancelFunc) {
+	meter, _, cancel := budget.NewMeter(ctx, p.Ceilings)
+	r = &run{p: p, meter: meter, base: base, targetFP: map[string]bool{}}
+	modelID := SolverModelID
+	if p.Model != nil {
+		modelID = p.Model.ID()
+	}
+	r.res = ProposalResult{Model: modelID, BaseDocVersion: baseDocVersion, ErrorsBefore: base.ErrorCount()}
 
 	groups, skipped := Triage(base)
 	r.res.NotAttempted = skipped
@@ -157,7 +171,6 @@ func (p *Proposer) Propose(ctx context.Context, base drc.Report, baseDocVersion 
 	for _, v := range base.Violations {
 		byID[v.ID] = v
 	}
-	var accepted []string
 	for _, id := range targets {
 		v, ok := byID[id]
 		if !ok || !fixable[id] {
@@ -169,23 +182,28 @@ func (p *Proposer) Propose(ctx context.Context, base drc.Report, baseDocVersion 
 	}
 	r.res.Targeted = len(r.targetFP)
 	if len(accepted) == 0 {
-		return r.finish(OutcomeUnsafe, "no targeted violation is auto-fixable")
+		res := r.finish(OutcomeUnsafe, "no targeted violation is auto-fixable")
+		return r, nil, &res, cancel
 	}
 
 	prop, err := p.Manager.New()
 	if err != nil {
-		return r.finish(OutcomeProposerFail, err.Error())
+		res := r.finish(OutcomeProposerFail, err.Error())
+		return r, nil, &res, cancel
 	}
 	r.prop = prop
-	presented := false
+	return r, accepted, nil, cancel
+}
+
+// loopAndClean runs body, then rejects the proposal unless it was presented.
+func (r *run) loopAndClean(ctx context.Context, body func(context.Context) ProposalResult) ProposalResult {
 	defer func() {
-		if !presented && prop.Status() == proposal.StatusOpen {
-			_ = prop.Reject()
+		if r.prop != nil && r.res.Proposal == nil && r.prop.Status() == proposal.StatusOpen {
+			_ = r.prop.Reject()
 		}
 	}()
-
-	res := r.loop(ctx, accepted)
-	presented = res.Proposal != nil
+	res := body(ctx)
+	r.res = res
 	return res
 }
 
