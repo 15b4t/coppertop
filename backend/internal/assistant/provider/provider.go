@@ -25,7 +25,7 @@ func ModelFromEnv() (assistant.Model, error) {
 		if key == "" || name == "" {
 			return nil, errors.New("GEMINI_API_KEY and ASSISTANT_MODEL must both be set")
 		}
-		return &gemini.Client{APIKey: key, ModelName: name}, nil
+		return assistant.WithRetry(&gemini.Client{APIKey: key, ModelName: name}, assistant.DefaultRetryPolicy), nil
 	}
 	return nil, fmt.Errorf("unknown ASSISTANT_PROVIDER %q", p)
 }
