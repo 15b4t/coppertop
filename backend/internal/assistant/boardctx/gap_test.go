@@ -34,3 +34,20 @@ func TestGapOf(t *testing.T) {
 		}
 	}
 }
+
+// Descriptions are verbatim from real kicad-cli 9 reports.
+func TestSizeRuleOf(t *testing.T) {
+	a := SizeRuleOf(drc.Violation{Description: "Annular width (board setup constraints min annular width 0.1000 mm; actual 0.0750 mm)"})
+	if a == nil || a.Kind != "annular" || a.MinMM != 0.1 || a.ShortfallMM != 0.025 {
+		t.Fatalf("annular = %+v", a)
+	}
+	d := SizeRuleOf(drc.Violation{Description: "Via diameter (board setup constraints min diameter 0.5000 mm; actual 0.4500 mm)"})
+	if d == nil || d.Kind != "diameter" || d.MinMM != 0.5 || d.ShortfallMM != 0.05 {
+		t.Fatalf("diameter = %+v", d)
+	}
+	for _, s := range []string{"Items shorting two nets", "Annular width (board setup constraints min annular width 0.1 mm; actual 0.2 mm)"} {
+		if SizeRuleOf(drc.Violation{Description: s}) != nil {
+			t.Errorf("%q should give no rule", s)
+		}
+	}
+}

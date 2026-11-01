@@ -39,11 +39,11 @@ func (r *run) solve(ctx context.Context, targets []string) ProposalResult {
 	var winText string
 	solved := map[string]bool{}
 	var stopErr error
-	// Pass 1 tries only copper narrowing on every target (one or two DRC runs each); pass 2 spends what is
+	// Pass 1 tries only copper edits (narrowing, via sizing) on every target (one or two DRC runs each); pass 2 spends what is
 	// left on blind footprint moves. A single pass would let a hopeless violation burn dozens of runs on
 	// moves before the cheap fixes for the other violations were ever reached.
 search:
-	for _, pass := range []func(drc.Violation) []ops.Op{r.narrowOnly, r.candidates} {
+	for _, pass := range []func(drc.Violation) []ops.Op{r.copperOnly, r.candidates} {
 		for _, id := range targets {
 			v := violationByID(r.base, id)
 			if v == nil || solved[v.Fingerprint] {
@@ -141,6 +141,10 @@ var compass = [8][2]float64{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, 
 // candidates are absolute move_component ops for every unlocked footprint whose box contains one of the
 // violation's item positions. Components are found by position, never by reference designator.
 func (r *run) candidates(v drc.Violation) []ops.Op {
+	// moving a footprint cannot repair via geometry, and edge errors are left to the copper edits
+	if v.Category != drc.CatClearance && v.Category != drc.CatShort {
+		return nil
+	}
 	snap := r.prop.Snapshot()
 	var out []ops.Op
 	var comps []boardctx.Component
@@ -241,7 +245,46 @@ func (r *run) narrowCandidates(v drc.Violation, snap *boardctx.Snapshot) []ops.O
 	return out
 }
 
-// narrowOnly is the first-pass candidate source: copper narrowing for the violation, on the current fork.
-func (r *run) narrowOnly(v drc.Violation) []ops.Op {
-	return r.narrowCandidates(v, r.prop.Snapshot())
+// enlargeCandidates are edit_object ops that grow (or, for the annular ring, shrink the drill of) a via named
+// by the violation until it meets its minimum, addressed by the UUID the violation carries. Enlarging can
+// crowd a neighbour, which only real DRC can tell, so every candidate is gated like any other.
+func (r *run) enlargeCandidates(v drc.Violation, snap *boardctx.Snapshot) []ops.Op {
+	rule := boardctx.SizeRuleOf(v)
+	if rule == nil {
+		return nil
+	}
+	round3 := func(f float64) float64 { return math.Round(f*1000) / 1000 }
+	var out []ops.Op
+	for _, it := range v.Items {
+		for _, via := range snap.Vias {
+			if via.ID != it.UUID {
+				continue
+			}
+			size := rule.MinMM
+			if rule.Kind == "annular" {
+				// ring = (size-drill)/2, so the size grows by twice the ring's shortfall
+				size = via.Size + 2*(rule.ShortfallMM+0.005)
+			}
+			if size = round3(size); size > via.Size {
+				b, _ := json.Marshal(map[string]float64{"size": size})
+				out = append(out, ops.Op{Name: "edit_object", Target: via.ID, Params: b})
+			}
+			if rule.Kind == "annular" {
+				if drill := round3(via.Drill - 2*(rule.ShortfallMM+0.005)); drill > 0 {
+					b, _ := json.Marshal(map[string]float64{"drill": drill})
+					out = append(out, ops.Op{Name: "edit_object", Target: via.ID, Params: b})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// copperOnly is the first-pass candidate source: edits to the copper the violation names, on the current fork.
+func (r *run) copperOnly(v drc.Violation) []ops.Op {
+	snap := r.prop.Snapshot()
+	if v.Category == drc.CatAnnular {
+		return r.enlargeCandidates(v, snap)
+	}
+	return r.narrowCandidates(v, snap)
 }

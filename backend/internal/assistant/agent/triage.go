@@ -77,8 +77,12 @@ func classify(category string) (Fixability, string) {
 		return FixAuto, "touching objects on different nets can be separated"
 	case drc.CatUnrouted:
 		return FixHuman, "routing missing connections is not attempted in v1 (needs the Phase 7 router); connectivity must be confirmed against zone fills first"
-	case drc.CatWidth, drc.CatAnnular:
-		return FixHuman, "width/annular fixes depend on net-class rules the proposer does not yet reason about"
+	case drc.CatAnnular:
+		return FixAuto, "a via below the minimum diameter or annular ring can be enlarged (real DRC rejects an enlargement that crowds a neighbour)"
+	case drc.CatEdge:
+		return FixAuto, "a track or via too close to the outline can be narrowed (pads and outline are not editable)"
+	case drc.CatWidth:
+		return FixHuman, "width fixes depend on net-class rules the proposer does not yet reason about"
 	}
 	return FixHuman, fmt.Sprintf("violation category %q has no v1 fix strategy", category)
 }

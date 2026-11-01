@@ -6,6 +6,7 @@ const (
 	CatShort     = "short"
 	CatWidth     = "width"
 	CatAnnular   = "annular"
+	CatEdge      = "edge"
 	CatUnrouted  = "unrouted"
 	CatOther     = "other"
 )
@@ -13,12 +14,17 @@ const (
 // typeCategory maps kicad-cli violation types observed in real reports (see TestObservedTypes) onto
 // categories. A type not listed is CatOther: it is never guessed into a category.
 //
-// Only types seen in real reports are mapped: clearance, hole_clearance, shorting_items. Width/annular types
-// (track_width, annular_width) were not produced by any corpus board tried and are deliberately not guessed.
+// Only types seen in real reports are mapped. Via geometry (annular_width, via_diameter) shares one category
+// because one edit, resizing the via, addresses both. Board-edge clearance is kept apart from copper clearance:
+// the offender is moved or narrowed away from the outline, never another net's copper. track_width has not
+// been observed in the corpus and is deliberately not guessed.
 var typeCategory = map[string]string{
-	"clearance":      CatClearance,
-	"hole_clearance": CatClearance,
-	"shorting_items": CatShort,
+	"clearance":             CatClearance,
+	"hole_clearance":        CatClearance,
+	"shorting_items":        CatShort,
+	"annular_width":         CatAnnular,
+	"via_diameter":          CatAnnular,
+	"copper_edge_clearance": CatEdge,
 }
 
 // FixHint is a static, category-level pointer for the agent. It is advice about which operations tend to
@@ -33,6 +39,8 @@ func FixHint(category string) string {
 		return "A connection is missing. Check whether a zone fill already connects the pads before routing; connectivity truth comes from DRC, not the ratsnest."
 	case CatWidth, CatAnnular:
 		return "Adjust the named trace width or via size/drill within the net class limits."
+	case CatEdge:
+		return "Copper is too close to the board outline: narrow the named track or via, or move it inward. The outline itself is never edited."
 	}
 	return "No category-level hint; inspect the named items."
 }

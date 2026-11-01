@@ -417,6 +417,36 @@ func GapOf(v drc.Violation) *Gap {
 	return g
 }
 
+// SizeRule is a minimum-size shortfall parsed from kicad-cli's description of an annular_width or via_diameter
+// violation.
+type SizeRule struct {
+	Kind        string // "annular" or "diameter"
+	MinMM       float64
+	ActualMM    float64
+	ShortfallMM float64
+}
+
+var sizeRe = regexp.MustCompile(`min (annular width|diameter) ([0-9.]+) mm; actual ([0-9.]+) mm`)
+
+// SizeRuleOf returns the size shortfall for an annular_width or via_diameter violation, or nil when the
+// description has no figures or no shortfall.
+func SizeRuleOf(v drc.Violation) *SizeRule {
+	m := sizeRe.FindStringSubmatch(v.Description)
+	if m == nil {
+		return nil
+	}
+	lo, err1 := strconv.ParseFloat(m[2], 64)
+	act, err2 := strconv.ParseFloat(m[3], 64)
+	if err1 != nil || err2 != nil || act >= lo {
+		return nil
+	}
+	kind := "diameter"
+	if m[1] == "annular width" {
+		kind = "annular"
+	}
+	return &SizeRule{Kind: kind, MinMM: lo, ActualMM: act, ShortfallMM: math.Round((lo-act)*1e4) / 1e4}
+}
+
 // NeighborhoodMM is the half-width of the box around each violation item used for "nearby".
 const NeighborhoodMM = 3.0
 

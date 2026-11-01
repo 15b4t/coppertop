@@ -183,3 +183,76 @@ func TestSolverClearsRealClearanceErrorsByNarrowingCopper(t *testing.T) {
 	}
 	t.Logf("outcome=%s cleared=%d/%d ops=%d drc=%d", x.Outcome, x.Cleared, x.Targeted, len(x.Ops), x.DRCRuns)
 }
+
+// Undersized vias on a real board's own baseline: enlarging them must clear a meaningful share under real DRC
+// with no new error (an enlargement that crowds a neighbour is rejected by the gate).
+func TestSolverClearsRealViaSizeErrorsByEnlargingVias(t *testing.T) {
+	r := realRunner(t)
+	txt := boardText(t, "megadesk")
+	base, err := r.Run(context.Background(), txt, fmtV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Case{Name: "megadesk-real", Board: txt, FormatVersion: fmtV, Report: base}
+	for _, v := range base.Violations {
+		if v.Severity == "error" && v.Category == drc.CatAnnular {
+			c.Targets = append(c.Targets, v.ID)
+		}
+	}
+	if len(c.Targets) == 0 {
+		t.Skip("board has no via-size errors")
+	}
+	ceil := budget.DefaultCeilings()
+	ceil.MaxIterations, ceil.MaxDRCRuns, ceil.WallClock = 500, 150, 30*time.Minute
+	res, err := RunCaseSolver(context.Background(), c, r, ceil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := res.Result
+	if x.IntroducedErrors != 0 {
+		t.Fatalf("a presented solver result must introduce no error: %+v", x)
+	}
+	if x.Proposal == nil || x.Cleared < 20 {
+		t.Fatalf("expected at least 20 of %d via-size errors cleared, got outcome=%s cleared=%d stop=%q", x.Targeted, x.Outcome, x.Cleared, x.StopReason)
+	}
+	t.Logf("outcome=%s cleared=%d/%d ops=%d drc=%d", x.Outcome, x.Cleared, x.Targeted, len(x.Ops), x.DRCRuns)
+}
+
+// Board-edge errors on real boards' own baselines: narrowing the offending track or via clears some. Many edge
+// errors are unfixable this way (pad offenders, or a shortfall beyond the narrowing cap), so the assertion is
+// on the total across boards.
+func TestSolverClearsRealEdgeErrorsByNarrowingCopper(t *testing.T) {
+	r := realRunner(t)
+	total := 0
+	for _, name := range []string{"minuet_light", "pmw3610", "mumo", "ds4typec"} {
+		txt := boardText(t, name)
+		base, err := r.Run(context.Background(), txt, fmtV)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := Case{Name: name + "-edge", Board: txt, FormatVersion: fmtV, Report: base}
+		for _, v := range base.Violations {
+			if v.Severity == "error" && v.Category == drc.CatEdge {
+				c.Targets = append(c.Targets, v.ID)
+			}
+		}
+		if len(c.Targets) == 0 {
+			continue
+		}
+		ceil := budget.DefaultCeilings()
+		ceil.MaxIterations, ceil.MaxDRCRuns, ceil.WallClock = 500, 40, 10*time.Minute
+		res, err := RunCaseSolver(context.Background(), c, r, ceil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := res.Result
+		if x.IntroducedErrors != 0 {
+			t.Fatalf("%s: a presented solver result must introduce no error: %+v", name, x)
+		}
+		t.Logf("%s: outcome=%s cleared=%d/%d ops=%d drc=%d", name, x.Outcome, x.Cleared, x.Targeted, len(x.Ops), x.DRCRuns)
+		total += x.Cleared
+	}
+	if total < 1 {
+		t.Fatal("expected at least one edge error cleared across the boards")
+	}
+}
