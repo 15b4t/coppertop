@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ func main() {
 	verbose := flag.Bool("verbose", false, "log every model tool call (with arguments) and tool result to stderr")
 	useSolver := flag.Bool("solver", false, "run the deterministic nudge solver instead of the model (no API calls)")
 	drcRuns := flag.Int("drc", 0, "override the per-proposal real-DRC run ceiling (0 = default)")
+	baseline := flag.Bool("baseline", false, "with -solver: target each board's own auto-fixable DRC errors instead of a perturbation; -boards all runs the whole corpus")
 	flag.Parse()
 
 	var model assistant.Model
@@ -64,7 +66,22 @@ func main() {
 
 	var cases []eval.Case
 	var results []eval.CaseResult
-	for _, name := range strings.Split(*boards, ",") {
+	names := strings.Split(*boards, ",")
+	if *boards == "all" {
+		names = corpusBoards(*corpus)
+	}
+	for _, name := range names {
+		if *baseline {
+			if !*useSolver {
+				log.Fatal("aieval: -baseline requires -solver")
+			}
+			c, res, ok := runBaseline(ctx, runner, ceil, *corpus, name)
+			if ok {
+				cases = append(cases, c)
+				results = append(results, res)
+			}
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(*corpus, name+".kicad_pcb"))
 		if err != nil {
 			log.Fatalf("aieval: %v", err)
@@ -108,6 +125,56 @@ func main() {
 	m := rep.Metrics
 	fmt.Printf("model=%s cases=%d solved=%.2f presented=%d presented_with_new_errors=%d hallucinated=%d cost_usd=%.4f (known=%v)\nreport: %s\n",
 		rep.Model, m.Cases, m.SolvedFraction, m.Presented, m.PresentedWithNewErrors, m.HallucinatedIDs, m.CostUSD, m.CostKnown, path)
+}
+
+// corpusBoards lists the corpus board names (file names without extension), sorted.
+func corpusBoards(dir string) []string {
+	files, err := filepath.Glob(filepath.Join(dir, "*.kicad_pcb"))
+	if err != nil {
+		log.Fatalf("aieval: %v", err)
+	}
+	var names []string
+	for _, f := range files {
+		names = append(names, strings.TrimSuffix(filepath.Base(f), ".kicad_pcb"))
+	}
+	sort.Strings(names)
+	return names
+}
+
+// runBaseline runs the solver on a board's own error violations that triage marks auto-fixable. ok is false
+// when the board could not be run or has nothing fixable; failures are logged, not fatal, so one unreadable
+// corpus file does not end a whole-corpus run.
+func runBaseline(ctx context.Context, runner drc.Runner, ceil budget.Ceilings, corpus, name string) (eval.Case, eval.CaseResult, bool) {
+	raw, err := os.ReadFile(filepath.Join(corpus, name+".kicad_pcb"))
+	if err != nil {
+		log.Printf("aieval: %s: %v", name, err)
+		return eval.Case{}, eval.CaseResult{}, false
+	}
+	text := string(raw)
+	base, err := runner.Run(ctx, text, 20241229)
+	if err != nil {
+		log.Printf("%s: SKIP baseline DRC failed: %v", name, err)
+		return eval.Case{}, eval.CaseResult{}, false
+	}
+	c := eval.Case{Name: name, Kind: "baseline", Board: text, FormatVersion: 20241229, Report: base}
+	groups, _ := agent.Triage(base)
+	for _, g := range groups {
+		if g.Fixability == agent.FixAuto {
+			c.Targets = append(c.Targets, g.Violations...)
+		}
+	}
+	if len(c.Targets) == 0 {
+		log.Printf("%s: SKIP no auto-fixable errors (%d errors total)", name, base.ErrorCount())
+		return eval.Case{}, eval.CaseResult{}, false
+	}
+	res, err := eval.RunCaseSolver(ctx, c, runner, ceil)
+	if err != nil {
+		log.Printf("%s: SKIP %v", name, err)
+		return eval.Case{}, eval.CaseResult{}, false
+	}
+	log.Printf("%s: %s cleared %d/%d introduced=%d errors_before=%d errors_after=%d drc=%d stop=%q", name, res.Verdict,
+		res.Result.Cleared, res.Result.Targeted, res.Result.IntroducedErrors, res.Result.ErrorsBefore, res.Result.ErrorsAfter, res.Result.DRCRuns, res.Result.StopReason)
+	return c, res, true
 }
 
 // tracingModel logs each tool call the model makes and the last tool result it was shown.
