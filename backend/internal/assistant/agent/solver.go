@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"sort"
 
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/boardctx"
 	"github.com/15b4t/pcb_design_ai/backend/internal/assistant/budget"
@@ -38,27 +39,41 @@ func (r *run) solve(ctx context.Context, targets []string) ProposalResult {
 	var winText string
 	solved := map[string]bool{}
 	var stopErr error
+	// Pass 1 tries only copper narrowing on every target (one or two DRC runs each); pass 2 spends what is
+	// left on blind footprint moves. A single pass would let a hopeless violation burn dozens of runs on
+	// moves before the cheap fixes for the other violations were ever reached.
 search:
-	for _, id := range targets {
-		v := violationByID(r.base, id)
-		if v == nil || solved[v.Fingerprint] {
-			continue
-		}
-		for _, cand := range r.candidates(*v) {
-			if err := r.meter.Iteration(); err != nil {
-				stopErr = err
-				break search
+	for _, pass := range []func(drc.Violation) []ops.Op{r.narrowOnly, r.candidates} {
+		for _, id := range targets {
+			v := violationByID(r.base, id)
+			if v == nil || solved[v.Fingerprint] {
+				continue
 			}
-			ok, err := r.try(ctx, kept, cand, v.Fingerprint)
-			if err != nil {
-				stopErr = err
-				break search
+			// Candidates are sized from the kept edits only, never from a rejected trial left on the fork.
+			if err := r.rebuild(kept); err != nil {
+				return r.finish(OutcomeProposerFail, err.Error())
 			}
-			if ok {
-				kept = append(kept, cand)
-				winRep, winText = r.checked, r.checkedText
-				solved[v.Fingerprint] = true
-				break
+			for _, cand := range pass(*v) {
+				if err := r.meter.Iteration(); err != nil {
+					stopErr = err
+					break search
+				}
+				ok, err := r.try(ctx, kept, cand, v.Fingerprint)
+				if err != nil {
+					stopErr = err
+					break search
+				}
+				if ok {
+					kept = append(kept, cand)
+					winRep, winText = r.checked, r.checkedText
+					solved[v.Fingerprint] = true
+					// One edit can clear several violations (shrinking a via that crowds many tracks); do
+					// not stack redundant edits on the ones it already cleared.
+					for _, c := range drc.Compare(r.base, *winRep).Cleared {
+						solved[c.Fingerprint] = true
+					}
+					break
+				}
 			}
 		}
 	}
@@ -127,6 +142,7 @@ var compass = [8][2]float64{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, 
 // violation's item positions. Components are found by position, never by reference designator.
 func (r *run) candidates(v drc.Violation) []ops.Op {
 	snap := r.prop.Snapshot()
+	var out []ops.Op
 	var comps []boardctx.Component
 	for _, c := range snap.Components {
 		if c.Locked {
@@ -148,7 +164,6 @@ func (r *run) candidates(v drc.Violation) []ops.Op {
 	if hint != nil {
 		dirs = append([][2]float64{*hint, {-hint[0], -hint[1]}}, dirs...)
 	}
-	var out []ops.Op
 	for _, f := range []float64{1.1, 1.6, 2.5, 4} { // smallest moves first, across all components and directions
 		d := math.Round((short*f+0.05)*1000) / 1000
 		for _, c := range comps {
@@ -159,4 +174,74 @@ func (r *run) candidates(v drc.Violation) []ops.Op {
 		}
 	}
 	return out
+}
+
+// DefaultMaxCopperReduction is the largest fraction of a track's width or a via's diameter the solver may
+// remove. It is a design-judgment limit, not a fabrication rule: real DRC still decides whether the
+// narrowed copper is legal (track-width, annular-ring and via-size rules), and the review card shows every
+// edit so a person can reject one that is electrically unwise (current capacity, impedance).
+const DefaultMaxCopperReduction = 0.25
+
+// narrowedTo returns the smallest reduced width (or via diameter) that closes shortfall on a copper object
+// of size cur: the gap grows by half the size reduction, so the reduction is twice the shortfall plus a
+// small margin. It reports false when that exceeds the allowed fraction of cur.
+func narrowedTo(cur, shortfall, maxReduction float64) (float64, bool) {
+	if cur <= 0 || shortfall <= 0 || maxReduction <= 0 {
+		return 0, false
+	}
+	to := math.Round((cur-2*(shortfall+0.01))*1000) / 1000
+	if to <= 0 || to < cur*(1-maxReduction) {
+		return 0, false
+	}
+	return to, true
+}
+
+// narrowCandidates are edit_object ops that shrink a track or via named by the violation just enough to
+// close its clearance shortfall, smallest relative reduction first. Objects are addressed by the UUID the
+// violation carries. Footprint moves are tried after these: narrowing cannot disconnect anything.
+func (r *run) narrowCandidates(v drc.Violation, snap *boardctx.Snapshot) []ops.Op {
+	maxRed := r.p.MaxCopperReduction
+	if maxRed == 0 {
+		maxRed = DefaultMaxCopperReduction
+	}
+	g := boardctx.GapOf(v)
+	if g == nil || maxRed < 0 {
+		return nil
+	}
+	type cand struct {
+		op  ops.Op
+		red float64
+	}
+	var cs []cand
+	for _, it := range v.Items {
+		for _, sg := range snap.Segments {
+			if sg.ID != it.UUID {
+				continue
+			}
+			if to, ok := narrowedTo(sg.Width, g.ShortfallMM, maxRed); ok {
+				b, _ := json.Marshal(map[string]float64{"width": to})
+				cs = append(cs, cand{ops.Op{Name: "edit_object", Target: sg.ID, Params: b}, (sg.Width - to) / sg.Width})
+			}
+		}
+		for _, via := range snap.Vias {
+			if via.ID != it.UUID {
+				continue
+			}
+			if to, ok := narrowedTo(via.Size, g.ShortfallMM, maxRed); ok {
+				b, _ := json.Marshal(map[string]float64{"size": to})
+				cs = append(cs, cand{ops.Op{Name: "edit_object", Target: via.ID, Params: b}, (via.Size - to) / via.Size})
+			}
+		}
+	}
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].red < cs[j].red })
+	out := make([]ops.Op, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.op)
+	}
+	return out
+}
+
+// narrowOnly is the first-pass candidate source: copper narrowing for the violation, on the current fork.
+func (r *run) narrowOnly(v drc.Violation) []ops.Op {
+	return r.narrowCandidates(v, r.prop.Snapshot())
 }

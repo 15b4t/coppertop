@@ -152,3 +152,34 @@ func TestReportShape(t *testing.T) {
 		t.Fatalf("%+v", rep)
 	}
 }
+
+// A real board's own baseline errors (no synthetic perturbation): the solver's copper narrowing must clear a
+// meaningful share of the clearance errors on suzyqboard with real DRC and introduce no error.
+func TestSolverClearsRealClearanceErrorsByNarrowingCopper(t *testing.T) {
+	r := realRunner(t)
+	txt := boardText(t, "suzyqboard")
+	base, err := r.Run(context.Background(), txt, fmtV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Case{Name: "suzyqboard-real", Board: txt, FormatVersion: fmtV, Report: base}
+	for _, v := range base.Violations {
+		if v.Severity == "error" && v.Category == drc.CatClearance {
+			c.Targets = append(c.Targets, v.ID)
+		}
+	}
+	ceil := budget.DefaultCeilings()
+	ceil.MaxIterations, ceil.MaxDRCRuns, ceil.WallClock = 500, 80, 20*time.Minute
+	res, err := RunCaseSolver(context.Background(), c, r, ceil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := res.Result
+	if x.IntroducedErrors != 0 {
+		t.Fatalf("a presented solver result must introduce no error: %+v", x)
+	}
+	if x.Proposal == nil || x.Cleared < 10 {
+		t.Fatalf("expected at least 10 of %d clearance errors cleared, got outcome=%s cleared=%d stop=%q", x.Targeted, x.Outcome, x.Cleared, x.StopReason)
+	}
+	t.Logf("outcome=%s cleared=%d/%d ops=%d drc=%d", x.Outcome, x.Cleared, x.Targeted, len(x.Ops), x.DRCRuns)
+}

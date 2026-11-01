@@ -107,6 +107,9 @@ type Proposer struct {
 	FormatVersion int
 	RetryBackoff  time.Duration
 	OnEvent       func(kind, detail string)
+	// MaxCopperReduction caps how much the deterministic solver may narrow a track or via, as a fraction
+	// of its current size. Zero means DefaultMaxCopperReduction; negative disables narrowing.
+	MaxCopperReduction float64
 }
 
 // Tools returns the read tools, one tool per allowed op, and check_drc.
