@@ -223,7 +223,7 @@ func Arcs(root kicad.Node, nt *kicad.NetTable) []float32 {
 // placement, and are out of the BOARD_LOAD_META payload's stated scope.
 //
 // Deviation from the original Phase 1 spec's prose
-// (docs/architecture/archive/phase_01.md §6.3, historical/frozen --
+// (docs/history/architecture/phase_01.md §6.3, historical/frozen --
 // CLAUDE.md), recorded rather than silently resolved: the spec's
 // "graphics" stride (6 floats: two endpoints + width + kind) has no room
 // for the curvature (a third point) a client would need to flatten an arc

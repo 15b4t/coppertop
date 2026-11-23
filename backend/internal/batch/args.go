@@ -30,7 +30,7 @@ func (s OperationSpec) SingleOutputName(inputFilename string) string {
 // operationSpecs holds only operations this package has verified against a
 // real kicad-cli invocation (batch_test.go). OpDRC/OpERC were verified
 // 2026-08-14 against the real kicad/kicad:9.0 Docker image (7.0.11 still
-// has no such subcommand at all, docs/plan/phase_02.md OQ-15) --
+// has no such subcommand at all, docs/history/plan/phase_02.md OQ-15) --
 // `kicad-cli pcb drc --format json --output <path> <input>` and
 // `kicad-cli sch erc --format json --output <path> <input>` were both run
 // by hand against real corpus/demo files before being added here.

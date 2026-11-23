@@ -11,7 +11,7 @@ import (
 // symbol graphics, no pin shapes, no line styles) -- it exists to prove
 // this spike's extracted data is positionally correct and end-to-end
 // usable for a render, which is this spike's bar
-// (docs/plan/phase_02.md §2.4's schematic-format-spike bullet:
+// (docs/history/plan/phase_02.md §2.4's schematic-format-spike bullet:
 // "faithfully... symbols, wires, at minimum"), not to be a production
 // schematic view.
 //

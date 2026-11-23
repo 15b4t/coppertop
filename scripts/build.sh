@@ -2,14 +2,15 @@
 # Builds the backend binary and the frontend bundle into dist/.
 #
 #   scripts/build.sh              build for this machine
-#   scripts/build.sh --release    cross-compile archives for linux, macOS and Windows (amd64 and arm64)
+#   scripts/build.sh --release    cross-compile archives for linux and macOS (amd64 and arm64)
 #
 # Environment:
 #   VERSION             version string for archive names (default: git describe, else "dev")
 #   VITE_API_BASE_URL   backend URL baked into the frontend (default http://localhost:8080)
 #   VITE_DEV_API_KEY    dev API key baked into the frontend (default change-me-for-local-dev)
 #
-# The backend is pure Go (CGO_ENABLED=0), so cross-compiling needs nothing but the Go toolchain.
+# The backend is pure Go (CGO_ENABLED=0), so cross-compiling needs nothing but the Go toolchain. Windows is not
+# a target: the kicad-cli sandbox uses Unix process groups (run it under WSL or Docker instead).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,24 +43,20 @@ if [ "$RELEASE" -eq 0 ]; then
   exit 0
 fi
 
-for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   os="${target%/*}"; arch="${target#*/}"
   name="pcb-editor_${VERSION}_${os}_${arch}"
   stage="$DIST/$name"
-  bin="pcb-server"; [ "$os" = "windows" ] && bin="pcb-server.exe"
+  bin="pcb-server"
   log "building $name"
   mkdir -p "$stage"
   build_backend "$os" "$arch" "$stage/$bin"
   cp -r "$DIST/web" "$stage/web"
   cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/docker-compose.yml" "$stage/"
   cp "$ROOT/backend/.env.example" "$stage/.env.example"
-  if [ "$os" = "windows" ]; then
-    (cd "$DIST" && zip -qr "$name.zip" "$name")
-  else
-    tar -C "$DIST" -czf "$DIST/$name.tar.gz" "$name"
-  fi
+  tar -C "$DIST" -czf "$DIST/$name.tar.gz" "$name"
   rm -rf "$stage"
 done
-(cd "$DIST" && sha256sum *.tar.gz *.zip > SHA256SUMS)
+(cd "$DIST" && sha256sum *.tar.gz > SHA256SUMS)
 log "done: $DIST"
 ls -1 "$DIST"

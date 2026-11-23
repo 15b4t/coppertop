@@ -14,7 +14,7 @@ import (
 // used to shift every later such key in anything re-deriving ids from the
 // live document, while s.Index kept the old numbering -- so a client that
 // re-derived ids could address a different node (pre6-8,
-// docs/spikes/pre_phase_6_findings.md). The session now owns the ids:
+// docs/history/spikes/pre_phase_6_findings.md). The session now owns the ids:
 // they are assigned once and carried across Compact.
 
 const driftBoard = "../../testdata/boards/teensy_cv_frontpanel.kicad_pcb"

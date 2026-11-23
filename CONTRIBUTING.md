@@ -1,26 +1,28 @@
 # Contributing
 
-This project is currently maintained solo (plus AI coding agents working under `CLAUDE.md`'s
-instructions). This document exists so that stays true even as more work — human or
-AI-assisted — lands over time: a consistent style and a real review checkpoint before anything
-reaches `main`.
+**Pull requests are not being accepted yet.** Issues are welcome: bug reports, questions, and ideas. Please
+open one before writing code, and expect that it may not be acted on, since the project is maintained by one
+person and is no longer developed toward a product.
 
-`CLAUDE.md` is the operating manual for AI agents and covers the architecture-level rules (parser
-invariants, mutation order, protocol contracts, scope boundaries). This file covers everything
-else: how code should look, and how changes get from a branch into `main`.
+When reporting a bug, include the KiCad version that produced the file, what you did, and what you expected.
+If a board triggers it, say whether it can be shared. Do not attach files you do not have the right to share.
+Report security problems privately as described in [SECURITY.md](SECURITY.md), not in an issue.
+
+The rest of this page describes how the code is written, for your own use of the repository or for when pull
+requests open.
 
 ## Coding standards
 
 ### Go (`/backend`)
 
 - **Formatting is not negotiable.** `gofmt` output is the standard; `golangci-lint run` must report
-  zero issues before a PR is opened. Both are part of `make verify`.
+  zero issues before you commit. Both are part of `make verify`.
 - **Every exported identifier gets a doc comment**, enforced by `revive` via golangci-lint. Write
   it to explain *why*, not restate the signature — `// Session is the authoritative per-project
   state...` not `// Session is a struct`.
 - **Errors are wrapped, not swallowed.** Use `fmt.Errorf("doing X: %w", err)` at package
   boundaries so callers can `errors.Is`/`errors.As`. Don't `panic` outside the parser's own
-  documented adversarial-input guards (§7.1) — a malformed request is a `NACK`/`ERROR` reply, not
+  documented adversarial-input guards () — a malformed request is a `NACK`/`ERROR` reply, not
   a crash.
 - **Naming is idiomatic Go**: short receiver names (`s *Session`, not `session *Session`),
   `MixedCaps` (no underscores), package names are short lowercase nouns matching their directory.
@@ -54,63 +56,28 @@ else: how code should look, and how changes get from a branch into `main`.
 - **Comments explain the non-obvious**, not the code. If removing a comment wouldn't confuse a
   future reader, don't write it. No restating what a well-named function already says.
 - **No half-finished implementations, no speculative abstraction.** A bug fix doesn't need a
-  refactor bundled in; a one-shot script doesn't need a config system. See CLAUDE.md's
-  "Mistakes already made once" for the specific ways this has gone wrong before in this project.
+  refactor bundled in; a one-shot script doesn't need a config system. 
 - **Don't guess file-format facts.** This is a CLAUDE.md non-negotiable and applies to humans too:
   if you don't know how KiCad actually represents something, check a real file in
-  `testdata/boards/`, don't write a plausible-looking value.
+  a real board (`docs/test-boards.md`), don't write a plausible-looking value.
 
 ## Commit messages
 
-- **One line.** No body, no trailing footer.
-- **No AI attribution banners** ("Generated with...", "Co-Authored-By: Claude", etc.), from anyone
-  or anything committing to this repo.
-- Imperative mood, describes the *why* over the *what* where there's room: `Fix uuid/tstamp
-  footprint identity fallback for KiCad 7` beats `Update index.go`.
+One line, no body, imperative mood, describing the why where there is room: `Fix uuid/tstamp footprint
+identity fallback for KiCad 7` beats `Update index.go`.
 
-This applies per-commit on a branch; see below for how a branch's commits become a single entry
-on `main`.
+## Checks
 
-## Branching and PRs (GitHub Flow)
+`make verify` runs backend build, vet, test and lint and frontend lint, typecheck, test and bench. CI
+(`.github/workflows/ci.yml`) runs the same command against a real Postgres service container. Tests that need
+real boards skip themselves unless you run `make test-boards` first.
 
-`main` is the trunk and is expected to always pass `make verify`. All work — a one-line typo fix
-or a multi-day feature, human or AI-agent-driven — goes through a short-lived branch and a PR, not
-a direct push to `main`.
+## Layout
 
-1. **Branch off `main`.** Name it `<type>/<short-description>`, e.g. `feat/zone-fill-extraction`,
-   `fix/uuid-tstamp-fallback`, `chore/ci-setup`, `docs/contributing-guide`, `test/t12-perf-gate`.
-   Keep it short-lived — days, not weeks. If it's drifted far behind `main`, rebase before opening
-   or merging the PR.
-2. **Commit as you go**, following the commit message rules above. Run `make verify` locally
-   before pushing — CI will catch it either way, but don't rely on CI to find a `gofmt` diff.
-3. **Open a PR into `main`.** Describe *why*, not just what changed — link the spec section or
-   the relevant phase's `docs/plan/phase_0N.md` OQ it resolves if relevant. State which tests you ran, per
-   CLAUDE.md's "Definition of done" — a PR description that just says "should work" isn't enough
-   for this project's own stated standard.
-4. **CI must be green.** The `verify` GitHub Actions workflow runs the same `make verify` as
-   local dev (backend build/vet/test/lint against a real Postgres service container, frontend
-   lint/typecheck/test/build) on every PR and on every push to `main`.
-5. **Merge via squash-and-merge.** One PR becomes one commit on `main`, in the same one-line style
-   as any other commit — this keeps `main`'s history exactly as clean as an individual commit is
-   meant to be, regardless of how many WIP commits happened on the branch. Delete the branch after
-   merging.
-6. **No force-pushes to `main`, ever**, and treat force-pushing a shared branch (one someone else,
-   or another agent, might already be building on) the same way — rebase-and-force-push your own
-   solo branch freely, don't do it to one you don't own alone.
-
-### Recommended GitHub branch protection (not auto-applied)
-
-These aren't set automatically — apply them yourself in **Settings → Branches** for `main` if you
-want the workflow above actually enforced rather than just documented:
-
-- Require a pull request before merging (no direct pushes, including from repo admins, if you
-  want it airtight)
-- Require the `verify` status check to pass before merging
-- Require branches to be up to date with `main` before merging
-- Do not allow force pushes; do not allow deletion of `main`
-
-## CI
-
-`.github/workflows/verify.yml` runs `make verify` on every PR into `main` and every push to
-`main`, against a real `postgres:16-alpine` service container — the same gate as local dev, not a
-lighter CI-only substitute. If it's red, the PR isn't done regardless of what local testing showed.
+- `backend/internal/kicad`: the lossless parser and serializer, the highest-risk package.
+- `backend/internal/session`, `overlay`, `view`: edit sessions, proposal overlays, the flat view model.
+- `backend/internal/batch`: the `kicad-cli` sandbox.
+- `backend/internal/assistant`: the AI assistant (operations, proposals, DRC gate, solver, eval).
+- `backend/cmd/server`: HTTP and WebSocket handlers. `backend/cmd/aieval`: the AI evaluation tool.
+- `frontend/src/engine` (PixiJS, never imports React) and `frontend/src/ui` (React, never imports PixiJS).
+- `docs/`: architecture and status. `docs/history/`: original planning documents.

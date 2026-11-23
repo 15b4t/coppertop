@@ -137,7 +137,7 @@ const DEFAULT_ROUTING_SETTINGS: RoutingSettings = { width: 0.25, layer: "F.Cu", 
  * `clearance` is the one real (never fabricated) value the live-clearance
  * check (clearanceCheck.ts, R-PCB-10/R-PCB-11) is allowed to use -- same
  * "Default class only, not full per-net-class resolution" simplification
- * as trackWidth/viaDiameter/viaDrill (OQ-6, docs/plan/phase_07.md, is still
+ * as trackWidth/viaDiameter/viaDrill (OQ-6, docs/history/plan/phase_07.md, is still
  * open beyond that). The check simply doesn't run at all while this is
  * null, rather than falling back to any hardcoded number. */
 interface DefaultNetClassValues {

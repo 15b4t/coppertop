@@ -16,7 +16,7 @@ func parseCorpusBoard(t *testing.T, filename string) *kicad.Document {
 	t.Helper()
 	src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", filename))
 	if err != nil {
-		t.Skipf("corpus board %s not present locally (gitignored, see docs/ROADMAP.md RK-8): %v", filename, err)
+		t.Skipf("corpus board %s not present locally (gitignored, see docs/history/ROADMAP.md RK-8): %v", filename, err)
 	}
 	doc, err := kicad.ParseAsPCB(context.Background(), string(src))
 	if err != nil {

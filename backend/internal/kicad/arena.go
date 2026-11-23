@@ -25,7 +25,7 @@ import "fmt"
 // Note that this changes only the *encoding* of a span, never what a span is.
 // Leading/Raw/Trailing still reproduce the exact original bytes, so byte-exact
 // round-trip (T-1) holds by construction exactly as before -- see Node's doc
-// comment and docs/plan/phase_01.md §11 OQ-1.
+// comment and docs/history/plan/phase_01.md §11 OQ-1.
 //
 // # Text addressing
 //

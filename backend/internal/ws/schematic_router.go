@@ -76,7 +76,7 @@ func (r *SchematicRouter) Session() *schsession.Session { return r.sess }
 // and sends LEASE followed by a single SCHEMATIC_LOAD JSON frame -- unlike
 // the board's BOARD_LOAD (binary buffers, needed at PCB geometry scale),
 // this platform's own schematic scale (hundreds of symbols, per
-// docs/plan/phase_03.md §4's own "200 symbols <= 1.0s" target) doesn't
+// docs/history/plan/phase_03.md §4's own "200 symbols <= 1.0s" target) doesn't
 // need a binary buffer protocol, so the whole view model is one JSON frame,
 // reusing internal/schview.Extract exactly as the render-only viewer
 // (Slice 1) already does over plain HTTP.

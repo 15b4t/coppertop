@@ -34,7 +34,7 @@ type View =
  * Top-level view state machine: auth gate -> project dashboard -> placement
  * editor. Phase 1's App.tsx just rendered PCBEditor directly (which owned
  * its own single-file upload flow); now that real accounts and project
- * CRUD exist (docs/plan/phase_02.md), there's a real landing page and a real login gate in front
+ * CRUD exist (docs/history/plan/phase_02.md), there's a real landing page and a real login gate in front
  * of it. No router dependency is added here -- three views, switched by
  * plain state, is simpler than pulling in a routing library for this.
  *

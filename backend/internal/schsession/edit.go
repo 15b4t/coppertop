@@ -95,7 +95,7 @@ func (c editFieldsCommand) Apply(node kicad.Node) (Command, error) {
 		// round-trip tests never caught it because they only check
 		// byte-exactness, not real KiCad's own cross-field consistency
 		// rules. Single-sheet-only scope (never formally decided as a recorded
-		// product decision -- see docs/plan/phase_03.md's OQ-2) means
+		// product decision -- see docs/history/plan/phase_03.md's OQ-2) means
 		// there is exactly one (project (path ...)) to update,
 		// not the still-open multi-sheet-path question.
 		var instPrev string

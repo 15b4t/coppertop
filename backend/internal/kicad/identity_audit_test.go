@@ -74,7 +74,7 @@ func TestIdentityAuditAcrossCorpus(t *testing.T) {
 // never re-derive ids from its document -- session.Session owns them,
 // assigns them once and carries them across Compact (see
 // internal/session/identity_drift_test.go and
-// docs/spikes/pre_phase_6_findings.md, pre6-8). It also asserts the shift
+// docs/history/spikes/pre_phase_6_findings.md, pre6-8). It also asserts the shift
 // is exactly the positional one, so any change to this behavior is noticed.
 func TestDerivedIdentityStabilityUnderDelete(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/boards")

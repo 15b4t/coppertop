@@ -31,7 +31,7 @@ func readCorpus(t *testing.T, name string) string {
 }
 
 // TestParseSourceRoundTrip confirms the byte-exact round-trip guarantee
-// (docs/plan/phase_01.md T-1's discipline) extends to real .kicad_sch
+// (docs/history/plan/phase_01.md T-1's discipline) extends to real .kicad_sch
 // files through internal/kicad's completely unmodified lexer/parser/
 // serializer, once ParseSource's head-atom shim (documented on ParseSource
 // itself) sidesteps the parser's "kicad_pcb"-only root check the way it
@@ -43,7 +43,7 @@ func readCorpus(t *testing.T, name string) string {
 // Auto-discovers every *.kicad_sch in testdata/schematics/ (mirroring
 // internal/kicad/roundtrip_test.go's os.ReadDir approach for the PCB side)
 // rather than a hardcoded file list, so this is a real blocking gate for
-// S3-3 (docs/plan/phase_03.md) -- a new corpus file that fails to round-trip
+// S3-3 (docs/history/plan/phase_03.md) -- a new corpus file that fails to round-trip
 // now fails this test automatically, instead of silently never being
 // checked because nobody remembered to add its name to a list. Closes the
 // gap docs/architecture.md Part I §1.3 (docs/architecture/schematic-editor.md
@@ -431,7 +431,7 @@ func TestExtractAmpliHtSharedInstancePaths(t *testing.T) {
 // TestWriteSVGProducesNonEmptyOutput proves the extracted data is usable
 // end-to-end for a real render, not just structurally present -- this
 // spike's "render one real file faithfully" bar
-// (docs/plan/phase_02.md §2.4's schematic-format-spike bullet), even
+// (docs/history/plan/phase_02.md §2.4's schematic-format-spike bullet), even
 // though the deliverable format
 // here is a plain SVG dump rather than a production PixiJS view.
 func TestWriteSVGProducesNonEmptyOutput(t *testing.T) {

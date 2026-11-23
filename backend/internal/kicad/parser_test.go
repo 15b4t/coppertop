@@ -6,7 +6,7 @@ import (
 )
 
 // TestParseSerializeRoundTrip is a synthetic sanity check on hand-written
-// input, not the corpus-based T-1 blocking test (docs/plan/phase_01.md
+// input, not the corpus-based T-1 blocking test (docs/history/plan/phase_01.md
 // §10.2), which requires real KiCad-authored files and lives in
 // roundtrip_test.go once the benchmark corpus is sourced.
 func TestParseSerializeRoundTrip(t *testing.T) {

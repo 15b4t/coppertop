@@ -1,5 +1,5 @@
 // Package footprintlib implements the platform-hosted footprint library:
-// docs/plan/phase_02.md's R-LIB-1 (hosted, versioned, pinned footprint
+// docs/history/plan/phase_02.md's R-LIB-1 (hosted, versioned, pinned footprint
 // libraries seeded from KiCad's own standard libraries), R-LIB-2 (search by
 // name/keyword/field), and R-LIB-4 (a missing-footprint lookup fails
 // visibly, never silently substitutes). R-LIB-3 (per-project local

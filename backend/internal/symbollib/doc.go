@@ -1,5 +1,5 @@
 // Package symbollib implements the platform-hosted schematic symbol
-// library: docs/plan/phase_03.md §2.4's R-LIB-5 (hosted, versioned, pinned
+// library: docs/history/plan/phase_03.md §2.4's R-LIB-5 (hosted, versioned, pinned
 // symbol libraries seeded from KiCad's own standard libraries), R-LIB-6
 // (search by name/keyword/field), and R-LIB-9 (a missing-symbol lookup
 // fails visibly, never silently substitutes). R-LIB-8 (per-project local

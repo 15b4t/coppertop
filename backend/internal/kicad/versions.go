@@ -32,7 +32,7 @@ var LegacyExcludedVersions = map[string]bool{
 }
 
 // SupportedVersions is the explicit allowlist of (version ...) integers this
-// backend accepts for write access. Per OQ-2 (docs/plan/phase_01.md
+// backend accepts for write access. Per OQ-2 (docs/history/plan/phase_01.md
 // §11), every entry here must be confirmed against a real exported file,
 // never recalled from memory:
 //
@@ -60,7 +60,7 @@ var LegacyExcludedVersions = map[string]bool{
 //     board near the medium tier's target complexity could be found (see
 //     SOURCES.md) -- not a guess, a verified fact about a real file.
 //   - "20240108": KiCad 8.0 (generator_version "8.0"). Added 2026-09-01
-//     during Track 0 corpus expansion (docs/ROADMAP.md), confirmed against
+//     during Track 0 corpus expansion (docs/history/ROADMAP.md), confirmed against
 //     5 independent real, permissively-licensed corpus boards --
 //     OpenMD.kicad_pcb, ds4typec.kicad_pcb, megadesk.kicad_pcb,
 //     openmower.kicad_pcb, xrp_controller.kicad_pcb (see

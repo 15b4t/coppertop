@@ -1,0 +1,26 @@
+name: Bug report
+description: Something does not work as expected
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: kicad
+    attributes:
+      label: KiCad version that produced the file (if a file is involved)
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit of this project
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      render: shell

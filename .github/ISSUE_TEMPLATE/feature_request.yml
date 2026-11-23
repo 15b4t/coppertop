@@ -1,0 +1,9 @@
+name: Idea or question
+description: Suggest something or ask how something works
+body:
+  - type: textarea
+    id: body
+    attributes:
+      label: What would you like to see, or what do you want to know?
+    validations:
+      required: true

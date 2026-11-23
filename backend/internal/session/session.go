@@ -40,7 +40,7 @@ type Session struct {
 	undoStack []undoEntry
 	redoStack []undoEntry
 
-	// baseSnap/acc are R-AI-3's dual-write bookkeeping (docs/plan/
+	// baseSnap/acc are R-AI-3's dual-write bookkeeping (docs/history/plan/
 	// phase_06.md): an independent, immutable snapshot of the document
 	// (baseSnap) plus a staging area for equivalent overlay entries (acc),
 	// kept alongside the live arena mutation this package has always done.

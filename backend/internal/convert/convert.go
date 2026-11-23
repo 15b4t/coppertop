@@ -1,8 +1,8 @@
 // Package convert turns a foreign-CAD-format PCB file into a real
-// .kicad_pcb, for cross-platform import (docs/plan/phase_02.md's §2.3
+// .kicad_pcb, for cross-platform import (docs/history/plan/phase_02.md's §2.3
 // "Cross-platform PCB import" -- landed inside Phase 2, never part of its
 // original plan; see that section for the still-open Product question
-// this raises against docs/ROADMAP.md's own deferred-scope list). It is a
+// this raises against docs/history/ROADMAP.md's own deferred-scope list). It is a
 // separate, smaller sandbox
 // from internal/batch, not an extension of it: internal/batch's
 // OperationSpec/Run() are built specifically around `kicad-cli <fixed argv>

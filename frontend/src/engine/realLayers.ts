@@ -38,7 +38,7 @@ export type RealLayerId =
  * Maps a pad/segment/via layerMask (1 F.Cu, 2 B.Cu, 4 inner, 8 all-copper/
  * through -- backend/internal/view's padLayerMask/segmentLayerMask/
  * viaLayerMask convention, mirrored in bake.ts's own Segment/Via/Pad doc
- * comments) to which real copper toggle(s) gate it. OQ-5 (docs/plan/
+ * comments) to which real copper toggle(s) gate it. OQ-5 (docs/history/plan/
  * phase_01.md, "do inner copper layers need individual visibility") stays
  * resolved as "no dedicated inner toggle" for this pass: an inner or
  * through-hole object is gated by BOTH F.Cu and B.Cu ("either" rule --

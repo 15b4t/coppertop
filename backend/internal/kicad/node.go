@@ -30,7 +30,7 @@ const (
 // last child and this list's closing ")". This makes byte-exact round-trip
 // (T-1) hold by construction for anything the tree doesn't mutate, instead
 // of depending on a guessed pretty-printer -- see OQ-1 in
-// docs/plan/phase_01.md §11.
+// docs/history/plan/phase_01.md §11.
 //
 // A Node is a small value (a document pointer and an arena index), not a
 // heap object: copy it freely, compare two with == to test node identity,

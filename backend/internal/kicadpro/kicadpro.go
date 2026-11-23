@@ -1,6 +1,6 @@
 // Package kicadpro implements lossless, byte-exact parsing and
 // serialization of .kicad_pro project files (JSON), resolving Phase 2's
-// OQ-11 (docs/plan/phase_02.md §2.2, see also
+// OQ-11 (docs/history/plan/phase_02.md §2.2, see also
 // docs/architecture/storage-and-revisions.md).
 //
 // Unlike internal/kicad's hand-rolled lossless tree (Leading/Trailing

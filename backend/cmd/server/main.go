@@ -250,8 +250,8 @@ type EvictionConfig struct {
 // EVICTION_IDLE_TIMEOUT / EVICTION_MAX_RESIDENT (evictionConfigFromEnv
 // below), following the same env-configurable-with-a-documented-default
 // pattern as ISS-03's RetentionConfig -- deliberately not hardcoded to a
-// single "correct" number, because nothing in docs/ROADMAP.md or any
-// docs/plan/phase_0N.md states a target concurrent-user or concurrent-
+// single "correct" number, because nothing in docs/history/ROADMAP.md or any
+// docs/history/plan/phase_0N.md states a target concurrent-user or concurrent-
 // project count to derive one from (verified by direct search before this
 // was written). defaultEvictionIdleTimeout is a conservative guess at a
 // reasonable "stepped away" grace period, not a measured number.

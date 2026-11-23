@@ -1,7 +1,7 @@
 // Update-PCB-from-schematic (Phase 3 slice 5, see
 // docs/architecture/schematic-editor.md's "Schematic → PCB sync:
 // forward-instantiation only"). Single-sheet-only scope (never formally
-// decided as a recorded product decision -- see docs/plan/phase_03.md's
+// decided as a recorded product decision -- see docs/history/plan/phase_03.md's
 // OQ-2): a
 // netlist component is matched against an existing board footprint by
 // Reference alone -- a real, disclosed open question (a symbol

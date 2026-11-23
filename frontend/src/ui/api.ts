@@ -5,7 +5,7 @@
 // query param/header, internal/auth's old stub). The backend has since
 // moved on to real accounts (internal/auth.Service: signup, email
 // verification, login/logout session tokens, password reset --
-// docs/plan/phase_02.md) -- this module now speaks that
+// docs/history/plan/phase_02.md) -- this module now speaks that
 // protocol instead.
 import { SseParser, type AssistantEvent, type ProposalView } from "./assistantStream";
 import type { Violation, ViolationItem } from "../shared/violations";
@@ -24,7 +24,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080
 // immune to an XSS that can already run arbitrary JS in this origin -- an
 // httpOnly cookie would be, but the backend has no cookie-issuing login
 // flow to pair with one (and no CSRF protection yet either, per
-// docs/plan/phase_02.md's own
+// docs/history/plan/phase_02.md's own
 // "not yet built" note), so that option doesn't actually exist today.
 //
 // Given that, sessionStorage over localStorage is the lower-blast-radius
@@ -34,7 +34,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080
 // exposure window and a smaller blast radius for the same fundamental
 // JS-readability constraint, at the cost of the user having to log in
 // again in a fresh tab. If a real cookie-based flow is ever added
-// (docs/plan/phase_02.md's own flagged follow-up), this should move to that instead.
+// (docs/history/plan/phase_02.md's own flagged follow-up), this should move to that instead.
 const TOKEN_KEY = "pcb_session_token";
 
 export function getToken(): string | null {
