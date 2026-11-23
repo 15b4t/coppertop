@@ -20,6 +20,9 @@ func mustSchematic(t *testing.T) *kicad.Document {
 	t.Helper()
 	src, err := os.ReadFile("../../testdata/schematics/Arduino_Uno.kicad_sch")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatal(err)
 	}
 	doc, err := schview.ParseSource(context.Background(), string(src))

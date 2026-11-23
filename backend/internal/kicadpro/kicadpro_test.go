@@ -11,6 +11,9 @@ func readFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading fixture %s: %v", name, err)
 	}
 	return data

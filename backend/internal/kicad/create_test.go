@@ -48,6 +48,9 @@ func parseCorpusBoard(t *testing.T, filename string) *Document {
 	t.Helper()
 	src, err := os.ReadFile("../../testdata/boards/" + filename)
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", filename, err)
 	}
 	doc, err := ParseAsPCB(context.Background(), string(src))

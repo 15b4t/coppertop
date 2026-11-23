@@ -31,6 +31,9 @@ func TestObservedTypes(t *testing.T) {
 	for _, b := range []string{"medium", "small", "openbook_c1", "qron0b", "esp32s3_devboard", "ergotravel"} {
 		src, err := os.ReadFile("../../../testdata/boards/" + b + ".kicad_pcb")
 		if err != nil {
+			if os.IsNotExist(err) {
+				t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+			}
 			continue
 		}
 		rep, err := r.Run(context.Background(), string(src), 20241229)

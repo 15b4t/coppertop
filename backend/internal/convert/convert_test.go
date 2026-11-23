@@ -30,6 +30,9 @@ func realEasyEDAFixture(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "imports", "easyeda", "AVR-ZIF-programming-socket.json"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading fixture: %v", err)
 	}
 	return data

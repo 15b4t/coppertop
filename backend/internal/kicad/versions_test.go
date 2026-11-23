@@ -25,6 +25,9 @@ func TestIsSupportedVersion(t *testing.T) {
 func TestCorpusVersionsAreAllowlisted(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/boards")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading testdata/boards: %v", err)
 	}
 	for _, e := range entries {
@@ -33,6 +36,9 @@ func TestCorpusVersionsAreAllowlisted(t *testing.T) {
 		}
 		src, err := os.ReadFile("../../testdata/boards/" + e.Name())
 		if err != nil {
+			if os.IsNotExist(err) {
+				t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+			}
 			t.Fatal(err)
 		}
 		doc, err := ParseAsPCB(context.Background(), string(src))

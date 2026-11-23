@@ -25,6 +25,9 @@ func newRealCorpusSession(t *testing.T, filename string) *Session {
 	t.Helper()
 	src, err := os.ReadFile("../../testdata/schematics/" + filename)
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", filename, err)
 	}
 	return newTestSession(t, string(src))

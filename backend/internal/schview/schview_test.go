@@ -22,6 +22,9 @@ func readCorpus(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(testdataDir(t), name))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", name, err)
 	}
 	return string(b)
@@ -54,6 +57,9 @@ func readCorpus(t *testing.T, name string) string {
 func TestParseSourceRoundTrip(t *testing.T) {
 	entries, err := os.ReadDir(testdataDir(t))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", testdataDir(t), err)
 	}
 	var files []string

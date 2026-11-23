@@ -54,6 +54,9 @@ func mediumBoard(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", "medium.kicad_pcb"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading medium.kicad_pcb: %v", err)
 	}
 	return data
@@ -63,6 +66,9 @@ func smallBoard(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", "small.kicad_pcb"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading small.kicad_pcb: %v", err)
 	}
 	return data
@@ -256,6 +262,9 @@ func largeBoard(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", "large.kicad_pcb"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading large.kicad_pcb: %v", err)
 	}
 	return data
@@ -398,6 +407,9 @@ func arduinoSchematic(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "schematics", "Arduino_Uno.kicad_sch"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading Arduino_Uno.kicad_sch: %v", err)
 	}
 	return data

@@ -285,6 +285,9 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", boardsDir, err)
 	}
 
@@ -313,6 +316,9 @@ func TestDualWriteFidelityAcrossCorpus(t *testing.T) {
 			t.Parallel()
 			src, err := os.ReadFile(filepath.Join(boardsDir, e.Name()))
 			if err != nil {
+				if os.IsNotExist(err) {
+					t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+				}
 				t.Fatal(err)
 			}
 			doc, err := kicad.ParseAsPCB(context.Background(), string(src))

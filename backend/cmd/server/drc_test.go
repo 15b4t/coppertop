@@ -23,6 +23,9 @@ func realSmallBoard(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "boards", "small.kicad_pcb"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading small.kicad_pcb: %v", err)
 	}
 	return string(data)

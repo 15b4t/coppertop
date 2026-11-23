@@ -17,6 +17,9 @@ import (
 func TestIdentityAuditAcrossCorpus(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/boards")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatal(err)
 	}
 	var boards, nodes, native, derived int
@@ -26,6 +29,9 @@ func TestIdentityAuditAcrossCorpus(t *testing.T) {
 		}
 		src, err := os.ReadFile(filepath.Join("../../testdata/boards", e.Name()))
 		if err != nil {
+			if os.IsNotExist(err) {
+				t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+			}
 			t.Fatal(err)
 		}
 		doc, err := ParseAsPCB(context.Background(), string(src))
@@ -73,6 +79,9 @@ func TestIdentityAuditAcrossCorpus(t *testing.T) {
 func TestDerivedIdentityStabilityUnderDelete(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/boards")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatal(err)
 	}
 	keep := func(n Node) bool { return n.Kind() == KindList && fullyIndexedTopLevelKinds[n.Head()] }
@@ -83,6 +92,9 @@ func TestDerivedIdentityStabilityUnderDelete(t *testing.T) {
 		}
 		src, err := os.ReadFile(filepath.Join("../../testdata/boards", e.Name()))
 		if err != nil {
+			if os.IsNotExist(err) {
+				t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+			}
 			t.Fatal(err)
 		}
 		doc, err := ParseAsPCB(context.Background(), string(src))

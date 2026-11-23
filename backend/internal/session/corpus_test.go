@@ -19,6 +19,9 @@ func TestT2MutationDiffScoping(t *testing.T) {
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading %s: %v", boardsDir, err)
 	}
 

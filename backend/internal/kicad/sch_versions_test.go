@@ -24,6 +24,9 @@ func TestIsSupportedSchematicVersion(t *testing.T) {
 func TestSchematicCorpusVersionsAreAllowlisted(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/schematics")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading testdata/schematics: %v", err)
 	}
 	for _, e := range entries {
@@ -32,6 +35,9 @@ func TestSchematicCorpusVersionsAreAllowlisted(t *testing.T) {
 		}
 		src, err := os.ReadFile("../../testdata/schematics/" + e.Name())
 		if err != nil {
+			if os.IsNotExist(err) {
+				t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+			}
 			t.Fatal(err)
 		}
 		doc, err := ParseAsSchematic(context.Background(), string(src))

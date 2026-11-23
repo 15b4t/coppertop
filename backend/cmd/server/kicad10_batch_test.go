@@ -22,6 +22,9 @@ func TestNewBatchSandboxRunsRealDRCAgainstV10Board(t *testing.T) {
 
 	src, err := os.ReadFile("../../testdata/boards/small_v10.kicad_pcb")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading small_v10.kicad_pcb: %v", err)
 	}
 

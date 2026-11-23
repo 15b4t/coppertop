@@ -244,6 +244,9 @@ func TestCreateZoneRejectsDegenerateOutline(t *testing.T) {
 func TestCreateZoneOverRealisticBoardIsFast(t *testing.T) {
 	src, err := os.ReadFile("../../testdata/boards/medium.kicad_pcb")
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("test data not present; run scripts/fetch-test-boards.sh")
+		}
 		t.Fatalf("reading medium.kicad_pcb: %v", err)
 	}
 	s := newTestSession(t, string(src))
