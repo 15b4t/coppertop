@@ -4,7 +4,7 @@
 
 **Document:** Phase 5 Plan (as-built record)
 
-**Version:** v1.0.0 (rewritten 2026-09-09 as part of the docs restructure — see `docs/ROADMAP.md`)
+**Version:** v1.0.0 (rewritten 2026-09-09 as part of the docs restructure — see `docs/history/ROADMAP.md`)
 
 **Status: Done.** Gerber and drill export shipped 2026-09-01; pick-and-place export, BOM export, a
 fabrication-drawing PDF, a real pre-flight readiness check, and a combined "Generate package"
@@ -20,7 +20,7 @@ Phase 4 (UI/UX Redesign) had barely started, entirely out of the sequence the or
 The real dependency is narrower than "Phase 4": manufacturing export only needs a project that can
 produce a finished, syntactically valid `.kicad_pcb`/`.kicad_sch` pair — which Phases 1-3 already
 provide — plus the `kicad-cli` batch-tooling sandbox (Phase 2, architecture Δ3). Recorded here
-honestly rather than quietly dropping the old dependency line, per `docs/ROADMAP.md`'s restructure
+honestly rather than quietly dropping the old dependency line, per `docs/history/ROADMAP.md`'s restructure
 note.
 
 ---

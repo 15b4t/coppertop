@@ -4,14 +4,14 @@
 
 **Document:** Phase 2 Plan (the *what* and *why*) — as-built record
 
-**Version:** v1.0.0 (rewritten 2026-09-09 as part of the docs restructure, see `docs/ROADMAP.md`'s
+**Version:** v1.0.0 (rewritten 2026-09-09 as part of the docs restructure, see `docs/history/ROADMAP.md`'s
 restructure note)
 
 **Status:** Done. This document's primary content is now what this phase actually is, as shipped —
 not the original pre-build plan with a reconciliation bolted on. Original intent survives only where
 it still matches reality, or as brief historical color.
 
-**Depends on:** Phase 1 (`docs/plan/phase_01.md`), complete.
+**Depends on:** Phase 1 (`docs/history/plan/phase_01.md`), complete.
 
 **For mechanism depth**, this phase's work is described across four topical docs rather than one
 phase-delta doc: `docs/architecture/session-and-protocol.md` (object lifecycle protocol),
@@ -19,7 +19,7 @@ phase-delta doc: `docs/architecture/session-and-protocol.md` (object lifecycle p
 retained-checkpoint mechanism that landed after this phase originally shipped), `docs/architecture/manufacturing-and-batch-tooling.md`
 (the `kicad-cli` sandbox), and `docs/architecture/frontend-rendering-and-ui.md` (ratsnest, DRC panel).
 The old phase-delta doc this content used to live in is frozen at
-`docs/architecture/archive/phase_02.md` — treat it as historical, not current.
+`docs/history/architecture/phase_02.md` — treat it as historical, not current.
 
 ---
 
@@ -32,7 +32,7 @@ a `kicad-cli` sandbox that every later phase depends on. It shipped 2026-08-13/1
 real capability afterward that was never part of its original plan (cross-platform PCB import,
 2026-09-01) — see §5.
 
-The positioning this phase serves (`docs/ROADMAP.md`): an experienced PCB designer can open an
+The positioning this phase serves (`docs/history/ROADMAP.md`): an experienced PCB designer can open an
 existing KiCad project, meaningfully edit the PCB side of it, run a real DRC pass, and get a file
 back that desktop KiCad opens without complaint. That flow is real and works today.
 
@@ -42,7 +42,7 @@ back that desktop KiCad opens without complaint. That flow is real and works tod
 
 - **Accounts and sessions** (`internal/auth`): email/password signup, verification, password reset,
   session management. Single-user-per-account only — no team accounts (Phase-8-and-beyond scope at
-  earliest; not currently on any roadmap phase, see `docs/ROADMAP.md`'s deferred list).
+  earliest; not currently on any roadmap phase, see `docs/history/ROADMAP.md`'s deferred list).
 - **Outbound mail** (`internal/mail`): a real SMTP sender exists and is switchable via
   `MAIL_PROVIDER=smtp`; the shipped default is `MAIL_PROVIDER=dev`, which logs the message and
   records it in memory rather than sending — loud startup warning, not a silent gap.
@@ -96,10 +96,10 @@ back that desktop KiCad opens without complaint. That flow is real and works tod
 **EasyEDA PCB import** (`internal/convert`, `POST /api/projects/import`): real, Docker/`pcbnew`-based
 conversion, verified end-to-end against a real sourced EasyEDA fixture with a fidelity report.
 Shipped 2026-09-01, as part of this phase's actual build window, with no phase document ever having
-scoped it — its own code comments cite an uncommitted planning file, not `docs/plan/`, as its actual
+scoped it — its own code comments cite an uncommitted planning file, not `docs/history/plan/`, as its actual
 origin.
 
-**This directly and openly contradicts `docs/ROADMAP.md`'s "deferred beyond this arc" list**, which
+**This directly and openly contradicts `docs/history/ROADMAP.md`'s "deferred beyond this arc" list**, which
 names multi-EDA import as explicitly out of scope for the whole arc. This document does not resolve
 that conflict unilaterally. Two honest readings exist, and Product needs to pick one:
 
@@ -114,10 +114,10 @@ not as evidence the boundary was wrong.
 
 ### 2.4 Two end-of-phase spikes, both reported
 
-- **Schematic format spike** (`docs/spikes/phase02_kicad_sch_spike.md`): rendered a real, exported
+- **Schematic format spike** (`docs/history/spikes/phase02_kicad_sch_spike.md`): rendered a real, exported
   `.kicad_sch` file faithfully using the Phase 1 lexer/lossless-tree machinery. Directly sized Phase
   3's estimate.
-- **Tier-2 latency spike** (`docs/spikes/phase02_tier2_latency_spike.md`): measured real
+- **Tier-2 latency spike** (`docs/history/spikes/phase02_tier2_latency_spike.md`): measured real
   clearance-query latency against the `large` corpus board and answered "client-side or
   server-side" in Candidate A's (client-side) favor, with roughly three to four orders of magnitude
   of headroom against the ≤8ms p99 budget. This is the finding Phase 7 (Live DRC & Tier-2 Routing)

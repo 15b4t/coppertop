@@ -2,11 +2,10 @@
 
 Topical deep-dive. Read `docs/architecture.md` first for the whole-system picture. Covers
 `frontend/src/engine` (pure TypeScript + PixiJS, never imports React) and `frontend/src/ui` (React +
-Tailwind, never imports PixiJS) — the split is a lint rule (`CLAUDE.md`), enforced, not a convention
-that can quietly drift. Backs `docs/plan/phase_04.md` (UI/UX Redesign, "coppertop") for the redesign
-specifically, and touches every other phase's plan doc for the editor surface each one added.
+Tailwind, never imports PixiJS) — the split is a lint rule, enforced, not a convention
+that can quietly drift.
 
-## The rendering model (unchanged since Phase 1, still correct)
+## The rendering model
 
 **Steady state is baked**: one PixiJS `Graphics` per layer holding every trace/via/pad/silk element
 in world coordinates. Zones are a `Mesh` per layer. **No per-footprint display object exists at
@@ -43,10 +42,8 @@ incorrectly.
 
 ## The coppertop redesign
 
-Shipped 2026-09-01 with **no architecture document describing it until this restructure** — it landed
-as real, substantial UI/UX work (design tokens, a light/dark theme toggle, restyled auth/dashboard/
-PCB-editor/schematic-editor screens) with no phase ever formally claiming it. `docs/plan/phase_04.md`
-is this restructure's fix for that.
+A visual redesign: design tokens, a light/dark theme toggle, and restyled auth, dashboard, PCB-editor and
+schematic-editor screens.
 
 Concretely, on top of the rendering model above, coppertop added:
 - A real global **command palette** (`frontend/src/ui/CommandPalette.tsx`), wired to real actions —
@@ -96,7 +93,5 @@ directly (grepped for the relevant state/handlers) as part of this restructure's
 `docs/architecture.md`'s client/platform section describes a **proposed** live-DRC design — clearly
 marked as such there — a client-side, incremental, Web-Worker-based check for clearance/shorts/
 minimum-width/self-intersection/dangling-endpoints/annular-ring, with server-side authoritative checks
-for anything needing global state. **None of this is built.** Today's DRC is exactly what's described
-in `docs/architecture/manufacturing-and-batch-tooling.md`: a real but batch, on-demand `kicad-cli`
-invocation, not a live, incremental, in-browser check. The live version is Phase 7's (Live DRC &
-Tier-2 Routing) scope, not something this doc should be read as already describing.
+for anything needing global state. **None of this is built.** DRC is what's described in `manufacturing-and-batch-tooling.md`: an on-demand
+`kicad-cli` invocation, not a live, incremental, in-browser check.

@@ -5,7 +5,7 @@
 **Document:** Phase 8 Plan (the *what* and *why*)
 
 **Version:** v1.0.0 (split out of the old, combined "Phase 5 — Manufacturing Output & Sourcing" plan
-as part of the 2026-09-09 docs restructure — see `docs/ROADMAP.md`)
+as part of the 2026-09-09 docs restructure — see `docs/history/ROADMAP.md`)
 
 **Status:** Planned. Not started. This is the scope that stayed unbuilt when the rest of the old
 Phase 5 draft (Gerber/drill/pick-and-place/BOM/readiness export) shipped early — see

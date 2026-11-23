@@ -94,7 +94,7 @@ DRC covers it.
   replays many ops could cross the threshold mid-merge.
 - Compact calls `rebaseOverlayLocked`, which rebuilds the `Base` snapshot. A proposal pinned to the old `Base` would
   still reference the old snapshot (safe) but its identities were computed against it, not the new document.
-- Holding a `Base` costs about +200MB retained on `large` (figure from `docs/plan/phase_06.md`, not re-measured).
+- Holding a `Base` costs about +200MB retained on `large` (figure from `docs/history/plan/phase_06.md`, not re-measured).
 - Design rule adopted for Phase 6 (to be confirmed in the plan): a proposal is bound to a `BaseDocVersion`; merge
   replays it by identity against the live session and reports ops that no longer apply; compaction invalidates
   (never silently corrupts) open proposals; concurrent proposals per project are capped.

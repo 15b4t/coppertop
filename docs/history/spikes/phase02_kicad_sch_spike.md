@@ -1,6 +1,6 @@
 # Phase 2 Spike Report — `.kicad_sch` Format Investigation
 
-**Spike:** `docs/plan/phase_02.md` §8 item 1 ("Schematic format spike"), gating criterion **S2-4**.
+**Spike:** `docs/history/plan/phase_02.md` §8 item 1 ("Schematic format spike"), gating criterion **S2-4**.
 **Read before this spike:** `docs/architecture/phase_03.md` (every mechanism there is a hypothesis
 this report confirms, corrects, or leaves open — nothing in that document was treated as already
 true). **This report supersedes phase_03.md Δ1/Δ2/Δ4's status from "hypothesis" to "checked

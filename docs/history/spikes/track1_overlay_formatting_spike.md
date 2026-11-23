@@ -123,7 +123,7 @@ but on `small.kicad_pcb`'s family, a generated via reads as visibly machine-auth
 every real sibling via spanning seven.
 
 `NewSegment`'s own doc comment attributes the single-line choice to R-DAT-3 ("any mutation produces a
-diff touching only the affected nodes," `docs/plan/phase_02.md`). That rationale doesn't actually
+diff touching only the affected nodes," `docs/history/plan/phase_02.md`). That rationale doesn't actually
 hold up under inspection: R-DAT-3 is satisfied equally by a single-line or a multi-line-per-field new
 node, since neither touches any *other* node — a wholly new node's own internal line count doesn't
 factor into "does this diff touch unrelated content." So this isn't a hard constraint standing in the

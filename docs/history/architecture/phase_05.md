@@ -34,11 +34,11 @@ so a BOM survives re-annotation.
 ## Δ3. Distributor API Integration Boundary
 
 A single interface (`internal/sourcing`, name provisional) wrapping whichever distributor API is
-chosen (`docs/plan/phase_05.md`'s OQ-5): `LookupPricing(partNumbers []string) (map[string]Pricing,
+chosen (`docs/history/plan/phase_05.md`'s OQ-5): `LookupPricing(partNumbers []string) (map[string]Pricing,
 error)`, `LookupStock(...)`, `LookupLifecycle(...)`. Kept behind one interface specifically so the
 distributor choice (or a multi-distributor fallback, if OQ-5 resolves that way) doesn't leak into
 the BOM UI or storage model — the same "one boundary, swappable behind it" discipline
-`docs/plan/phase_02.md`'s R-ADP-3 already established for `kicad-cli`. Results are cached with a
+`docs/history/plan/phase_02.md`'s R-ADP-3 already established for `kicad-cli`. Results are cached with a
 TTL respecting whatever the chosen distributor's terms actually permit (OQ-5) — this is a real
 constraint on the cache design, not a performance nicety to add later, since caching restrictions
 in a distributor's terms of service are a contract question, not a technical one.
@@ -47,4 +47,4 @@ in a distributor's terms of service are a contract question, not a technical one
 
 None new. This document only extends existing boundaries (Δ1, Δ3) and introduces one derived-data
 model (Δ2) with no unresolved format or latency questions of its own — everything genuinely open in
-this phase (OQ-5) is a product/legal question already tracked in `docs/plan/phase_05.md` §6.
+this phase (OQ-5) is a product/legal question already tracked in `docs/history/plan/phase_05.md` §6.

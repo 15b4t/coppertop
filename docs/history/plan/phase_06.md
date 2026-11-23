@@ -5,16 +5,16 @@
 **Document:** Phase 6 Plan (the *what* and *why*)
 
 **Version:** v0.1.0 (new, written 2026-09-09 as part of the whole-roadmap restructure —
-`docs/ROADMAP.md`, `docs/architecture.md`, and every `docs/plan/phase_0N.md` were rewritten together)
+`docs/history/ROADMAP.md`, `docs/architecture.md`, and every `docs/history/plan/phase_0N.md` were rewritten together)
 
 **Status (2026-10-24):** developed on the long-lived branch `feat/ai-assistant`, not on `main`; merge gate in
-`tmp/planning/phase_06_ai_integration_plan.md` §11. Pre-Phase-6 findings: `docs/spikes/pre_phase_6_findings.md`
+`tmp/planning/phase_06_ai_integration_plan.md` §11. Pre-Phase-6 findings: `docs/history/spikes/pre_phase_6_findings.md`
 (notably: derived-path identity keys are **not** stable across `DELETE_OBJECT` — see OQ-10 below).
 
 Earlier status text:
 Planned, but not "not started" — **R-AI-2 already ran and passed on 2026-09-02**, a week
 before this doc was first written (2026-09-09), and this doc's original draft wrongly stated it
-hadn't happened. Corrected 2026-09-09 after finding `docs/spikes/track1_overlay_formatting_spike.md`
+hadn't happened. Corrected 2026-09-09 after finding `docs/history/spikes/track1_overlay_formatting_spike.md`
 directly — a real instance of this same restructure introducing the kind of drift it was meant to
 fix. R-AI-1 (corpus) is genuinely in progress, not done (76 → 148 real files as of this writing, still
 short of "a few hundred"). **R-AI-3's dual-write step is done, corpus-verified 2026-09-10** across all
@@ -28,7 +28,7 @@ as a real Product decision, not something an architecture document should make u
 decision has now been made explicitly: this is Phase 6, sequenced ahead of Phase 7 (Live DRC & Tier-2
 Routing) and Phase 8 (Sourcing), not after them.
 
-**Depends on:** Phase 2 (`docs/plan/phase_02.md`), complete — specifically its object lifecycle
+**Depends on:** Phase 2 (`docs/history/plan/phase_02.md`), complete — specifically its object lifecycle
 protocol (the typed operation vocabulary this phase's agents call) and real `kicad-cli` DRC (the
 verification signal this phase's whole loop is built around). **Explicitly does not depend on Phase 7
 or Phase 8** — nothing in this phase's build order (§4) touches live/interactive routing or
@@ -40,7 +40,7 @@ contract) this phase has no stake in either.
 ## 1. Purpose
 
 This is one of the two things this product is actually being sold on. Per the 2026-08-27 MVP scoping
-(`docs/ROADMAP.md`'s Positioning section): **AI assistance and cross-platform interoperability
+(`docs/history/ROADMAP.md`'s Positioning section): **AI assistance and cross-platform interoperability
 outrank raw editor feature breadth.** Cross-platform import is already substantially shipped (Phase 2,
 EasyEDA). AI assistance is not — this phase is that other pillar, and it is sequenced early precisely
 because it's a headline claim, not a nice-to-have layered on once the "real" EDA work is finished.
@@ -56,7 +56,7 @@ product risk. That is what makes this phase realistic near-term work instead of 
 | ID | Criterion |
 | --- | --- |
 | **S6-1** | The corpus (`docs/architecture.md` §1.10) is expanded from its current 76 real files (34 `.kicad_pcb`, 29 `.kicad_sch`, plus EasyEDA/Altium import fixtures — a 2026-09-01 "Track 0" sourcing pass, commit `dcb101d`, corrected here 2026-09-09 after this row previously undercounted it as "3 boards") to a few hundred real KiCad and EasyEDA projects. "In CI" does **not** mean full-corpus round-trip on every push — the corpus is deliberately gitignored (size) and `internal/kicad/roundtrip_test.go`/schview's round-trip test already skip explicitly when `CI=true`; a dev's local `make verify` exercises the full on-disk corpus today, and no dedicated periodic/cron job exists beyond that by explicit choice (2026-09-09). This is not a supporting task — it's this phase's own first deliverable, and every later criterion below is only as trustworthy as this one. |
-| **S6-2** | **Met, 2026-09-02** (corrected 2026-09-09 — this row previously wrongly claimed it hadn't run). The formatting-determinism spike (`docs/architecture.md` Part IX) ran and reported PASS on both required criteria against the real corpus — see `docs/spikes/track1_overlay_formatting_spike.md`. |
+| **S6-2** | **Met, 2026-09-02** (corrected 2026-09-09 — this row previously wrongly claimed it hadn't run). The formatting-determinism spike (`docs/architecture.md` Part IX) ran and reported PASS on both required criteria against the real corpus — see `docs/history/spikes/track1_overlay_formatting_spike.md`. |
 | **S6-3** | The `session_commands` overlay refactor ships with **zero user-visible change** and the full existing test suite (T-1 through T-13 and everything else `make verify` runs) still passes — this is a structural refactor, not a feature, and any visible behavior change is a sign something went wrong. **Dual-write step: met, 2026-09-10.** `go build`/`go vet`/`golangci-lint`/the full existing `internal/session`, `internal/overlay`, `internal/kicad` test suites all pass unchanged; zero frontend files touched. The overlay-wiring step (dual-write into `internal/session`) is complete; the criterion isn't fully closed until R-AI-4/R-AI-5 land too. |
 | **S6-4** | The first real AI capability — DRC-violation triage and fix proposals — ships end to end: an agent proposes an overlay, it's serialized to a fork, real `kicad-cli` DRC runs against that fork (not a mock), violations feed back for iteration, and a human reviews the result as a diff before it can merge. |
 | **S6-5** | At least one real proposal produced by S6-4's loop is exercised on a real board from the expanded corpus and either merged or rejected by a human reviewer — the loop is demonstrated working, not just unit-tested in isolation. |
@@ -84,7 +84,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
   against the corpus (T-1, the schematic round-trip test) already run locally via `make verify` and
   are deliberately CI-skipped (the corpus is gitignored for size) — this requirement is about growing
   the corpus's size and diversity, not about wiring push-blocking CI against it, which was never the
-  intent despite this row's own earlier "in CI" phrasing. `docs/ROADMAP.md`'s RK-8 names growing this
+  intent despite this row's own earlier "in CI" phrasing. `docs/history/ROADMAP.md`'s RK-8 names growing this
   further as "the cheapest top risk in the system to fix" and this phase is where that gets paid down
   — not a prerequisite floating outside the phase, but its literal first line item.
 - **R-AI-2 (step 2): Formatting-determinism spike.** Validates or kills the one assumption the whole
@@ -95,7 +95,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
   the same node kind — a deterministic-but-obviously-machine-generated formatter fails this even if it
   passes the first criterion). **Done — ran 2026-09-02, verdict PASS**, corrected here 2026-09-09
   after this row previously claimed (wrongly) that it hadn't run. See
-  `docs/spikes/track1_overlay_formatting_spike.md` for the full report: order independence holds
+  `docs/history/spikes/track1_overlay_formatting_spike.md` for the full report: order independence holds
   cleanly; indistinguishability holds for the mechanism the spike introduces (base-derived
   indentation, correct for both real format families the corpus spans); it also surfaced a real,
   pre-existing, separately-scoped gap (`NewVia`/`NewSegment`/`NewGraphic`/`NewText`/`NewZone` always
@@ -213,7 +213,7 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 
 - Frontend (`VITE_ENABLE_AI_ASSISTANT`): `AiAssistantPanel` is now real on the PCB right sidebar (removed from the schematic sidebar; PCB-only in v1). It streams the SSE endpoint via `askAssistant` (fetch + `SseParser`, since the request needs the bearer token), shows progress, and renders each answer with clickable verified citations (`engine.focusFootprint` selects and centres a cited component), struck-through unverifiable ids, an "unsourced" warning, and a "stopped early" notice on ceilings. Traces/vias are cited but cannot yet be jumped to.
 
-**Track V decision (2026-10-24):** v1 verifies with the real `kicad-cli` outer gate only; there is no inner structural check. Basis: measured DRC latency (`docs/spikes/pre_phase_6_findings.md`) is ~2 s on ordinary boards (a 3-run cap costs ~6 s) and ~41 s on `large`, so the loop is bounded by a hard DRC-run ceiling (default 3) and large boards are out of scope for proposals in v1. What was NOT measured: how many bad attempts a Go clearance pre-check would have pruned. If the Track X eval shows the DRC-run ceiling, not model quality, limits the solved fraction, that is the trigger to finish Phase 7's live-DRC subset and port it for pruning (it may only prune; it may never present, and must never false-positive vs `kicad-cli`).
+**Track V decision (2026-10-24):** v1 verifies with the real `kicad-cli` outer gate only; there is no inner structural check. Basis: measured DRC latency (`docs/history/spikes/pre_phase_6_findings.md`) is ~2 s on ordinary boards (a 3-run cap costs ~6 s) and ~41 s on `large`, so the loop is bounded by a hard DRC-run ceiling (default 3) and large boards are out of scope for proposals in v1. What was NOT measured: how many bad attempts a Go clearance pre-check would have pruned. If the Track X eval shows the DRC-run ceiling, not model quality, limits the solved fraction, that is the trigger to finish Phase 7's live-DRC subset and port it for pruning (it may only prune; it may never present, and must never false-positive vs `kicad-cli`).
 
 - `internal/assistant/agent` proposer (Track D) + `Triage` (D1): `Triage` groups error violations by category and marks each `auto_fixable` (clearance, short) or `needs_human` (unrouted, width/annular, other) with a reason; the needs-human groups are the first-class "not attempted, and why" list. `Proposer` runs a bounded loop on a proposal fork with the read tools, one tool per allowed op, and `check_drc` (real DRC of the exact serialized fork, charged to the DRC ceiling). Presentation gate: a proposal is returned only when a real DRC report of its exact serialized bytes shows **zero new errors and at least one target cleared**; if the model edited after its last check, one final check is attempted, and with no budget left nothing is presented. Outcomes: `cleared | partial | no_fix_found | regressed | stopped_ceiling | model_error | unsafe_skipped`. New warnings are reported but do not block. Read tools during a run describe the board before edits (the base DRC report); only `check_drc` reflects the edits.
 - Merge goes through the router's own pipeline: `ws.SessionRouter.WithServerBatch` + `ServerOps.Apply/Undo` run the same `applyLocked` a WS command takes (validate, inverse, patch, `doc_version++`, `session_commands` row, quota counter) under the router lock and broadcast the PATCH to attached editors. Create ops honor the proposal's pre-assigned identity (`forcedIdentity`), so the merged bytes equal the fork DRC checked. Merge is atomic against human edits (router lock held for the whole batch), refuses with 409 `STALE_PROPOSAL` if `doc_version` moved, and rolls back by undo on a mid-merge failure. Tested end to end with real DRC: merged board byte-equals the checked fork, one logged command per op, undo restores the original bytes exactly (G6), non-owner gets 404. Covered create actions in the server-apply test: trace, via, graphic, text, zone (footprint creation needs a library id and is not yet covered).
@@ -256,9 +256,9 @@ Sequenced as `docs/architecture.md` Part VIII's build order — each step depend
 
 | ID | Item | Why it matters | Status |
 | --- | --- | --- | --- |
-| RK-8 (carried from `docs/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
-| OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. | **Resolved, 2026-09-02 — PASS.** Corrected 2026-09-09 (this row previously said unresolved). See `docs/spikes/track1_overlay_formatting_spike.md`. R-AI-3 is not blocked. |
-| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Fixed 2026-09-14 (addressability) and 2026-10-24 (stability).** Pre-Phase-6 audit (`docs/spikes/pre_phase_6_findings.md`): all 192,180 indexed nodes across 72 boards are addressable (46,012 via derived path). Derived keys used to shift when an earlier sibling was deleted (a re-derived client id could resolve to a different node); the session now owns ids, assigned once and carried across `Compact`. Original 2026-09-14 text: `kicad.ResolveTopLevelIdentities` implements the derived-path fallback (a node's ordinal position among root's children) `BuildIndex`/`BuildFullIndex`/`BuildSchematicIndex` and `internal/view` now all use — see §3.3 for the full write-up, including a corpus-wide measurement (21/72 boards, not one) and a related latent bug (`recordAppearLocked`) this fix surfaced and closed in the same pass. |
+| RK-8 (carried from `docs/history/ROADMAP.md`) | **The corpus is 76 real files, not the "three boards" this row previously claimed** (corrected 2026-09-09; see `docs/history/ROADMAP.md`'s RK-8 for the full correction). | An AI proposal "verified" against a corpus that's still two orders of magnitude short of "a few hundred" is not verified against enough real variety yet — this is this phase's single largest risk, and it's also its own first deliverable (R-AI-1), not an external blocker. | **Open, partially addressed.** 76 real files sourced (2026-09-01, Track 0); growing further is in progress. |
+| OQ-9 | Can generated whitespace actually be a pure function of converged state, meeting both of Part IX's criteria? | This is the single assumption the entire overlay refactor (R-AI-3) rests on. | **Resolved, 2026-09-02 — PASS.** Corrected 2026-09-09 (this row previously said unresolved). See `docs/history/spikes/track1_overlay_formatting_spike.md`. R-AI-3 is not blocked. |
+| OQ-10 | Does every editable base node kind have stable identity (UUID or derived path) for field-patch keying? | Determines whether the overlay model's node-identity scheme (`docs/architecture.md` §3.3) actually covers everything an agent might need to touch. | **Fixed 2026-09-14 (addressability) and 2026-10-24 (stability).** Pre-Phase-6 audit (`docs/history/spikes/pre_phase_6_findings.md`): all 192,180 indexed nodes across 72 boards are addressable (46,012 via derived path). Derived keys used to shift when an earlier sibling was deleted (a re-derived client id could resolve to a different node); the session now owns ids, assigned once and carried across `Compact`. Original 2026-09-14 text: `kicad.ResolveTopLevelIdentities` implements the derived-path fallback (a node's ordinal position among root's children) `BuildIndex`/`BuildFullIndex`/`BuildSchematicIndex` and `internal/view` now all use — see §3.3 for the full write-up, including a corpus-wide measurement (21/72 boards, not one) and a related latent bug (`recordAppearLocked`) this fix surfaced and closed in the same pass. |
 | — | Are hosted footprint/symbol libraries redistributable under a commercial SaaS, in a context where an agent may now be retrieving over them programmatically? | Legal, not engineering — but this phase's context-query interface (D-10) explicitly includes library retrieval. | **Open, legal — carried from Phase 2/3, not resolved by this phase.** |
 
 ## 7. Explicit Non-Goals (this phase)

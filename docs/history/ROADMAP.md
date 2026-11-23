@@ -11,7 +11,7 @@ whole chunks of real work (a full UI redesign, most of manufacturing export) shi
 ever claiming them, and the old `docs/architecture/phase_0N.md` delta-doc structure no longer matched
 how the system is actually built. Rather than patch that drift again, every phase below reflects what
 was **actually built and in what order**, not what was originally planned. The old architecture
-phase-delta docs are preserved untouched in `docs/architecture/archive/` as a historical record of
+phase-delta docs are preserved untouched in `docs/history/architecture/` as a historical record of
 what was believed at the time; nothing reads them going forward. See `tmp/planning/
 feature_scope_by_phase.md` for the companion feature-level (not phase-level) view of the same
 ground truth.
@@ -47,13 +47,13 @@ sequencing call, not a re-ranking of the pitches themselves; see Sequencing rati
   depth to deserve its own document (kicad format/parsing, session/protocol, storage/revisions,
   schematic editor, manufacturing/batch tooling, frontend rendering/UI). Read the overview first;
   these are "for depth on X," not a second copy of the overview.
-- **`docs/architecture/archive/phase_0N.md`** — frozen, superseded. Do not update; do not cite as
+- **`docs/history/architecture/phase_0N.md`** — frozen, superseded. Do not update; do not cite as
   current. Kept only so "what did we think before we knew better" is answerable.
-- **`docs/plan/phase_0N.md`** — one per phase below, **self-contained**. For a completed phase, this
+- **`docs/history/plan/phase_0N.md`** — one per phase below, **self-contained**. For a completed phase, this
   is an as-built record (what the phase actually is, as shipped), not a snapshot of original intent.
   For a planned phase, it's a forward-looking plan (goals, requirements, success criteria, open
   questions, exit gate) same as before.
-- **`docs/spikes/*.md`** — one-off spike reports, unchanged by this restructure; they're dated
+- **`docs/history/spikes/*.md`** — one-off spike reports, unchanged by this restructure; they're dated
   findings, not living docs.
 
 ## Phases

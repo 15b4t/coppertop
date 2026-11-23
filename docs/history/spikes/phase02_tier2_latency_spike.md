@@ -2,7 +2,7 @@
 
 **Project:** AI-Native PCB Engineering Platform
 
-**Document:** Spike report (`docs/plan/phase_02.md` §8 item 2 / S2-5), answering
+**Document:** Spike report (`docs/history/plan/phase_02.md` §8 item 2 / S2-5), answering
 `docs/architecture/phase_04.md` Δ1's open question.
 
 **Date:** 2026-08-13.
@@ -15,7 +15,7 @@ real `large` corpus board (1,508 footprints, 12 copper layers, `backend/testdata
 ## 1. The question this spike answers
 
 `docs/architecture/phase_04.md` Δ1: Phase 4's tier-2 routing needs a clearance query on every
-`pointermove` during trace-head movement, budgeted at **≤8ms p99** (`docs/plan/phase_04.md` §5).
+`pointermove` during trace-head movement, budgeted at **≤8ms p99** (`docs/history/plan/phase_04.md` §5).
 Two candidate architectures satisfy the requirement's shape:
 
 - **Candidate A** — client-side obstacle index (extends the existing hit-test spatial grid,
@@ -100,7 +100,7 @@ node hittest_bench.mjs /tmp/spike-out/bboxes.json 20000  # requires Node >= 18 (
 ## 3. Results
 
 Environment caveat, same precedent already established in this repo
-(`docs/plan/phase_01.md` T-12/§10.3: *"No machine meeting this [reference hardware] bar has been
+(`docs/history/plan/phase_01.md` T-12/§10.3: *"No machine meeting this [reference hardware] bar has been
 available in the actual dev environment to date... All real measurements so far are from a
 GPU-less sandbox and are known to be pessimistic"*): every number below is from this sandbox VM —
 same machine running the Go server, the Postgres instance (localhost:5433), and the benchmark
@@ -140,7 +140,7 @@ move the p99.
 - `frontend/scripts/bench.mjs` (the `pnpm bench` gate) explicitly does **not** measure it — its own
   code comment says client render-path gates "need a real browser with a GPU/WebGL context to
   measure honestly. This sandboxed environment has neither."
-- `docs/plan/phase_01.md` §10.2's T-12 entry, the one place real large-board numbers were previously
+- `docs/history/plan/phase_01.md` §10.2's T-12 entry, the one place real large-board numbers were previously
   measured and reported, covers first paint, TTI, sustained-pan frame time, drag frame time, and
   heap — it does not mention hit-test latency at all.
 
@@ -200,7 +200,7 @@ per-`pointermove` traffic shape either, there is no scenario surfaced by this sp
 is preferable. **Numbers did not surprise the existing assumption; they confirm it, with margin to
 spare on both sides.**
 
-This also resolves S2-5 (`docs/plan/phase_02.md`): a real p50/p99 number for a clearance-query-shaped
+This also resolves S2-5 (`docs/history/plan/phase_02.md`): a real p50/p99 number for a clearance-query-shaped
 request against the `large` corpus board has been produced, with an explicit client-vs-server answer,
 before Phase 4 is planned in further detail.
 

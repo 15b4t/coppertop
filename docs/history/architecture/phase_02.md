@@ -17,7 +17,7 @@ still genuinely open is narrower than a "several sections marked OPEN" framing w
 (Δ5), the multi-file `project_revisions` manifest (Δ2), and a handful of disclosed scope gaps within
 Δ1 itself (R-LIB-3, layer stack config, curved graphics, zone canvas hit-test, zone-fill not yet
 treating pads as obstacles) — flagged in-line in their own sections below, per this project's
-standing "verify, don't guess" rule (`docs/plan/phase_01.md` §11), rather than repeated here.
+standing "verify, don't guess" rule (`docs/history/plan/phase_01.md` §11), rather than repeated here.
 
 ---
 
@@ -107,7 +107,7 @@ model (a project having an associated `.kicad_pro`) that Phase 2's project manag
 had deliberately deferred. **Resolved 2026-08-14**: rather than build the full multi-file
 `project_revisions` model this section describes above (a materially larger, separate piece of
 work), a narrower `.kicad_pro` association was built specifically to unblock this one feature —
-see this document's own Δ2 addendum above for the storage model, and `docs/plan/phase_02.md` §4.2
+see this document's own Δ2 addendum above for the storage model, and `docs/history/plan/phase_02.md` §4.2
 for the endpoints.
 
 **A real, independently-found protocol bug, fixed 2026-08-14**: `ws.EditObjectParams` (the wire
@@ -239,7 +239,7 @@ in `cmd/server/main_test.go`). The multi-file `project_revisions` manifest and `
 file roles described below are **not yet built** — deferred until Phase 3 actually introduces a
 second file per project; `file_role` exists as a column (always `'pcb'` today) so that lands as a
 data migration, not a schema redesign, when it's needed. `.kicad_pro` preservation (this section's own
-OQ-11) is implemented separately, as `internal/kicadpro` — see `docs/plan/phase_02.md`'s OQ-11 entry.
+OQ-11) is implemented separately, as `internal/kicadpro` — see `docs/history/plan/phase_02.md`'s OQ-11 entry.
 
 **`.kicad_pro` association, implemented 2026-08-14 — narrower than the full multi-file model
 above, built specifically to unblock net-class/design-rules editing (§4.2).** `projects` gained
@@ -641,7 +641,7 @@ job handle; a caller that gets a fast-enough result can treat it as synchronous 
 get it on the first poll), but the wire protocol (a new `BATCH_JOB_SUBMITTED` / `BATCH_JOB_RESULT`
 control-frame pair, following Phase 1's existing envelope discipline of never sending a bare
 frame) is job-shaped from day one. Building a synchronous-only path now and retrofitting async
-later — the mirror image of Phase 1's own zone-triangulation lesson (`docs/plan/phase_01.md` §10.2,
+later — the mirror image of Phase 1's own zone-triangulation lesson (`docs/history/plan/phase_01.md` §10.2,
 T-12: a code path built without chunking, on the assumption a board large enough to need it
 wouldn't arrive soon, needed retrofitting once it did) — is the failure mode this is deliberately
 avoiding.
@@ -717,7 +717,7 @@ last item to get to.
 
 ## Open Questions Introduced By This Document
 
-Consolidated here for visibility; canonical tracking lives in `docs/plan/phase_02.md` §6.
+Consolidated here for visibility; canonical tracking lives in `docs/history/plan/phase_02.md` §6.
 
 | ID | Question | Status |
 | --- | --- | --- |

@@ -8,13 +8,13 @@
 
 **Status:** Done. As-built record — most items below are checked off, not aspirational, and this
 document has not needed a substantive rewrite in the 2026-09-09 docs restructure (see
-`docs/ROADMAP.md`'s restructure note): Phase 1's scope was small and closed enough that it hasn't
+`docs/history/ROADMAP.md`'s restructure note): Phase 1's scope was small and closed enough that it hasn't
 drifted the way later phases did.
 
 **Split note (v0.3.0, superseded by the 2026-09-09 restructure):** This document was originally
 `docs/architecture_phase_01.md`, then split so its mechanism content moved to
 `docs/architecture/phase_01.md`. That delta doc is now retired to
-[`docs/architecture/archive/phase_01.md`](../architecture/archive/phase_01.md) (frozen, not current)
+[`docs/history/architecture/phase_01.md`](../architecture/archive/phase_01.md) (frozen, not current)
 — for the current mechanism, see [`docs/architecture/kicad-format-and-parsing.md`](../architecture/kicad-format-and-parsing.md)
 (parser/serializer/round-trip) and [`docs/architecture/frontend-rendering-and-ui.md`](../architecture/frontend-rendering-and-ui.md)
 (rendering/interaction). This file keeps everything that's goals, scope, requirements, or
@@ -23,7 +23,7 @@ continuity with existing code comments — the gap between §1 and §9 is not a 
 architecture-only sections used to live before the split. §4.6 (Performance Acceptance Gates) moved
 here as new §10.3.
 
-For the overall multi-phase roadmap, see [`docs/ROADMAP.md`](../ROADMAP.md).
+For the overall multi-phase roadmap, see [`docs/history/ROADMAP.md`](../ROADMAP.md).
 
 ---
 
@@ -65,17 +65,17 @@ These are mirrored in `CLAUDE.md`'s own "Non-negotiables" list, which is the can
 ## 9. Explicit Non-Goals for Phase 1
 
 * ❌ No Design Rule Checking (DRC) or Electrical Rules Checking (ERC) — **batch DRC/ERC via
-  `kicad-cli` shipped in Phase 2 (`docs/plan/phase_02.md`); live/interactive tier-2 DRC is Phase 7
-  (`docs/plan/phase_07.md`), not yet built.**
+  `kicad-cli` shipped in Phase 2 (`docs/history/plan/phase_02.md`); live/interactive tier-2 DRC is Phase 7
+  (`docs/history/plan/phase_07.md`), not yet built.**
 * ❌ No `kicad-cli` worker integration or container execution — **shipped in Phase 2, done.**
 * ❌ No schematic editing or `.kicad_sch` parsing — **shipped in Phase 3, done.**
 * ❌ No multi-EDA abstraction schema or relational CAD database layer.
 * ❌ No AI tool gateway, LLM integration, or automated routing. **This is Phase 6's scope, not
-  started — see `docs/plan/phase_06.md`.**
+  started — see `docs/history/plan/phase_06.md`.**
 * ❌ No **concurrent multi-user editing.** A single-writer lease with read-only observers is the
   Phase 1 answer (architecture §5.4), not full collaboration or CRDTs. **Retained through this
-  entire arc** (Phases 1-8), not just a placeholder for an early phase — see `docs/plan/phase_02.md`'s
-  D-7 and `docs/ROADMAP.md`'s note that real-time collaboration deliberately has no phase number at
+  entire arc** (Phases 1-8), not just a placeholder for an early phase — see `docs/history/plan/phase_02.md`'s
+  D-7 and `docs/history/ROADMAP.md`'s note that real-time collaboration deliberately has no phase number at
   all.
 * ❌ No creation or deletion of any object; no trace, via, zone or text editing. **Shipped in Phase 2
   (PCB objects) and Phase 3 (schematic objects), both done.**
@@ -107,7 +107,7 @@ Selection criterion: permissively-licensed open-source hardware exported from a 
 | T-1 | Byte-identical parse→serialize on corpus | Yes | Passing |
 | T-2 | Mutation diff touches only mutated `(at …)` lines | Yes | Passing |
 | T-3 | Saved revision re-parses and matches in-memory AST | Yes | Passing |
-| T-4 | `kicad-cli` opens saved revisions (dev machines) | Advisory in Phase 1 | Not run; **becomes blocking in Phase 2** (`docs/plan/phase_02.md`) |
+| T-4 | `kicad-cli` opens saved revisions (dev machines) | Advisory in Phase 1 | Not run; **becomes blocking in Phase 2** (`docs/history/plan/phase_02.md`) |
 | T-5 | Duplicate-ref and `REF**` boards load with all footprints intact | Yes | Passing |
 | T-6 | Kill server mid-session; replay log restores exact `doc_version` | Yes | Passing |
 | T-7 | Two sessions: second is read-only, receives `PATCH`, cannot mutate | Yes | Passing |
@@ -146,7 +146,7 @@ Measured on the benchmark corpus (§10.1), reference hardware: Apple M-series la
 | OQ-2 | Exact `(version …)` integers per supported KiCad major release, confirmed against real exported files rather than recalled from memory. | Backend | Version allowlist (architecture §7.2), corpus (§10.1) | **Resolved**: two entries, each citing the real corpus file that confirms it (`internal/kicad/versions.go`). KiCad 7 is on the allowlist alongside KiCad 9 despite Phase 1 nominally targeting 9, because no real, populated, permissively-licensed KiCad-9 board near the target complexity could be found — see `testdata/boards/SOURCES.md`. |
 | OQ-3 | Is bitmap-font text acceptable for placement work, or is a stroke-font renderer required in Phase 1? | Product + Frontend | Architecture §6.3, ~3–5 days | **Accepted as a Phase 1 tradeoff.** Revisit if Phase 3's schematic editor or Phase 7's routing needs text-position fidelity bitmap fonts can't provide. |
 | OQ-4 | How does KiCad represent a zone fill with an excluded hole — nested ring inside one `filled_polygon`, or a separate polygon routed around the exclusion? | Backend | Zone rendering correctness | **Resolved**, for the two KiCad major versions in the corpus (7 and 9): verified against every `filled_polygon` in both `small.kicad_pcb` (6) and `medium.kicad_pcb` (89). None nest a hole ring inside one `filled_polygon`; a pour excluding a pad clearance routes its outer boundary around the exclusion instead. `island` marks an electrically-isolated fill region (still real geometry to render), not a hole. `hole_indices` is therefore always empty in Phase 1's payload; see `internal/view.ZoneFills`. |
-| OQ-5 | Do inner copper layers need individual visibility in Phase 1, or is one aggregate toggle sufficient? | Product | Layer model, payload size | **Revisited 2026-09-17 under Phase 7's real per-layer visibility work (`docs/plan/phase_07.md`'s progress log) — still no dedicated inner-layer toggle.** An inner/through-hole object (layerMask 4/8) is gated by F.Cu OR B.Cu together (visible whenever either is on), not a third toggle — `frontend/src/engine/realLayers.ts`'s `copperGroupsForMask`/`copperBucketForMask`. No real board in the corpus has ever needed a dedicated inner-layer pad (`padLayerMask`'s own comment), so this remains the right call, not a deferred gap. |
+| OQ-5 | Do inner copper layers need individual visibility in Phase 1, or is one aggregate toggle sufficient? | Product | Layer model, payload size | **Revisited 2026-09-17 under Phase 7's real per-layer visibility work (`docs/history/plan/phase_07.md`'s progress log) — still no dedicated inner-layer toggle.** An inner/through-hole object (layerMask 4/8) is gated by F.Cu OR B.Cu together (visible whenever either is on), not a third toggle — `frontend/src/engine/realLayers.ts`'s `copperGroupsForMask`/`copperBucketForMask`. No real board in the corpus has ever needed a dedicated inner-layer pad (`padLayerMask`'s own comment), so this remains the right call, not a deferred gap. |
 | OQ-6 | Is a 30s lease expiry acceptable UX for a user who closes and reopens a tab? | Product | Architecture §5.4 | **Accepted, unchanged.** No user complaint on record; revisit if Phase 2's account/session model changes reconnect UX expectations. |
 
 Items marked "verify against real files" are deliberately unresolved until checked: guessing a file-format detail into a spec is how a data-preservation guarantee gets broken. This discipline carries forward into every later phase's plan and architecture documents.

@@ -1,7 +1,7 @@
 GO := $(shell command -v go 2>/dev/null || echo /usr/local/go/bin/go)
 PNPM := corepack pnpm@10.34.5
 
-.PHONY: verify backend-verify frontend-verify fuzz bench-corpus deploy ai-eval
+.PHONY: verify backend-verify frontend-verify fuzz build dist test-boards ai-eval deploy
 
 verify: backend-verify frontend-verify
 
@@ -15,20 +15,27 @@ frontend-verify:
 	cd frontend && $(PNPM) run test
 	cd frontend && $(PNPM) run bench
 
-# Not part of the default gate: each run takes ~60s. Run before release.
+# Not part of the default gate: each run takes about a minute.
 fuzz:
 	cd backend && $(GO) test ./internal/kicad -run Fuzz -fuzz=Fuzz -fuzztime=60s
 
-# Not part of the default gate: characterizes performance across the full
-# corpus (backend/bench_results/README.md), doesn't gate correctness.
-bench-corpus:
-	cd backend && $(GO) run ./cmd/corpusbench
+# Builds the backend binary and the frontend bundle into dist/.
+build:
+	./scripts/build.sh
 
-# Phase 6 eval: REAL model + REAL kicad-cli DRC (Docker). Costs money; never part of `make verify`.
-# Needs GEMINI_API_KEY and ASSISTANT_MODEL (see backend/.env.example). Writes tmp/ai_eval_<date>_<model>.json.
+# Cross-compiled release archives for the current version (see scripts/build.sh).
+dist:
+	./scripts/build.sh --release
+
+# Downloads a few open-source boards so the tests that need real board files run instead of skipping.
+test-boards:
+	./scripts/fetch-test-boards.sh
+
+# Real model plus real kicad-cli DRC (Docker). Costs money and is never part of `make verify`.
+# Needs GEMINI_API_KEY and ASSISTANT_MODEL (see backend/.env.example) and the boards from `make test-boards`.
 ai-eval:
 	cd backend && $(GO) run ./cmd/aieval
 
-# Builds and runs backend + frontend together for local/single-box use.
+# Builds and runs backend and frontend together for local use.
 deploy:
 	./scripts/deploy.sh

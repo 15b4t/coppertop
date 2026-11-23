@@ -5,14 +5,14 @@
 **Document:** Phase 7 Plan (the *what* and *why*)
 
 **Version:** v0.2.0 (renumbered 2026-09-09 from Phase 4 as part of the whole-roadmap restructure —
-`docs/ROADMAP.md`, `docs/architecture.md`, and every `docs/plan/phase_0N.md` were rewritten together
+`docs/history/ROADMAP.md`, `docs/architecture.md`, and every `docs/history/plan/phase_0N.md` were rewritten together
 because the original phase numbering had drifted from what was actually built and shipped. This is a
 renumbering-and-reference-correction pass: the routing engineering content itself is unchanged from
 the original Phase 4 plan, since nothing about the routing work itself has changed, only its position
 in the sequence.)
 
 **Status:** In progress, not exit-gated. The gating tier-2 latency spike has reported (2026-08-13,
-`docs/spikes/phase02_tier2_latency_spike.md`) — Candidate A (client-side obstacle index) is confirmed
+`docs/history/spikes/phase02_tier2_latency_spike.md`) — Candidate A (client-side obstacle index) is confirmed
 feasible with large margin (client-side query p99 ≈0.001-0.002ms vs. a same-machine server
 round-trip floor of p99 ≈0.9-1.2ms, against the ≤8ms budget), resolving this phase's single
 load-bearing open question before implementation starts, exactly as this document originally
@@ -35,7 +35,7 @@ and R-PCB-13 (the escape hatch) — the live check is advisory only and never bl
 modeled at all, only the flat per-net-class fields already in `internal/kicadpro`.
 
 Real per-KiCad-layer visibility + layer-gated selection shipped 2026-09-17 (commits `3c023d8`,
-`a5f9846`, `4d7f858`, `88cb27c`), resolving `docs/plan/phase_01.md`'s OQ-5 and closing the gap flagged
+`a5f9846`, `4d7f858`, `88cb27c`), resolving `docs/history/plan/phase_01.md`'s OQ-5 and closing the gap flagged
 in the manual UI walkthrough (`tmp/testing/issues.md`, item 7): the sidebar's "Layers" panel is no
 longer 8 rendering-category toggles but real per-layer rows — F.Cu, B.Cu, F.SilkS, B.SilkS, F.CrtYd,
 B.CrtYd, Edge.Cuts, plus an "Other Text" catch-all for board-level User/Dwgs/Cmts/Eco text — backed by
@@ -52,13 +52,13 @@ oversight**: F.Mask/B.Mask/F.Paste/B.Paste/F.Fab/B.Fab and User/Dwgs/Cmts/Eco *s
 zero extraction pipeline exists for any of them, and this product's positioning (KiCad parity is not
 the goal) doesn't justify building one for a canvas that isn't the manufacturing output path.
 
-**Depends on:** Phase 2 (`docs/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
-(`docs/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5
+**Depends on:** Phase 2 (`docs/history/plan/phase_02.md`, including the tier-2 spike), complete. Phase 3
+(`docs/history/plan/phase_03.md`) is substantially built but has not formally passed its own exit gate (S3-5
 usability check never run) — see that document's status line. This phase's actual technical
 prerequisites (a working object lifecycle protocol and a real schematic→netlist→PCB path to route
 against) are present regardless. **Not dependent on Phase 6 (AI-Assisted Design)** — the two phases
 touch unrelated parts of the system and neither blocks the other; Phase 6 is sequenced ahead of this
-one for product-priority reasons (`docs/ROADMAP.md`'s Positioning/Sequencing rationale), not a
+one for product-priority reasons (`docs/history/ROADMAP.md`'s Positioning/Sequencing rationale), not a
 technical dependency.
 
 ---
@@ -77,7 +77,7 @@ time.
 
 | ID | Criterion |
 | --- | --- |
-| **S7-1** | Tier-2 clearance query + walkaround meets the p99 latency gate (§5) on the `large` corpus board, on the reference hardware defined in Phase 1's performance gates (`docs/plan/phase_01.md`) — not just in this sandbox's GPU-less environment. |
+| **S7-1** | Tier-2 clearance query + walkaround meets the p99 latency gate (§5) on the `large` corpus board, on the reference hardware defined in Phase 1's performance gates (`docs/history/plan/phase_01.md`) — not just in this sandbox's GPU-less environment. |
 | **S7-2** | A usability comparison — the same routing task, timed, in this tool versus desktop KiCad, run by someone who already routes boards for a living — does not come back clearly worse. This is deliberately not "faster than KiCad" (an unrealistic bar for a first release) but "not a regression an expert would notice and complain about." |
 | **S7-3** | The escape-hatch mode (§4, R-PCB-11) is exercised in the usability comparison at least once and does not read as more frustrating than KiCad's own DRC-violation handling. |
 
@@ -117,7 +117,7 @@ tier-2 is the gate for calling the overall arc's routing story complete.)
 
 | ID | Item | Why it matters | Mitigation / Status |
 | --- | --- | --- | --- |
-| **RK-3** | **Tier-2 routing misses its latency gate.** | It is the differentiator and the gate for calling the routing story of this arc done (D-1). | **Resolved favorably.** The spike (`docs/spikes/phase02_tier2_latency_spike.md`) found Candidate A comfortably inside the ≤8ms p99 budget by roughly three to four orders of magnitude of headroom — this phase's scope (R-PCB-10..14) proceeds as drafted, not revisited, since the spike vindicated the assumption rather than contradicting it. The spike's own caveats (no real browser/GPU, no real network hop) mean this is strong evidence, not a substitute for confirming the same margin holds once a real client-side implementation and a real network are both in the loop. |
+| **RK-3** | **Tier-2 routing misses its latency gate.** | It is the differentiator and the gate for calling the routing story of this arc done (D-1). | **Resolved favorably.** The spike (`docs/history/spikes/phase02_tier2_latency_spike.md`) found Candidate A comfortably inside the ≤8ms p99 budget by roughly three to four orders of magnitude of headroom — this phase's scope (R-PCB-10..14) proceeds as drafted, not revisited, since the spike vindicated the assumption rather than contradicting it. The spike's own caveats (no real browser/GPU, no real network hop) mean this is strong evidence, not a substitute for confirming the same margin holds once a real client-side implementation and a real network are both in the loop. |
 | OQ-6 | Which subset of KiCad's custom design rules DSL does tier-2 support? | Determines R-PCB-10's real scope — "a defined subset" is not itself a design. | **Still open** — not resolved by the latency spike, which measured transport cost only. Owner: Backend/Product. |
 | (carried from architecture) | Client-side vs. server-side obstacle index. | Determines whether R-PCB-11 is even the right shape of requirement. | **Resolved: client-side (Candidate A)**, per the spike. R-PCB-11 is the right shape of requirement as drafted. |
 
@@ -125,7 +125,7 @@ tier-2 is the gate for calling the overall arc's routing story complete.)
 
 - ❌ Push-and-shove / autorouting (D-2, permanent).
 - ❌ Controlled impedance and high-speed design features (differential pairs, length matching —
-  deferred beyond this arc, `docs/ROADMAP.md`).
+  deferred beyond this arc, `docs/history/ROADMAP.md`).
 - ❌ Manufacturing export, BOM, sourcing — Manufacturing Output (Phase 5) is already done; Sourcing
   & Distributor Integration (Phase 8) is separate, unstarted, and not this phase's concern.
 

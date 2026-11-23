@@ -1,8 +1,7 @@
 # Schematic Editor
 
 Topical deep-dive. Read `docs/architecture.md` first for the whole-system picture; this is "for
-depth on the schematic side," not a second copy of it. Backs `docs/plan/phase_03.md` (Schematic
-Editor, Done as of 2026-09-09's restructure — see that doc for success criteria and exit-gate status).
+depth on the schematic side," not a second copy of it.
 
 ## What it is
 
@@ -64,7 +63,7 @@ cached definition — this was verified against the real corpus, which never rep
 entry for a lib_id placed multiple times, matching real KiCad's own dedup-by-lib_id convention.
 
 **There is no live `sym-lib-table` lookup at all** — resolution is embedded-cache-only. This was a
-deliberate simplification (OQ-12, resolved in the old phase plan doc this replaces), not an oversight,
+deliberate simplification (decided early in the schematic work), not an oversight,
 and no current plan document proposes changing it.
 
 ## Netlist and ERC: delegated, not reimplemented
@@ -88,30 +87,22 @@ biggest real gap in the whole editor, and it should not be undersold**: the sync
   already-placed pads.
 
 The file's own doc comment states this is deliberate ("this first cut implements forward
-instantiation only"), with the fuller sync semantics tracked in an uncommitted backlog
-(`tmp/phase-3/TODO.md`), not in any doc under `docs/`. A user who deletes a part in the schematic and
-re-syncs will find the PCB silently still carrying it. Anyone building on top of this sync path (most
-notably a Phase 6 AI agent proposing schematic edits) needs to know this before assuming a "sync"
+instantiation only"), with the fuller sync semantics never written down. A user who deletes a part in the schematic and
+re-syncs will find the PCB silently still carrying it. Anyone building on top of this sync path (for example
+an AI agent proposing schematic edits) needs to know this before assuming a "sync"
 button means what it sounds like it means.
 
 ## Real, disclosed gaps
 
-- **No multi-sheet hierarchy** (R-SCH-8). Worse than simply unbuilt: whether it's even required
-  (OQ-2 in the plan this replaces) was **never formally decided as a recorded product decision** —
-  implementation just proceeded single-sheet-only, a choice made in an uncommitted planning file
-  (`tmp/phase-3/ROADMAP.md`), not through this project's own documented decision process. If a
-  hierarchy is ever needed, this is a retroactive product call waiting to be made, not just an
-  engineering task.
-- **No per-project local symbol library** (R-LIB-8) — hosted-and-pinned only, by design (this is more
-  restrictive than the mitigation that originally scoped it called for, and was never revisited).
+- **No multi-sheet hierarchy**. Implementation simply proceeded single-sheet-only; whether
+  hierarchy is required was never decided.
+- **No per-project local symbol library** — libraries are hosted and pinned only.
 - **Byte-exact round-trip on `.kicad_sch` is tested piecemeal, not wired into a blocking gate** the
   way T-1 gates the PCB side. The underlying property is believed true (parse/serialize share the
   same lossless-AST machinery as the PCB side) but it isn't independently proven at the same
   confidence level.
-- **The library-redistribution legal question (OQ-7) is still open** — hosted KiCad standard symbol
-  and footprint libraries were shipped ahead of a legal sign-off on redistribution terms under a
-  commercial SaaS, the same sequencing call the PCB side's footprint library made explicitly (D-6);
-  it needs resolving before public launch, not before more code is written against it.
-- **S3-5 — the phase's own 5-user timed usability check — has never been run.** Everything above
+- **The bundled symbol and footprint libraries are a verbatim subset of KiCad's official libraries**,
+  redistributed under their license; see `THIRD_PARTY_NOTICES.md`.
+- **No usability check has been run.** Everything above
   describes what's built and wired; none of it has been checked against a real user doing real work
   in a timed session. Treat "built" and "validated" as separate claims here.

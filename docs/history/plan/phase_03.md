@@ -4,10 +4,10 @@
 
 **Document:** Phase 3 Plan (as-built record)
 
-**Version:** v0.3.0 (2026-09-09 restructure: rewritten as an as-built record per `docs/ROADMAP.md`'s
+**Version:** v0.3.0 (2026-09-09 restructure: rewritten as an as-built record per `docs/history/ROADMAP.md`'s
 new numbering, which is unchanged for this phase — still Phase 3. Mechanism detail that used to live
 in `docs/architecture/phase_03.md` now lives in `docs/architecture/schematic-editor.md`; the old file
-is frozen, unmodified, at `docs/architecture/archive/phase_03.md`.)
+is frozen, unmodified, at `docs/history/architecture/phase_03.md`.)
 
 **Status: Done, built 2026-08-30 through 2026-09-01.** A second, independent WS session type
 (`internal/schsession`) with a real, verified action set: `CREATE_SYMBOL` / `CREATE_WIRE` /
@@ -45,8 +45,8 @@ the same thing as the phase being closed:
   `*.kicad_pcb` — there is no T-1-equivalent blocking gate for `.kicad_sch` the way there is for the
   PCB format.
 
-**Depends on:** Phase 2 (`docs/plan/phase_02.md`), complete — specifically the object lifecycle
-protocol and the schematic-format spike's findings (`docs/spikes/phase02_kicad_sch_spike.md`).
+**Depends on:** Phase 2 (`docs/history/plan/phase_02.md`), complete — specifically the object lifecycle
+protocol and the schematic-format spike's findings (`docs/history/spikes/phase02_kicad_sch_spike.md`).
 
 ---
 
@@ -138,7 +138,7 @@ real measurement (e.g. via `backend/cmd/corpusbench`-style tooling) exists.
 
 ## 6. Explicit Non-Goals (as-built)
 
-- ❌ Back-annotation, PCB → schematic (deferred beyond this arc, `docs/ROADMAP.md`).
+- ❌ Back-annotation, PCB → schematic (deferred beyond this arc, `docs/history/ROADMAP.md`).
 - ❌ Live/tier-2 DRC or routing (Phase 7).
 - ❌ Manufacturing export, BOM, sourcing (Phases 5/8).
 - ❌ SPICE or any circuit simulation.

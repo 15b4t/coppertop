@@ -1,8 +1,8 @@
 # KiCad Format & Parsing
 
-**Package:** `backend/internal/kicad` — the highest-risk package in the codebase, per `CLAUDE.md`'s
-own layout comment. Everything in this doc is about one promise: **"your file is yours."** If this
-package is wrong, the product's entire trust claim (`docs/ROADMAP.md`'s Positioning) is wrong with it.
+**Package:** `backend/internal/kicad` — the highest-risk package in the codebase. Everything in this doc
+is about one promise: **"your file is yours."** If this package is wrong, a user's board can be silently
+corrupted.
 
 ## What it does
 
@@ -58,8 +58,7 @@ else determines whether a project can be edited versus loaded read-only.
 
 ## Two real format families, and why that matters for anything the backend *creates*
 
-A direct grep of the full corpus (29 boards as of the 2026-09-02 Track 1 spike, see
-`docs/spikes/track1_overlay_formatting_spike.md`) found KiCad's own output is **not** one consistent
+A scan of a corpus of real open-source boards (see `docs/history/spikes/track1_overlay_formatting_spike.md`) found KiCad's own output is **not** one consistent
 shape:
 
 | Format family | `(version …)` | Indentation | Newly-written node shape |
@@ -85,30 +84,20 @@ before repeating either claim.
 
 ## The overlay-formatting spike, and what it means for AI work
 
-The 2026-09-02 spike (`docs/spikes/track1_overlay_formatting_spike.md`) is the load-bearing
-prerequisite for `docs/architecture.md`'s proposed AI/overlay design (Phase 6, `plan/phase_06.md`).
-It asked: can a base tree plus independently-held overlays (field patches, tombstones, new subtrees
-from separate actors) serialize order-independently and indistinguishably from real KiCad output?
+A spike (`docs/history/spikes/track1_overlay_formatting_spike.md`) asked whether a base tree plus
+independently held overlays (field patches, tombstones, new subtrees) can serialize order-independently and
+indistinguishably from real KiCad output.
 
-**Result: pass, with one caveat already covered above.** Order-independence held cleanly across
-both format families. Indistinguishability held for the one new mechanism the spike introduced
-(`detectIndentUnit(base)` — reads the real indentation unit from the base document's own last child,
-never from another overlay-only sibling, so it stays correct and order-independent regardless of
-merge order). The node-shape gap it surfaced was pre-existing in already-shipped code, not caused by
-the overlay mechanism, and is now fixed per above. **Conclusion for Phase 6: the overlay refactor is
-not blocked by anything this spike found** — but the spike is one prerequisite step among several
-(see `plan/phase_06.md`); it does not mean the overlay refactor itself has started.
+**Result: yes, with one caveat already covered above.** Order-independence held across both format families.
+Indistinguishability held for the one new mechanism the spike introduced (`detectIndentUnit(base)` reads the
+real indentation unit from the base document's own last child, never from another overlay-only sibling, so
+the result does not depend on merge order). The node-shape gap it surfaced was already in shipped code, not
+caused by the overlay mechanism, and has been fixed.
 
-## The honest risk underneath all of it
+## Test coverage and its limit
 
-**The real-file round-trip corpus (T-1) is 34 real `.kicad_pcb` files**, not three — `small`/`medium`/
-`large`/`small_v10` plus 30 more added in a 2026-09-01 "Track 0" sourcing pass (commit `dcb101d`),
-which also added 29 real `.kicad_sch` files and EasyEDA/Altium import fixtures (76 real files total,
-verified by directly listing `backend/testdata/` on 2026-09-09 — this section previously undercounted
-it as "three boards... ~29 boards for narrower checks," itself a smaller instance of the same
-documentation drift `docs/ROADMAP.md`'s RK-8 tracks). `docs/ROADMAP.md`'s RK-8 names growing this
-further as the cheapest, highest-leverage risk still open in the whole system: every "verified against
-real data" claim in this document, and in every phase document that cites T-1, is only as strong as
-whatever corpus actually backed the check being cited, and 76 files is real progress but still not
-"a few hundred." This is Phase 6's own first prerequisite step (corpus expansion, R-AI-1) — in
-progress as of 2026-09-09, not unstarted.
+The byte-exact round-trip test runs over every `.kicad_pcb` in `backend/testdata/boards/`. The repository
+does not bundle those files (`docs/test-boards.md` explains how to fetch a few), so a fresh clone skips the
+test. Every "verified against real data" claim in this repository is only as strong as the set of boards that
+was actually run, which for the original development work was a corpus of 72 real boards. A change to the
+parser or serializer should be checked against a corpus of that size before it is trusted.

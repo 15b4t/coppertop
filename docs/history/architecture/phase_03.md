@@ -9,14 +9,14 @@
 **Version:** v0.2.0 (built; retrospectively documented, 2026-09-01)
 
 **Status:** Built, 2026-08-30 through 2026-09-01. The schematic-format spike's grammar-level
-prediction (shared s-expression lexer/tree, `docs/spikes/phase02_kicad_sch_spike.md`, reported
+prediction (shared s-expression lexer/tree, `docs/history/spikes/phase02_kicad_sch_spike.md`, reported
 2026-08-13) held exactly as expected — `internal/kicad` needed one small generalization
 (`kicad.ParseAs`, replacing a hardcoded `"kicad_pcb"` root-token check) and no other changes below
 the tokenizer/tree level. Every mechanism in this document is now a description of real, shipped
 code, not a hypothesis — see each Δ section for file/function citations. Two genuine, disclosed gaps
 carry real product risk, not just implementation detail: **R-SCH-8 (multi-sheet hierarchy) was never
 built, and OQ-2 (whether it's even required) was never formally answered as a recorded decision**
-(`docs/plan/phase_03.md` §6); and **Δ4's sync mechanism is forward-instantiation only**, not the full
+(`docs/history/plan/phase_03.md` §6); and **Δ4's sync mechanism is forward-instantiation only**, not the full
 diff-based sync originally scoped below.
 
 ---
@@ -66,7 +66,7 @@ no project-local *library* a user can add symbols to independent of the hosted o
 **OQ-7 (legal: are hosted standard libraries redistributable under a commercial SaaS) remains
 genuinely open** — this document does not resolve it, and building `internal/symbollib` anyway
 mirrors the same sequencing decision Phase 2's D-6 made explicit for footprint libraries
-(`docs/plan/phase_02.md` D-6: proceed with engineering work now, real legal sign-off before public
+(`docs/history/plan/phase_02.md` D-6: proceed with engineering work now, real legal sign-off before public
 launch). That sequencing decision was written down for D-6; it was not separately re-recorded for the
 symbol-library case even though the same tradeoff was made again here. Recorded now, retroactively:
 legal sign-off for both library types must land before public launch, not before writing more code
@@ -107,7 +107,7 @@ PCB↔schematic navigation link.
 **Real, narrower scope than S3-4/R-SCH-7 originally described, disclosed directly in code**:
 `syncpcb.go`'s own doc comment states the sync is scoped to a **single sheet, no hierarchy** — the
 same decision this document's own Δ2/OQ-2 flags as never formally recorded in
-`docs/plan/phase_03.md`. More significantly: **reassigning net connections on footprints already
+`docs/history/plan/phase_03.md`. More significantly: **reassigning net connections on footprints already
 placed on the board is not implemented at all** — sync only ever *adds* new footprints; it never
 updates an existing pad's net assignment when the schematic's connectivity for that part changes, and
 it does not flag (or remove) a footprint whose corresponding symbol was deleted from the schematic.
@@ -145,13 +145,13 @@ internal order) doesn't actually matter for R-DAT-3-equivalent guarantees.
 
 ## Open Questions Introduced By This Document — resolution status
 
-Canonical tracking lives in `docs/plan/phase_03.md` §6.
+Canonical tracking lives in `docs/history/plan/phase_03.md` §6.
 
 | ID | Question | Status |
 | --- | --- | --- |
 | — | How does a schematic symbol instance resolve to its library definition — live table lookup, embedded cache, or both? (Δ2) | **Resolved**: embedded cache only, no live table lookup built. |
 | — | Netlist generation: delegate to `kicad-cli` or implement in-house? (Δ3) | **Resolved**: delegate. |
-| (existing) OQ-2 | Multi-sheet hierarchy required? | **Never formally resolved as a recorded product decision** — implementation proceeded single-sheet-only anyway (R-SCH-8 not built). See `docs/plan/phase_03.md` §6. |
+| (existing) OQ-2 | Multi-sheet hierarchy required? | **Never formally resolved as a recorded product decision** — implementation proceeded single-sheet-only anyway (R-SCH-8 not built). See `docs/history/plan/phase_03.md` §6. |
 
 ## New gaps found during implementation, not anticipated by this document's original draft
 

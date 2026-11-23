@@ -9,7 +9,7 @@ first.
 **Version:** v0.1.0 (draft)
 
 **Status:** Planned; not yet built. **Δ1's open question is resolved** — the tier-2 latency spike
-(`docs/spikes/phase02_tier2_latency_spike.md`, 2026-08-13) answered it directly: client-side obstacle
+(`docs/history/spikes/phase02_tier2_latency_spike.md`, 2026-08-13) answered it directly: client-side obstacle
 index (Candidate A), by a wide margin. The rest of this document (Δ2-Δ5) can now be treated as this
 phase's actual working design, not a hypothesis pending an unresolved precondition.
 
@@ -17,7 +17,7 @@ phase's actual working design, not a hypothesis pending an unresolved preconditi
 
 ## Δ1. Obstacle Index Location — Resolved: Candidate A (client-side)
 
-The ≤8ms p99 gate (`docs/plan/phase_04.md` §5) for "clearance query + walkaround" is a per-
+The ≤8ms p99 gate (`docs/history/plan/phase_04.md` §5) for "clearance query + walkaround" is a per-
 `pointermove` operation. Two candidate architectures satisfy the requirement's *shape*; which one
 is even achievable is exactly what Phase 2's spike measures.
 
@@ -39,14 +39,14 @@ is a full round trip per query at pointer-move rate, which for any real user (no
 plausibly cannot fit an 8ms p99 budget at all, only a same-machine latency floor could.
 
 **Why this isn't decided here:** picking between these without a real number is exactly the kind of
-guess this project's culture exists to prevent (`docs/plan/phase_01.md` §11's framing). Phase 2's
+guess this project's culture exists to prevent (`docs/history/plan/phase_01.md` §11's framing). Phase 2's
 spike measures actual round-trip latency against the `large` board and reports which candidate (or
 neither, forcing a D-1 revisit) is viable. Everything else in this document assumes Candidate A
 pending that result, because it is architecturally the safer default (no plausible network topology
 makes Candidate B's round trip faster than Candidate A's local computation, only cheaper to build) —
 but this is a documented assumption to overturn if the spike says otherwise, not a decision.
 
-**Resolved, 2026-08-13** (`docs/spikes/phase02_tier2_latency_spike.md`, answering S2-5): Candidate A
+**Resolved, 2026-08-13** (`docs/history/spikes/phase02_tier2_latency_spike.md`, answering S2-5): Candidate A
 confirmed, with large margin — client-side spatial-grid query p99 ≈0.001-0.002ms on real board data
 (the `large` corpus board's real footprint bboxes), versus a same-machine server-round-trip floor of
 p99 ≈0.9-1.2ms for a comparably-shaped request (both far under the ≤8ms budget on this measurement,
@@ -101,7 +101,7 @@ mutation is eventually sent on `pointerup` (still one mutation per gesture, Phas
 
 ## Open Questions Introduced By This Document
 
-Canonical tracking lives in `docs/plan/phase_04.md` §6.
+Canonical tracking lives in `docs/history/plan/phase_04.md` §6.
 
 | ID | Question | Blocks |
 | --- | --- | --- |

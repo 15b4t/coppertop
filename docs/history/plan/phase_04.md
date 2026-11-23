@@ -8,7 +8,7 @@
 
 **Process note, stated plainly:** this phase shipped on 2026-09-01 with **no requirement ID and no
 plan document anywhere** — it was real, substantial work with no phase ever claiming it, one of the
-two concrete examples that motivated the 2026-09-09 documentation restructure (`docs/ROADMAP.md`).
+two concrete examples that motivated the 2026-09-09 documentation restructure (`docs/history/ROADMAP.md`).
 This document is being written *after* the work, not before it. Its success criteria (§2) are
 therefore **defined retroactively against what's actually true today**, not goals that were set and
 then verified — that distinction matters and is called out inline rather than hidden.

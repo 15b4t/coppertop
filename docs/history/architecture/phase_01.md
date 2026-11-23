@@ -13,7 +13,7 @@ architecture (how the system is built) with plan (what it must achieve and why).
 in two:
 
 * **This file** — mechanism only: data structures, protocols, algorithms, component boundaries.
-* [`docs/plan/phase_01.md`](../plan/phase_01.md) — goals, scope, requirements, non-goals, the
+* [`docs/history/plan/phase_01.md`](../plan/phase_01.md) — goals, scope, requirements, non-goals, the
   verification plan and test matrix, performance gates, and open questions.
 
 **Section numbers are preserved from the original combined document** (§2 through §8) specifically
@@ -25,7 +25,7 @@ mechanisms that must satisfy them live here. §6.4 (Round-Trip Guarantee) was re
 duplication of the plan document's §10.2 test matrix — nothing in the codebase cited it directly by
 section number, so nothing breaks.
 
-For the overall multi-phase roadmap, start at [`docs/ROADMAP.md`](../ROADMAP.md).
+For the overall multi-phase roadmap, start at [`docs/history/ROADMAP.md`](../ROADMAP.md).
 
 ---
 

@@ -2,11 +2,7 @@
 
 **Part of the `docs/architecture.md` topical set** — see that file for the whole-system overview
 this zooms in on. Covers `backend/internal/store` and the save/download/checkpoint paths in
-`backend/cmd/server`. Everything below was checked against real code and real migrations on
-2026-09-09, not carried forward from older docs without verification — several claims below turned
-out to still be true (content-addressing, the deliberate per-account double-charge), and the
-checkpoint/retention mechanism described is materially newer than what the archived Phase 2
-architecture doc (`docs/architecture/archive/phase_02.md` Δ2) originally proposed.
+`backend/cmd/server`.
 
 ## The core model: content-addressed blobs + event-sourced revisions
 
@@ -21,8 +17,7 @@ Instead:
   object-store key; `ParseBlobKey` recognizes that shape versus a legacy pre-content-addressing key
   (`"projects/{id}/source.kicad_pcb"`), which exists for projects uploaded before this scheme and is
   deliberately never treated as reference-counted.
-- **`session_commands`** (and its schematic counterpart) is the append-only patch log Phase 1 already
-  had; `internal/session.Reconstruct` replays it from a source or checkpoint to rebuild any historical
+- **`session_commands`** (and its schematic counterpart) is the append-only patch log; `internal/session.Reconstruct` replays it from a source or checkpoint to rebuild any historical
   state — the same mechanism used for crash recovery. A "revision" is mostly a **marker**
   (`project_id, revision, doc_version, file_role, sha256, created_at`), not a second full copy of the
   file — `revisions.uri` is only non-null for an actual stored checkpoint blob.
@@ -135,8 +130,7 @@ account can't both pass a check and double-spend the quota, and a request that w
 increments the counter at all. `ReleaseStorage` gives a reservation back when a write that reserved
 space never actually completes.
 
-Two-tier rate limiting sits alongside this: a per-connection WebSocket mutation limit (cheap, existed
-since Phase 1) and a separate, tighter per-account limit on HTTP-surface operations — uploads, saves,
+Two-tier rate limiting sits alongside this: a per-connection WebSocket mutation limit (cheap) and a separate, tighter per-account limit on HTTP-surface operations — uploads, saves,
 and (most expensive) batch-tooling requests, deliberately capped below the batch worker pool's total
 capacity so one account can't starve every other account's DRC/export requests (see
 `architecture/manufacturing-and-batch-tooling.md`).
@@ -153,8 +147,8 @@ capacity so one account can't starve every other account's DRC/export requests (
   `projects`) is a narrower, non-revisioned single-current-value field, not part of this history model.
 - ⏳ `.kicad_pro`'s own byte-exact round-trip guarantee is unresolved as a format-writer question
   (JSON, not S-expression — `internal/kicad` has no reader/writer for it; `internal/kicadpro` is a
-  separate, narrower JSON reader/writer built just for net-class editing, not verified against R-DAT-2
+  separate, narrower JSON reader/writer built just for net-class editing, not verified against the byte-exact round-trip test
   the way `.kicad_pcb`/`.kicad_sch` are).
-- ⛔ Per-account retention-depth-as-a-plan-attribute (an idea from an earlier internal proposal) was
+- ⛔ Per-account retention-depth-as-a-plan-attribute  was
   deliberately not built — this codebase has no billing/plan/tier concept anywhere, and
   `CHECKPOINT_RETENTION_DEPTH` is one global, env-configurable value for every account.

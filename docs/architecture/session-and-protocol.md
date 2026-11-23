@@ -35,9 +35,8 @@ assumed to be shared.
 ## The object lifecycle protocol (real action set, verified against code)
 
 PCB side (`backend/internal/session/command.go`):
-`MOVE_COMPONENT`, `ROTATE_COMPONENT`, `FLIP_COMPONENT`, `UNDO`, `REDO` (Phase 1's original closed
-scope) plus `CREATE_TRACE`, `CREATE_VIA`, `CREATE_FOOTPRINT`, `CREATE_ZONE`, `CREATE_GRAPHIC`,
-`CREATE_TEXT`, `DELETE_OBJECT`, `EDIT_OBJECT` (Phase 2's object-creation protocol — these change the
+`MOVE_COMPONENT`, `ROTATE_COMPONENT`, `FLIP_COMPONENT`, `UNDO`, `REDO`  (the original closed scope) plus `CREATE_TRACE`, `CREATE_VIA`, `CREATE_FOOTPRINT`, `CREATE_ZONE`, `CREATE_GRAPHIC`,
+`CREATE_TEXT`, `DELETE_OBJECT`, `EDIT_OBJECT`  (the object-creation protocol — these change the
 tree's shape, not just an existing node's fields, and get server-assigned UUID identity), plus
 `SET_LOCKED` (editor table-stakes pass, 2026-09-16 — toggles a footprint's own `(locked ...)`
 attribute; deliberately its own action rather than an `EDIT_OBJECT` field, since it's the one
@@ -54,7 +53,7 @@ implements by sending `Axis: ""`, not something the command itself enforces.
 
 ## Object addressing for non-UI clients (agents)
 
-Any client that is not the human canvas (the Phase 6 assistant, an MCP wrapper) addresses a board object only by
+Any client that is not the human canvas (the AI assistant, an MCP wrapper) addresses a board object only by
 the identity string the server gives it, treated as opaque and round-tripped exactly:
 
 - A node's own `(uuid ...)`/`(tstamp ...)` value when present and unique among **all** of root's children.
@@ -64,7 +63,7 @@ the identity string the server gives it, treated as opaque and round-tripped exa
 A derived-path key is assigned once per session (at load) and carried across `DELETE_OBJECT`, undo and `Compact`
 (`Session.NodeIdentities`); it is never re-derived from the live document, because the pure function
 `kicad.ResolveTopLevelIdentities` is positional and would shift after a delete (fixed 2026-10-24, see
-`docs/spikes/pre_phase_6_findings.md`). Audit coverage: `internal/kicad/identity_audit_test.go`,
+`docs/history/spikes/pre_phase_6_findings.md`). Audit coverage: `internal/kicad/identity_audit_test.go`,
 `internal/session/identity_drift_test.go`.
 
 ## The envelope, and the closed NACK set

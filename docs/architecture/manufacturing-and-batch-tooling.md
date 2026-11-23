@@ -143,9 +143,7 @@ check genuinely couldn't run. Notable design choices inside individual gates:
 
 ## What's genuinely unclosed
 
-**The actual exit gate for this whole area of work has never been run.** Per `docs/plan/phase_05.md`'s
-original success criteria (S5-1/S5-2/S5-3, carried forward into the new Phase 5 plan doc as the
-as-built record's own open item): a board designed entirely in this tool has not been fabricated by a
+**The real-world check has never been run.** A board designed entirely in this tool has not been fabricated by a
 real vendor and confirmed working; the Gerber/drill/pick-and-place/BOM output has not been checked
 against a real fab's DFM checker or viewer; and the pre-flight check has not been validated against a
 real, deliberately-planted defect (a missing drill file, an unrouted net) to confirm it actually catches
