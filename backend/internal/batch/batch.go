@@ -87,7 +87,7 @@ type KiCadBuild struct {
 	BinaryPath string
 	// DockerImage, if non-empty, makes this build run via `docker run`
 	// instead of exec'ing BinaryPath directly -- e.g. "kicad/kicad:9.0".
-	// Resolved 2026-08-14 (docs/history/plan/phase_02.md OQ-15): Docker is
+	// Resolved 2026-08-14: Docker is
 	// available in this dev sandbox (verified: `docker run --rm
 	// hello-world` succeeds, no root needed), and the official KiCad
 	// Docker image is the real, verified path to a second, newer KiCad
@@ -142,7 +142,7 @@ type Request struct {
 
 // Result is what a batch job produced.
 //
-// ExitCode caveat, resolved 2026-08-14 (docs/history/plan/phase_02.md OQ-14,
+// ExitCode caveat, resolved 2026-08-14 (the original planning notes OQ-14,
 // verified against kicad/kicad:9.0's real drc/erc): exit code only ever
 // distinguishes "ran" (0) from "crashed / couldn't load the file" (nonzero,
 // e.g. 3 for a missing input) -- it does NOT distinguish "ran and found

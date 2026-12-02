@@ -14,7 +14,7 @@ import (
 // TestT2MutationDiffScoping applies random moves/rotations to real corpus
 // boards and checks that serializing afterwards differs from the original
 // only on (at ...) lines -- the mutation must not touch anything else in
-// the file (T-2, docs/history/plan/phase_01.md §10.2).
+// the file.
 func TestT2MutationDiffScoping(t *testing.T) {
 	boardsDir := "../../testdata/boards"
 	entries, err := os.ReadDir(boardsDir)
@@ -112,7 +112,7 @@ func assertOnlyAtLinesChanged(t *testing.T, want, got string) {
 // TestT5DuplicateRefFootprintsAllIndexed checks that footprints sharing the
 // same ref (or missing one) are still all indexed and addressable by UUID
 // (docs/architecture/session-and-protocol.md's "The object model: UUID is
-// identity, `ref` is a label"; T-5, docs/history/plan/phase_01.md §10.2): ref is a
+// identity, `ref` is a label"; T-5, the original planning notes §10.2): ref is a
 // display label, never a key.
 func TestT5DuplicateRefFootprintsAllIndexed(t *testing.T) {
 	doc, err := kicad.ParseAsPCB(context.Background(), `(kicad_pcb

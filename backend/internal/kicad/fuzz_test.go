@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// FuzzParse is the blocking fuzz test (T-9, docs/history/plan/phase_01.md §10.2):
+// FuzzParse is the blocking fuzz test:
 // adversarial input must not panic, OOM, or stack-overflow. The size/depth/
 // token guards in parser.go and lexer.go (see
 // docs/architecture/kicad-format-and-parsing.md's "Adversarial-input

@@ -1,5 +1,5 @@
 // Package schview is the Phase 2 `.kicad_sch` format spike
-// (docs/history/plan/phase_02.md §2.4's schematic-format-spike bullet). It walks
+//. It walks
 // a parsed schematic tree and extracts symbols, wires, junctions, and
 // hierarchical sheets, using internal/kicad's existing lossless
 // S-expression lexer/parser/serializer completely unmodified (see
@@ -8,7 +8,7 @@
 // This is intentionally small and read-oriented -- a spike deliverable, not
 // a production schematic engine. It does not mutate anything, has no
 // protocol surface, and does not touch internal/kicad, internal/ws, or
-// internal/session. See docs/history/spikes/phase02_kicad_sch_spike.md for the
+// internal/session. See the original planning notes for the
 // written findings this package's tests exist to back up with real
 // evidence.
 package schview
@@ -112,7 +112,7 @@ type Sheet struct {
 // (at 74.93 77.47 180) (fields_autoplaced) (effects ...) (uuid ...))`.
 // `hierarchical_label`/`global_label` are a different node head entirely and
 // do not appear anywhere in this package's corpus (grep-verified) -- not
-// extracted here; see docs/history/spikes/phase02_kicad_sch_spike.md's disclosed gap.
+// extracted here; see the original planning notes's disclosed gap.
 type Label struct {
 	UUID  string  `json:"uuid"`
 	Text  string  `json:"text"`

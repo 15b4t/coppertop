@@ -1,7 +1,7 @@
 -- Phase 2 architecture Δ2's promised follow-up: the first real step of the
 -- multi-file project-directory model (.kicad_pro/.kicad_sch/.kicad_pcb),
 -- narrowly scoped to what's needed to unblock net-class/design-rules
--- editing (docs/plan/phase_02.md §4.2). pro_uri mirrors source_uri's own
+-- editing (the original planning notes §4.2). pro_uri mirrors source_uri's own
 -- shape (a content-addressed blob key, store.BlobKey/ParseBlobKey), nullable
 -- because most projects today were uploaded as a bare .kicad_pcb with no
 -- accompanying .kicad_pro at all -- NULL means "not yet associated", not

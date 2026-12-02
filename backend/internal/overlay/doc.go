@@ -4,7 +4,7 @@
 // only at serialization time.
 //
 // This promotes internal/kicad/overlayspike's already-corpus-verified
-// mechanism (docs/history/spikes/track1_overlay_formatting_spike.md) into a
+// mechanism into a
 // production package, not a fresh design: Serialize's order-independence
 // and base-derived formatting are the same properties that spike measured
 // against the full real corpus, PASS on both real format families. Two

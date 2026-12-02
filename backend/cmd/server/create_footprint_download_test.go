@@ -53,7 +53,7 @@ func createFootprintAndAwaitAck(t *testing.T, conn *websocket.Conn, seq, docVers
 }
 
 // TestReconstructRevisionAfterCreateFootprintDownloadsCorrectly is a real,
-// previously-failing regression: docs/history/plan/phase_02.md §3's "found and
+// previously-failing regression: the original planning notes §3's "found and
 // fixed" bug (a footprint's sub-element/pad identities were
 // regenerated randomly on every replay, not derived from anything
 // recorded) silently broke reconstructRevision's byte-for-byte

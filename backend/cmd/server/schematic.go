@@ -1,4 +1,4 @@
-// Schematic file endpoints (Phase 3 slice 1, tmp/phase-3/ROADMAP.md
+// Schematic file endpoints (Phase 3 slice 1, the original planning notes
 // "render-only schematic viewer"). A project's .kicad_sch is a second,
 // independent file on the same row (sch_uri/sch_bytes/sch_kicad_version/
 // sch_generator, migrations/0006_project_kicad_sch.sql), following the

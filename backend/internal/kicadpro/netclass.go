@@ -1,7 +1,7 @@
 package kicadpro
 
 // This file implements net-class and design-rules "model" editing
-// (docs/history/plan/phase_02.md §2.2: "net classes and design rules editing (the
+// (the original planning notes §2.2: "net classes and design rules editing (the
 // rules *model* -- the live *enforcement* of those rules against a moving
 // trace head is Phase 7)"). Every helper here follows kicadpro_test.go's
 // TestMutationReplacesOnlyTargetedField discipline: a targeted edit sets

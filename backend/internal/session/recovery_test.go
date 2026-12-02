@@ -11,7 +11,7 @@ import (
 )
 
 // TestT6RecoveryReplayRestoresDocVersion is the blocking recovery test
-// (T-6, docs/history/plan/phase_01.md §10.2; see also
+// (T-6, the original planning notes §10.2; see also
 // docs/architecture/storage-and-revisions.md's "Replay purity"): simulate a crash mid-session by discarding the live
 // in-memory Session and rebuilding a new one from the same immutable
 // source, then replaying the real session_commands log from Postgres. The

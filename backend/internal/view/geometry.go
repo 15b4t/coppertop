@@ -3,7 +3,7 @@ package view
 import "math"
 
 // maxChordErrorMM is the flattening tolerance from the original Phase 1
-// spec (docs/history/architecture/phase_01.md §6.3, historical/frozen --
+// spec (the original planning notes §6.3, historical/frozen --
 // CLAUDE.md): "maximum chord error of 0.01mm". Applied here, server-side,
 // only to Edge.Cuts board-outline curves (see Graphics's doc comment for
 // why).

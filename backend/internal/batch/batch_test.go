@@ -345,7 +345,7 @@ func TestDRCAgainstRealBoardViaDocker(t *testing.T) {
 // Docker build, not just by MaxOpenableFormatVersion's own bookkeeping.
 func TestDRCOpensKiCad9FormatBoardViaDocker(t *testing.T) {
 	build := realKiCad9DockerBuild(t)
-	// large.kicad_pcb takes ~42s of real DRC alone (docs/history/spikes/pre_phase_6_findings.md)
+	// large.kicad_pcb takes ~42s of real DRC alone
 	// and `go test ./...` runs other packages in parallel, so 60s was flaky.
 	s := NewSandbox([]KiCadBuild{build}, t.TempDir(), 2, 240*time.Second, 2_000_000)
 

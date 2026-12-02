@@ -34,7 +34,7 @@ export default tseslint.config(
   },
   {
     // src/engine is PURE TypeScript + PixiJS. No React imports, ever
-    // (CLAUDE.md, docs/architecture_phase_01.md §2, §4.1).
+    // (CLAUDE.md, docs/architecture.md §2, §4.1).
     files: ["src/engine/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [

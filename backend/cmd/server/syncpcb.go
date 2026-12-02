@@ -1,7 +1,7 @@
 // Update-PCB-from-schematic (Phase 3 slice 5, see
 // docs/architecture/schematic-editor.md's "Schematic → PCB sync:
 // forward-instantiation only"). Single-sheet-only scope (never formally
-// decided as a recorded product decision -- see docs/history/plan/phase_03.md's
+// decided as a recorded product decision -- see the original planning notes's
 // OQ-2): a
 // netlist component is matched against an existing board footprint by
 // Reference alone -- a real, disclosed open question (a symbol
@@ -19,7 +19,7 @@
 // also drops new parts in an arbitrary cluster for the user to spread out
 // manually). Net-reassignment on already-placed pads (an "additive
 // re-sync" second step) is NOT implemented -- a disclosed, narrower scope,
-// tracked in tmp/phase-3/TODO.md's backlog. A board footprint whose
+// tracked in the original planning notes's backlog. A board footprint whose
 // reference no longer appears in the netlist is reported, never silently
 // removed (R-SCH-7's own explicit requirement).
 package main

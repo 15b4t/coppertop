@@ -1,4 +1,4 @@
-// Package auth implements Phase 2's real account system (docs/history/plan/phase_02.md),
+// Package auth implements Phase 2's real account system,
 // replacing Phase 1's single-dev-user
 // stub. It owns signup, email verification, login/logout session tokens, and
 // password reset, all behind the FromRequest/FromWSRequest/Owns interface

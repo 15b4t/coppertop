@@ -1,5 +1,5 @@
 -- Phase 1 schema: projects, revisions, session_commands.
--- See docs/architecture_phase_01.md §3, §5.4, §5.6, §7.4.
+-- See docs/architecture.md §3, §5.4, §5.6, §7.4.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 

@@ -14,7 +14,7 @@ export interface PasswordResetFormProps {
  * then confirm with a token.
  *
  * There is no real email transport in this environment
- * (internal/mail.DevSender, docs/history/plan/phase_02.md's accepted dev-stub): it
+ * (internal/mail.DevSender, the original planning notes's accepted dev-stub): it
  * only logs the reset link to the BACKEND server's own stdout and keeps an
  * in-memory record with no HTTP endpoint exposing it. So, honestly, the
  * only way to get the token in this dev environment is to look at the

@@ -1,4 +1,4 @@
-// Net-class / design-rules "model" editing (docs/history/plan/phase_02.md §2.1,
+// Net-class / design-rules "model" editing (the original planning notes §2.1,
 // the first real use of a project's associated .kicad_pro -- see
 // docs/architecture/storage-and-revisions.md's multi-file project-directory
 // model, narrowly scoped here to what

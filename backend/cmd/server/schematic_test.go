@@ -176,7 +176,7 @@ func TestUploadSchematicForbiddenForNonOwner(t *testing.T) {
 // TestUploadSchematicReplacesPrevious confirms a second upload becomes the
 // project's new current schematic (mirrors saveProjectPro's checkpoint-
 // replace discipline), not an additional revision -- this slice is
-// deliberately not revisioned yet (tmp/phase-3/ROADMAP.md).
+// deliberately not revisioned yet.
 func TestUploadSchematicReplacesPrevious(t *testing.T) {
 	srv, authSvc := newTestServerWithAuth(t)
 	token := signupAndLogin(t, authSvc)

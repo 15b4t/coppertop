@@ -145,7 +145,7 @@ export function ProjectDashboard({
    * changes that invariant. What changes is the starting *view*: this
    * creates the blank PCB and a blank schematic together, then lands the
    * user on the schematic, so starting a design the way
-   * docs/history/plan/phase_03.md's S3-1 actually describes ("draws a schematic...
+   * the original planning notes's S3-1 actually describes ("draws a schematic...
    * syncs it to a new PCB") doesn't require the PCB-first detour the
    * dashboard previously forced (create a blank project, then separately
    * discover the blank-schematic button inside the schematic viewer).

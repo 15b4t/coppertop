@@ -1,6 +1,6 @@
 /**
  * Live clearance check for the trace tool (tier-2 routing, R-PCB-11/R-PCB-14,
- * docs/history/plan/phase_07.md) -- pure TS, no PixiJS, same testability pattern as
+ * the original planning notes) -- pure TS, no PixiJS, same testability pattern as
  * routingSnap.ts. Queried at pointer-move rate against a candidate segment
  * (the in-progress trace, not yet sent as a mutation), so this only reports
  * hits for engine.ts to render as a warning -- it never blocks or refuses
@@ -217,9 +217,9 @@ interface PadEntry {
  * against the `large` corpus board's actual object count (6883 pads +
  * 24858 segments): a plain per-move linear scan over that many objects
  * cost ~4ms/call on this sandbox's CPU alone (no browser/GPU, same
- * disclosed-limitation caveat docs/history/spikes/phase02_tier2_latency_spike.md's
+ * disclosed-limitation caveat the original planning notes's
  * own measurement already carries) -- real, non-negligible relative to
- * the ≤16ms visualization-update budget (docs/history/plan/phase_07.md §5) once
+ * the ≤16ms visualization-update budget once
  * stacked with the rest of a pointermove handler's per-frame work. Built
  * ONCE per trace-draw gesture (engine.ts's beginTraceDraw), not per
  * pointermove -- the board's own geometry can't change mid-gesture from

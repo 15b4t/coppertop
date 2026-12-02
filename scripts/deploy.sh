@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the backend and frontend together for a local/single-box
 # deployment. Not a production orchestrator (no TLS, no process supervisor,
-# no zero-downtime reload) -- see docs/architecture_phase_01.md for the
+# no zero-downtime reload) -- see docs/architecture.md for the
 # real deployment target. This is the "run both halves as one thing" script
 # CONTRIBUTING.md's dev workflow doesn't otherwise provide.
 #

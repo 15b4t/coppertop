@@ -6,11 +6,11 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const boardsDir = resolve(here, "../../backend/testdata/boards");
 
-// Skipped explicitly in CI: the corpus is gitignored (docs/history/ROADMAP.md RK-8),
+// Skipped explicitly in CI: the corpus is gitignored,
 // so a fresh CI checkout has no boards at all. Deliberate, not the same as
 // the "corpus not sourced yet" skip below.
 if (process.env.CI) {
-  console.log("SKIPPED in CI: corpus is gitignored, not present -- see docs/history/ROADMAP.md RK-8.");
+  console.log("SKIPPED in CI: corpus is gitignored, not present -- see the original planning notes RK-8.");
   process.exit(0);
 }
 
@@ -23,12 +23,12 @@ if (boards.length === 0) {
     "SKIPPED: no benchmark corpus in backend/testdata/boards (see its README).",
   );
   console.log(
-    "The docs/history/plan/phase_01.md §10.3 performance gates cannot run until real boards are sourced and pinned.",
+    "The the original planning notes §10.3 performance gates cannot run until real boards are sourced and pinned.",
   );
   process.exit(0);
 }
 
-// PARTIAL, not a full docs/history/plan/phase_01.md §10.3 pass: the client render-path gates in that
+// PARTIAL, not a full the original planning notes §10.3 pass: the client render-path gates in that
 // table (time to first paint, sustained frame time, drag frame time,
 // browser heap) need a real browser with a GPU/WebGL context to measure
 // honestly. This sandboxed environment has neither, and simulating those
@@ -45,8 +45,8 @@ if (boards.length === 0) {
 console.log(`PARTIAL: corpus present (${boards.join(", ")}).`);
 console.log("Backend parse/serialize throughput: see `go test ./internal/kicad -bench=. -benchmem`.");
 console.log(
-  "Client render-path gates (docs/history/plan/phase_01.md §10.3 first paint / frame time / heap) are NOT measured -- " +
+  "Client render-path gates are NOT measured -- " +
     "no browser/GPU available in this environment. Verify manually with a real browser " +
-    "before relying on this as a docs/history/plan/phase_01.md §10.3 pass.",
+    "before relying on this as a the original planning notes §10.3 pass.",
 );
 process.exit(0);

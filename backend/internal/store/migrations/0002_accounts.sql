@@ -1,5 +1,5 @@
 -- Phase 2 §4.1/§5.5 (R-ACC): real accounts replacing the Phase 1 dev-user
--- stub. See docs/architecture/phase_02.md Δ5 and docs/plan/phase_02.md §5.5.
+-- stub. See the original planning notes Δ5 and the original planning notes §5.5.
 
 CREATE TABLE accounts (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -3,7 +3,7 @@
 // for a project that was created PCB-first (e.g. via a bare upload or
 // internal/convert's cross-platform import) and has no schematic yet.
 //
-// This is deliberately NOT back-annotation: docs/history/plan/phase_03.md's D-3
+// This is deliberately NOT back-annotation: the original planning notes's D-3
 // ("schematic -> PCB sync is one-way... back-annotation is deferred past
 // this arc") governs reconciling an EXISTING schematic against PCB
 // changes, which stays out of scope. Generate has no existing schematic to

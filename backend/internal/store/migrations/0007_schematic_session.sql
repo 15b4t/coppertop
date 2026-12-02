@@ -1,4 +1,4 @@
--- Phase 3 slice 2 (schematic authoring, tmp/phase-3/ROADMAP.md): gives a
+-- Phase 3 slice 2 (schematic authoring, the original planning notes): gives a
 -- project's schematic its own live-editing session infrastructure,
 -- independent of the board's -- a project's .kicad_pcb and .kicad_sch are
 -- two separate documents that must each hold their own write lease and

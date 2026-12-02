@@ -308,7 +308,7 @@ func (s NodeShape) closeLeading(depth int) string {
 // detectDepthUnit reads the document's own real per-depth indentation unit
 // from root's own last top-level child's Leading (e.g. "\n\t" or "\n  "),
 // stripped of its leading newline -- the same corpus-verified mechanism
-// Track 1's overlay spike validated (docs/history/spikes/
+// Track 1's overlay spike validated (the original planning notes
 // track1_overlay_formatting_spike.md §4.2): every 20221018-family board
 // indents 2 spaces per depth, every 20240108-and-newer board indents one
 // tab, with zero exceptions across the full corpus. Falls back to two

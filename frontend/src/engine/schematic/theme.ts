@@ -19,7 +19,7 @@ export const SCH_THEME = {
   /** LAYER_JUNCTION: rgb(0, 150, 0) -- same color as LAYER_WIRE in KiCad's own default theme. */
   junction: 0x009600,
   /** LAYER_LOCLABEL: rgb(15, 15, 15). This engine's corpus has no
-   * hierarchical/global labels (docs/history/spikes/phase02_kicad_sch_spike.md's
+   * hierarchical/global labels (the original planning notes's
    * disclosed gap, confirmed absent by direct grep during this slice), so
    * every extracted Label uses this one color regardless of what KiCad
    * kind it really was. */

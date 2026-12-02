@@ -2,7 +2,7 @@
 -- revisions, fixing two measured Phase 1 storage-efficiency problems (no
 -- dedup across identical whole-file content, and a full near-duplicate
 -- copy written on every save even though a mutation only touches a few
--- lines). See docs/architecture/phase_02.md Δ2.
+-- lines). See the original planning notes Δ2.
 
 -- Content-addressed blob storage: two projects, or two saves of the same
 -- project, with byte-identical content share one stored blob, reference-

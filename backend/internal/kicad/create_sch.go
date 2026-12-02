@@ -158,7 +158,7 @@ type NewSymbolInstanceParams struct {
 // ProjectName fills the `(instances (project "NAME" ...))` block's project
 // label. Real KiCad uses the actual KiCad project's own name here, which
 // this platform's document model has no equivalent concept of yet (single-
-// sheet-only, tmp/phase-3/ROADMAP.md decision #3 -- there is no multi-file
+// sheet-only, the original planning notes decision #3 -- there is no multi-file
 // project structure to name); the caller passes this platform's own
 // project ID so the field is at least stable and non-empty, not a
 // guessed/invented external fact.

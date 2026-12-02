@@ -87,7 +87,7 @@ func (s *Session) Compact(ctx context.Context) error {
 	// above. clearUndoHistoryLocked (not the exported ClearUndoHistory,
 	// which takes s.mu itself) since s.mu is already held here.
 	s.clearUndoHistoryLocked()
-	// R-AI-3 dual-write (docs/history/plan/phase_06.md): Compact already does a
+	// R-AI-3 dual-write: Compact already does a
 	// full-state reset for the arena-growth reason above -- reusing that
 	// same moment to rebase the overlay bookkeeping means there is exactly
 	// one rebase implementation in the package (overlay_hooks.go's

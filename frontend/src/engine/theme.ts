@@ -29,7 +29,7 @@ export const KICAD_THEME = {
   copperBack: 0x4d7fc4,
   /** In1_Cu (representative inner-copper sample -- the wire protocol's
    * layerMask still only carries a generic ".Cu suffix" fallback bit, not
-   * per-inner-layer identity, docs/history/plan/phase_01.md §9's "flat aggregate
+   * per-inner-layer identity, the original planning notes §9's "flat aggregate
    * In.Cu toggle" non-goal, so every inner-layer trace/pad renders this
    * one color regardless of which inner layer it's actually on):
    * rgb(127, 200, 127). */

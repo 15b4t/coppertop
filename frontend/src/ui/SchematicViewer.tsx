@@ -26,7 +26,7 @@ export interface SchematicViewerProps {
   onExit: () => void;
   /** Switches directly to this same project's PCB editor -- SyncPcbPanel's
    * "Update PCB from Schematic" panel already fully implements S3-1's
-   * "syncs it to a new PCB" exit criterion (docs/history/plan/phase_03.md), but it
+   * "syncs it to a new PCB" exit criterion, but it
    * lives in the PCB editor's own sidebar with no link to it from here, so
    * a schematic-first user had no discoverable way to reach it (they'd
    * have to already know to go back to the dashboard and open the PCB side

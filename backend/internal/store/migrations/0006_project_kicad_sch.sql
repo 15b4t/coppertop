@@ -1,4 +1,4 @@
--- Phase 3 slice 1 (render-only schematic viewer, tmp/phase-3/ROADMAP.md): a
+-- Phase 3 slice 1 (render-only schematic viewer, the original planning notes): a
 -- schematic file gets its own nullable column-pair on `projects`, mirroring
 -- migration 0005_project_kicad_pro.sql's shape exactly rather than
 -- source_uri's -- a .kicad_sch is a second, independent project file, not

@@ -1,7 +1,7 @@
 // Package ratelimit implements the per-account tier of Phase 2's two-tier
 // rate limiting (see docs/architecture/storage-and-revisions.md's
 // "Per-account storage accounting is a deliberate over-count, not a bug",
-// docs/history/plan/phase_02.md's R-ACC-8). The per-connection WS mutation limit
+// the original planning notes's R-ACC-8). The per-connection WS mutation limit
 // from Phase 1
 // (internal/ws's own rateLimiter, unchanged) is the other tier; this package
 // is the new one, keyed by account ID rather than by connection, so it can

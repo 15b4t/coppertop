@@ -45,7 +45,7 @@ package kicad
 //     Confirmed against backend/testdata/schematics/complex_hierarchy.kicad_sch
 //     and ampli_ht.kicad_sch (kicad-demos 7.0.11+dfsg-1build4).
 //   - "20231120": KiCad 8.0 (generator "eeschema", generator_version "8.0").
-//     Added 2026-09-01 during Track 0 corpus expansion (docs/history/ROADMAP.md),
+//     Added 2026-09-01 during Track 0 corpus expansion,
 //     confirmed against 7 independent real, permissively-licensed corpus
 //     schematics -- OpenMD.kicad_sch, OpenMD_Drivers.kicad_sch,
 //     OpenMD_VSupply.kicad_sch, openmower.kicad_sch, roba_pmw3610.kicad_sch,

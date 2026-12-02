@@ -1,6 +1,6 @@
 /**
  * Routing tools' snap-to-pad/track/via lookup (tier-2 routing increment 1,
- * docs/history/plan/phase_07.md's R-PCB-10..14 -- this is the foundational piece
+ * the original planning notes's R-PCB-10..14 -- this is the foundational piece
  * the rest depends on, not the live-clearance/walkaround parts themselves).
  * Pure TS, no PixiJS -- same testability pattern as pcbLiveChecks.ts.
  */
@@ -28,7 +28,7 @@ export interface SnapCandidate {
  * (pointerdown/pointerup), never at pointermove rate, so there is no
  * latency budget pushing toward a bucketed lookup the way there will be
  * for a real per-move obstacle/clearance query (a separate, not-yet-built
- * piece of tier-2 routing, docs/history/plan/phase_07.md's R-PCB-11) -- and a
+ * piece of tier-2 routing, the original planning notes's R-PCB-11) -- and a
  * plain nearest-wins scan sidesteps SpatialGrid.hitTest's smallest-area
  * tie-break, which would be a real correctness risk here: every candidate
  * here has the identical radiusMm-square bbox, so two pads at a tight

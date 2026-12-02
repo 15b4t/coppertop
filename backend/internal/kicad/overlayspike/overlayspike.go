@@ -6,7 +6,7 @@
 // order-independently (Criterion 1) while staying textually indistinguishable
 // from real KiCad output (Criterion 2)? It is NOT a production package --
 // nothing in the shipped backend imports it, and it is safe to delete once
-// docs/history/spikes/track1_overlay_formatting_spike.md is written and reviewed.
+// the original planning notes is written and reviewed.
 //
 // Track 4, if it proceeds, promotes this prototype's *shape* (not this exact
 // code) into internal/overlay. In particular this package deliberately does
