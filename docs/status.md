@@ -1,7 +1,6 @@
 # Status
 
-This started as a browser-based PCB editor with an AI assistant on top, aimed at being a credible alternative
-to hosted tools. It is no longer pursued as a product. It stands as a working codebase and a set of findings
+This started as a browser-based PCB editor with an AI assistant on top. It is no longer pursued as a product. It stands as a working codebase and a set of findings
 about two hard problems: reproducing KiCad files byte-for-byte while editing them, and getting an AI to make
 safe fixes to a board. Last updated November 2026.
 
@@ -66,8 +65,3 @@ rerouting copper is out of reach for the current operation set.
   seconds.
 - A known unfixed error in the schematic engine's use of `this.app.screen`.
 - Live in-browser DRC and routing, and parts sourcing, were planned and not built beyond early pieces.
-
-## History
-
-The planning and design documents written while this was a product are kept, unedited apart from path fixes,
-in [docs/history](history/README.md). They describe intent and may disagree with the code.

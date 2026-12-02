@@ -63,7 +63,7 @@ the identity string the server gives it, treated as opaque and round-tripped exa
 A derived-path key is assigned once per session (at load) and carried across `DELETE_OBJECT`, undo and `Compact`
 (`Session.NodeIdentities`); it is never re-derived from the live document, because the pure function
 `kicad.ResolveTopLevelIdentities` is positional and would shift after a delete (fixed 2026-10-24, see
-`docs/history/spikes/pre_phase_6_findings.md`). Audit coverage: `internal/kicad/identity_audit_test.go`,
+). Audit coverage: `internal/kicad/identity_audit_test.go`,
 `internal/session/identity_drift_test.go`.
 
 ## The envelope, and the closed NACK set

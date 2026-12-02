@@ -54,7 +54,6 @@ Most tests that use real boards skip themselves when `backend/testdata/boards/` 
 
 - [docs/architecture.md](docs/architecture.md): how it fits together, with per-area detail.
 - [docs/status.md](docs/status.md): what works, what was hard, results, known gaps.
-- [docs/history](docs/history/README.md): original planning documents.
 
 ## Contributing
 

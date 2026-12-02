@@ -58,7 +58,7 @@ else determines whether a project can be edited versus loaded read-only.
 
 ## Two real format families, and why that matters for anything the backend *creates*
 
-A scan of a corpus of real open-source boards (see `docs/history/spikes/track1_overlay_formatting_spike.md`) found KiCad's own output is **not** one consistent
+A scan of a corpus of real open-source boards found KiCad's own output is **not** one consistent
 shape:
 
 | Format family | `(version …)` | Indentation | Newly-written node shape |
@@ -84,7 +84,7 @@ before repeating either claim.
 
 ## The overlay-formatting spike, and what it means for AI work
 
-A spike (`docs/history/spikes/track1_overlay_formatting_spike.md`) asked whether a base tree plus
+A spike () asked whether a base tree plus
 independently held overlays (field patches, tombstones, new subtrees) can serialize order-independently and
 indistinguishably from real KiCad output.
 

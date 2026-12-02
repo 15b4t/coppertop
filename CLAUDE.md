@@ -10,8 +10,7 @@ edit. Edits are applied as coordinate patches to the tree and written as a new f
 AI assistant proposes DRC fixes as reviewable overlays.
 
 The project is no longer developed as a product. Read `docs/architecture.md` for the system, `docs/status.md`
-for what works and what does not, and `README.md` for setup. `docs/history/` holds the original planning
-documents: context only, possibly stale. If this file disagrees with `docs/architecture.md`, fix whichever is
+for what works and what does not, and `README.md` for setup. If this file disagrees with `docs/architecture.md`, fix whichever is
 wrong.
 
 The central risk is silently corrupting a user's board file. Correctness beats features.

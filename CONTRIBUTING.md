@@ -80,4 +80,4 @@ real boards skip themselves unless you run `make test-boards` first.
 - `backend/internal/assistant`: the AI assistant (operations, proposals, DRC gate, solver, eval).
 - `backend/cmd/server`: HTTP and WebSocket handlers. `backend/cmd/aieval`: the AI evaluation tool.
 - `frontend/src/engine` (PixiJS, never imports React) and `frontend/src/ui` (React, never imports PixiJS).
-- `docs/`: architecture and status. `docs/history/`: original planning documents.
+- `docs/`: architecture and status.
