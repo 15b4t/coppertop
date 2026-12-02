@@ -18,12 +18,8 @@ frontend/.env.local
 frontend/.env.*.local
 !frontend/.env.example
 
-# backend test corpus: kept on disk, not committed. large.kicad_pcb (54MB)
-# was already tripping GitHub's per-file size warning, and this corpus is
-# growing (Track 0, docs/architecture.md Part VIII step 1) past what a git
-# repo should carry. Provenance/licensing manifests (SOURCES.md, README.md,
-# SHA256SUMS) stay tracked -- only the actual sample files are ignored. See
-# each directory's own SOURCES.md for where to re-download a given file.
+# backend test corpus: not committed (size). Provenance manifests (SOURCES.md, README.md) stay tracked.
+# See docs/test-boards.md to fetch boards.
 backend/testdata/boards/*.kicad_pcb
 backend/testdata/schematics/*.kicad_sch
 backend/testdata/imports/easyeda/pcb/*
@@ -35,15 +31,7 @@ backend/testdata/imports/altium/schematic/*
 !backend/testdata/imports/altium/pcb/SOURCES.md
 !backend/testdata/imports/altium/schematic/SOURCES.md
 
-# CI corpus subset (2026-09-10): .github/workflows/verify.yml never gained a
-# step to fetch the full gitignored corpus above, so `go test ./...` has
-# been failing in CI since 2026-09-02 on every test that reads a named
-# fixture by filename (confirmed via the corpus-growth commit range -- CI
-# was green through 2026-08-29, red on every push since). Rather than fetch
-# the whole corpus in CI or exclude those tests, these specific files --
-# every one referenced by hardcoded filename in a non-benchmark, non-
-# self-skipping test, per a full grep of backend/**/*_test.go -- are
-# carved back in. ~4.1MB total, nowhere near large.kicad_pcb's 54MB.
+# Small fixtures carved back in so CI tests run without fetching the full corpus.
 !backend/testdata/boards/small.kicad_pcb
 !backend/testdata/boards/medium.kicad_pcb
 !backend/testdata/boards/bitaxeGamma.kicad_pcb
