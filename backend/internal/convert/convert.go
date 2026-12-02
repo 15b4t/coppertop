@@ -201,7 +201,8 @@ func (s *Sandbox) Convert(ctx context.Context, format Format, inputFilename stri
 		// independent of the client's lifetime); --rm then reclaims it.
 		_ = exec.Command("docker", "kill", containerName).Run()
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		<-done
+		waitErr := <-done
+		_ = waitErr // the process was killed; its exit error is expected
 		return nil, fmt.Errorf("convert: timed out after %s", s.timeout)
 	case err := <-done:
 		if err != nil {

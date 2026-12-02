@@ -345,9 +345,11 @@ func (s *Sandbox) exec(ctx context.Context, build KiCadBuild, args []string, scr
 		// direct child, in case kicad-cli (or `docker run` itself) spawns
 		// its own subprocesses.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		<-done
+		waitErr := <-done
+		_ = waitErr // the process was killed; its exit error is expected
 		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), TimedOut: true, ExitCode: -1}, nil
-	case <-done:
+	case waitErr := <-done:
+		_ = waitErr // exit status is read from cmd.ProcessState
 		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: cmd.ProcessState.ExitCode()}, nil
 	}
 }
