@@ -9,7 +9,7 @@ import (
 // BenchmarkParse and BenchmarkSerialize measure backend throughput against
 // the real corpus (CLAUDE.md: "go test ./... -bench=. -benchmem"). This is
 // the backend half of the performance acceptance gates
-//; the client-side render/interaction gates in
+// the client-side render/interaction gates in
 // that section need a real browser and reference hardware this sandboxed
 // environment doesn't have -- see the final status report for what's
 // actually measured versus provisional.

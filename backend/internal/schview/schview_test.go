@@ -431,7 +431,7 @@ func TestExtractAmpliHtSharedInstancePaths(t *testing.T) {
 // TestWriteSVGProducesNonEmptyOutput proves the extracted data is usable
 // end-to-end for a real render, not just structurally present -- this
 // spike's "render one real file faithfully" bar
-//, even
+// even
 // though the deliverable format
 // here is a plain SVG dump rather than a production PixiJS view.
 func TestWriteSVGProducesNonEmptyOutput(t *testing.T) {

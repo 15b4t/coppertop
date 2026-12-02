@@ -1,5 +1,4 @@
-// Package schview is the Phase 2 `.kicad_sch` format spike
-//. It walks
+// Package schview is the Phase 2 `.kicad_sch` format spike. It walks
 // a parsed schematic tree and extracts symbols, wires, junctions, and
 // hierarchical sheets, using internal/kicad's existing lossless
 // S-expression lexer/parser/serializer completely unmodified (see
